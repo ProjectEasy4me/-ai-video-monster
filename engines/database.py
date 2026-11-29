@@ -565,7 +565,7 @@ def queue_delivery(job_id: str) -> None:
             WHERE id = ?
               AND status = 'completed'
               AND output_path IS NOT NULL
-              AND delivery_status IN ('not_ready', 'pending')
+              AND delivery_status = 'not_ready'
         """, (now, now, job_id))
 
         if result.rowcount != 1:
