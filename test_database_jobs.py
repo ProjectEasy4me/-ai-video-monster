@@ -43,6 +43,43 @@ class CancelJobTests(unittest.TestCase):
         self.assertFalse(database.cancel_job(job_id, 1001))
         self.assertEqual(database.get_job(job_id)["status"], "processing")
 
+    def test_completion_and_delivery_queue_are_atomic(self):
+        job_id = database.create_job(1001, "Atomic completion")
+        database.claim_next_job("test-worker")
+        output = Path(self.temp_dir.name) / "atomic-output.mp4"
+        output.write_bytes(b"test-video")
+
+        database.complete_job_and_queue_delivery(
+            job_id,
+            "test-worker",
+            str(output),
+        )
+
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertEqual(job["output_path"], str(output.resolve()))
+        self.assertIsNone(job["worker_id"])
+        self.assertIsNotNone(job["next_delivery_at"])
+
+    def test_wrong_worker_cannot_complete_or_queue_delivery(self):
+        job_id = database.create_job(1001, "Ownership check")
+        database.claim_next_job("real-worker")
+        output = Path(self.temp_dir.name) / "owned-output.mp4"
+        output.write_bytes(b"test-video")
+
+        with self.assertRaises(database.WorkerOwnershipError):
+            database.complete_job_and_queue_delivery(
+                job_id,
+                "other-worker",
+                str(output),
+            )
+
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "processing")
+        self.assertEqual(job["delivery_status"], "not_ready")
+        self.assertEqual(job["worker_id"], "real-worker")
+
     def test_completed_job_cannot_be_cancelled(self):
         job_id = database.create_job(1001, "Fertiger Auftrag")
         database.claim_next_job("test-worker")
