@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.file_cleanup import cleanup_stale_uploads
+from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
 
 
 class StaleUploadCleanupTests(unittest.TestCase):
@@ -37,6 +37,23 @@ class StaleUploadCleanupTests(unittest.TestCase):
             self.assertTrue(queued.exists())
             self.assertTrue(other.exists())
             self.assertTrue(rendered.exists())
+
+    def test_only_eligible_delivered_outputs_are_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            delivered = root / "delivered.mp4"
+            pending = root / "pending.mp4"
+            outside = root.parent / "outside.mp4"
+            for path in (delivered, pending, outside):
+                path.write_bytes(b"video")
+            removed = cleanup_delivered_outputs(
+                root, {str(delivered), str(pending), str(outside)}
+            )
+            self.assertEqual(removed, 2)
+            self.assertFalse(delivered.exists())
+            self.assertFalse(pending.exists())
+            self.assertTrue(outside.exists())
+            outside.unlink()
 
     def test_missing_directory_is_safe(self):
         with tempfile.TemporaryDirectory() as directory:
