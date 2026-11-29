@@ -152,6 +152,12 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
 
+    def test_audio_normalization_can_be_combined_with_volume_adjustment(self):
+        result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
+        self.assertIn("volume=0.8", result["audio_filters"])
+
     def test_explicit_audio_volume_percentage(self):
         result = parse_prompt("Ton auf 50 Prozent")
         self.assertEqual(result["status"], "ready")
