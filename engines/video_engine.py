@@ -20,6 +20,7 @@ ALLOWED_VIDEO = (
     "hue=",
     "hflip",
     "vflip",
+    "transpose=",
     "colorchannelmixer=",
     "fade=",
     "VIDEO_FADE_OUT_1S",
@@ -269,13 +270,21 @@ async def render_video(
             for item in af
         ]
 
+    # Rotationsfilter müssen vor Skalierung und Crop laufen, damit
+    # Quer-/Hochformat nach der Drehung korrekt zugeschnitten wird.
+    rotation_filters = [
+        item for item in vf if item.startswith("transpose=")
+    ]
+    remaining_filters = [
+        item for item in vf if not item.startswith("transpose=")
+    ]
     filters = [
+        *rotation_filters,
         f"scale={width}:{height}:force_original_aspect_ratio=increase",
         f"crop={width}:{height}",
         "setsar=1",
+        *remaining_filters,
     ]
-
-    filters.extend(vf)
 
     if speed != 1.0:
         filters.append(f"setpts=PTS/{speed}")
