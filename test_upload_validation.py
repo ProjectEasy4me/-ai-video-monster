@@ -1,0 +1,45 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from engines.upload_validation import (
+    validate_downloaded_video,
+    validate_video_metadata,
+)
+
+
+class VideoUploadValidationTests(unittest.TestCase):
+    def test_accepts_video_metadata(self):
+        validate_video_metadata("video/mp4", 1024, 2048)
+
+    def test_rejects_non_video_metadata(self):
+        with self.assertRaises(ValueError):
+            validate_video_metadata("application/pdf", 1024, 2048)
+
+    def test_rejects_oversized_metadata(self):
+        with self.assertRaises(ValueError):
+            validate_video_metadata("video/mp4", 2049, 2048)
+
+    def test_rejects_empty_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.mp4"
+            path.touch()
+            with self.assertRaises(ValueError):
+                validate_downloaded_video(path, 2048)
+
+    def test_rejects_download_larger_than_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.mp4"
+            path.write_bytes(b"x" * 2049)
+            with self.assertRaises(ValueError):
+                validate_downloaded_video(path, 2048)
+
+    def test_accepts_download_within_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "valid.mp4"
+            path.write_bytes(b"x" * 1024)
+            validate_downloaded_video(path, 2048)
+
+
+if __name__ == "__main__":
+    unittest.main()
