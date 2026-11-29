@@ -52,7 +52,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Schicke einfach einen Textprompt ohne Video.\n\n"
         "Dein Auftrag wird automatisch verarbeitet.\n\n"
         "Mit /status siehst du deine letzten Aufträge.\n"
-        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video."
+        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\\n"
+        "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab."
     )
 
 
