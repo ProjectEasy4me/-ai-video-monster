@@ -1,0 +1,102 @@
+name: AI VIDEO MONSTER — Autonomous Developer
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-video-monster-autonomous-dev
+  cancel-in-progress: false
+
+jobs:
+  develop:
+    name: Codex reviews and improves one task
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Run autonomous Codex developer
+        id: codex
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: .github/codex/AUTONOMOUS_TASK.md
+          permission-profile: ":workspace"
+          safety-strategy: drop-sudo
+          output-file: codex-summary.md
+
+      - name: Export proposed changes
+        if: always()
+        run: |
+          git diff --binary > proposed.patch
+          if [ ! -s proposed.patch ]; then
+            echo "No code changes proposed." > no-changes.txt
+          fi
+
+      - name: Upload proposed patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomous-proposal
+          path: |
+            proposed.patch
+            codex-summary.md
+            no-changes.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  propose:
+    name: Open reviewable pull request
+    needs: develop
+    if: always() && needs.develop.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Download proposed patch
+        uses: actions/download-artifact@v4
+        with:
+          name: autonomous-proposal
+          path: proposal
+
+      - name: Apply non-empty proposal
+        id: apply
+        run: |
+          if [ ! -s proposal/proposed.patch ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -q '^diff --git ' proposal/proposed.patch; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git apply --check proposal/proposed.patch
+          git apply proposal/proposed.patch
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create pull request
+        if: steps.apply.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: codex/autonomous-improvement
+          delete-branch: true
+          title: "AI VIDEO MONSTER: autonomous improvement"
+          body-path: proposal/codex-summary.md
+          commit-message: "Improve AI VIDEO MONSTER (autonomous proposal)"
+          add-paths: |
+            .
