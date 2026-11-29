@@ -352,6 +352,9 @@ def update_job(
         raise ValueError("error muss eine Zeichenkette sein")
     if output_path is not None and not isinstance(output_path, (str, os.PathLike)):
         raise ValueError("output_path muss ein gültiger Dateipfad sein")
+    if output_path is not None and error is not None:
+        raise ValueError("output_path und error dürfen nicht gleichzeitig gesetzt sein")
+
     now = time.time()
 
     if output_path is not None:
@@ -365,12 +368,20 @@ def update_job(
                     worker_id = NULL,
                     heartbeat_at = NULL,
                     updated_at = ?,
-                    finished_at = ?
+                    finished_at = ?,
+                    delivery_status = 'pending',
+                    delivery_attempts = 0,
+                    max_delivery_attempts = 5,
+                    next_delivery_at = ?,
+                    delivery_error = NULL,
+                    delivery_worker_id = NULL,
+                    delivery_heartbeat_at = NULL
                 WHERE id = ?
                 AND worker_id = ?
                 AND status = 'processing'
             """, (
                 str(output_file),
+                now,
                 now,
                 now,
                 job_id,
