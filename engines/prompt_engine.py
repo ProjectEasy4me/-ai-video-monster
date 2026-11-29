@@ -145,6 +145,41 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Weniger Farbsättigung", "eq=saturation=0.75")
 
+    # Sepia / Retro-Farbton
+    if _matches(text, (
+        r"\\bsepia\\b",
+        r"\\bsepiaton\\b",
+        r"\\bretro[- ]?look\\b",
+    )):
+        add_video(
+            "Sepia-Retro-Look",
+            "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+        )
+
+    # Vertikal spiegeln
+    if _matches(text, (
+        r"\\bvertikal spiegeln\\b",
+        r"\\bauf den kopf stellen\\b",
+        r"\\bflip vertically\\b",
+    )):
+        add_video("Vertikal spiegeln", "vflip")
+
+    # Sanfter Video-Fade-in am Anfang
+    if _matches(text, (
+        r"\\bfade[- ]?in\\b",
+        r"\\beinblenden\\b",
+        r"\\bsanft einblenden\\b",
+    )):
+        add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+
+    # Audio-Fade-in am Anfang
+    if _matches(text, (
+        r"\\bton einblenden\\b",
+        r"\\baudio fade[- ]?in\\b",
+        r"\\bsound fade[- ]?in\\b",
+    )):
+        add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
+
     # Spiegeln
     if _matches(text, (
         r"\bspiegel(?:n|e|st|t)?\b",
