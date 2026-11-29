@@ -460,7 +460,9 @@ def complete_job_and_queue_delivery(
                 delivery_attempts = 0,
                 max_delivery_attempts = 5,
                 next_delivery_at = ?,
-                delivery_error = NULL
+                delivery_error = NULL,
+                delivery_worker_id = NULL,
+                delivery_heartbeat_at = NULL
             WHERE id = ?
               AND worker_id = ?
               AND status = 'processing'
