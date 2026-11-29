@@ -1,4 +1,5 @@
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,9 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         invalid_cases = (
             {"width": True},
             {"height": 1080.0},
+            {"width": 8192},
+            {"width": 7680, "height": 4322},
+            {"remove_audio": "false"},
             {"fps": True},
             {"crf": 19.0},
             {"speed": True},
@@ -32,6 +36,28 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(options=options):
                 with self.assertRaises(ValueError):
                     await render_video(self.source, self.output, **options)
+
+    async def test_symlink_input_is_rejected(self):
+        link = Path(self.temp_dir.name) / "input-link.mp4"
+        try:
+            link.symlink_to(self.source)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+        with self.assertRaisesRegex(ValueError, "Symbolische Links"):
+            await render_video(link, self.output)
+
+    async def test_symlink_output_is_rejected_without_touching_target(self):
+        target = Path(self.temp_dir.name) / "important.mp4"
+        target.write_bytes(b"keep")
+        link = Path(self.temp_dir.name) / "output-link.mp4"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+        with self.assertRaisesRegex(ValueError, "Symbolische Links"):
+            await render_video(self.source, link)
+        self.assertEqual(target.read_bytes(), b"keep")
+        self.assertTrue(link.is_symlink())
 
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
