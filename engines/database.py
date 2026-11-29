@@ -682,9 +682,8 @@ def finish_delivery(job_id: str, worker_id: str) -> None:
 
 
 def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
-    if not isinstance(job_id, str) or not job_id.strip():
-        raise ValueError("job_id muss eine nichtleere Zeichenkette sein")
     if not isinstance(error, str):
         raise ValueError("error muss eine Zeichenkette sein")
     if type(retry_delay_seconds) is not int or retry_delay_seconds < 0:
