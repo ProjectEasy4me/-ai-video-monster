@@ -477,6 +477,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         (r"\b(?:längere|laengere) version (?:erstellen|generieren)\b|\bmehrere varianten (?:erstellen|generieren)\b", "Automatische Video-Varianten"),
         (r"\b(?:tiktok|reels?)\b.*\b(?:analyse|analysieren|trends?)\b|\bcontent analyse\b|\banalysiere? (?:bitte )?(?:die )?(?:tiktok|reels?)\b|\b(?:analysiere?|analysieren|analyse|analyze)\b.*\b(?:tiktok|reels?|content|trends?)\b", "TikTok- und Content-Analyse"),
         (r"\büberblendungen? (?:zwischen|von) szenen\b|\bscene transitions?\b|\bszenenübergänge?\b", "Automatische Szenenübergänge"),
+        (r"\b(?:video|bild)\b.*\b(?:stabilisieren|stabilisierung|verwacklung entfernen|stabilize|stabilization)\b|\b(?:stabilisiere|stabilisieren|stabilize)\b.*\b(?:video|aufnahme|clip)\b", "KI-Videostabilisierung"),
+        (r"\b(?:hochskalieren|upscalen|upscale|super resolution)\b|\b(?:4k|8k)\b.*\b(?:verbessern|hochskalieren|upscale)\b|\b(?:skaliere|skaliert|scale|upscale)\b.*\b(?:video|clip)\b.*\b(?:4k|8k)\b", "KI-Auflösungsverbesserung"),
+        (r"\b(?:objekt|person|auto|fahrzeug)\b.*\b(?:verfolgen|tracken|tracking)\b|\b(?:verfolge|verfolgen|tracke|track)\b.*\b(?:objekt|person|auto|fahrzeug)\b|\bobject tracking\b", "Objekt- und Personen-Tracking"),
+        (r"\b(?:zeitlupe|slow motion)\b.*\b(?:flüssiger|fluessiger|interpolieren|smooth)\b|\b(?:flüssige|fluessige|smooth)\b.*\b(?:zeitlupe|slow motion)\b|\b(?:frame interpolation|zwischenbilder berechnen)\b", "KI-Zwischenbildberechnung für Zeitlupe"),
     )
 
     for pattern, feature in unsupported_rules:
