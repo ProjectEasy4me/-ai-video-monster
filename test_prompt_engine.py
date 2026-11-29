@@ -73,6 +73,11 @@ class PromptEngineTests(unittest.TestCase):
             for item in result["video_filters"]
         ))
 
+    def test_vertical_mirror_does_not_also_flip_horizontally(self):
+        result = parse_prompt("Video vertikal spiegeln")
+        self.assertIn("vflip", result["video_filters"])
+        self.assertNotIn("hflip", result["video_filters"])
+
     def test_vertical_flip_prompt_is_recognized(self):
         result = parse_prompt("Vertikal spiegeln")
         self.assertEqual(result["status"], "ready")
