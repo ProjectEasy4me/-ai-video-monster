@@ -146,7 +146,7 @@ async def receive_prompt(
     except Exception as exc:
         logger.exception("Job konnte nicht erstellt werden")
         await message.reply_text(
-            f"Auftrag konnte nicht gespeichert werden:\n{exc}"
+            "Auftrag konnte nicht gespeichert werden. Bitte versuche es später erneut."
         )
 
 
@@ -261,6 +261,7 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("cancel", cancel))
+    app.add_handler(CommandHandler("status", status))
 
     app.add_handler(
         MessageHandler(
