@@ -150,6 +150,15 @@ async def process_video_job(job: dict[str, Any]) -> str:
             "Es wurde keine ausführbare Bearbeitung erkannt."
         )
 
+    trim_start = options["trim_start_seconds"]
+    trim_end = options["trim_end_seconds"]
+    if trim_start >= duration or (
+        trim_end is not None and (trim_end > duration or trim_end <= trim_start)
+    ):
+        raise PermanentJobError(
+            "Der gewünschte Schnittbereich liegt außerhalb des Eingabevideos."
+        )
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
 
@@ -165,6 +174,8 @@ async def process_video_job(job: dict[str, Any]) -> str:
             audio_filters=options["audio_filters"],
             speed=options["speed"],
             remove_audio=options["remove_audio"],
+            trim_start_seconds=trim_start,
+            trim_end_seconds=trim_end,
         )
 
         if not result.get("success"):
