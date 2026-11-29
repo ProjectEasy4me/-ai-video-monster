@@ -50,16 +50,26 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             process.communicate(), timeout=timeout
         )
     except asyncio.TimeoutError:
-        process.kill()
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
         await process.wait()
         raise RuntimeError("Rendering-Zeitlimit überschritten")
     except asyncio.CancelledError:
         # Verhindert verwaiste FFmpeg-Prozesse beim Herunterfahren des Bots.
         try:
             process.terminate()
+        except ProcessLookupError:
+            await process.wait()
+            raise
+        try:
             await asyncio.wait_for(process.wait(), timeout=5)
-        except (asyncio.TimeoutError, ProcessLookupError):
-            process.kill()
+        except asyncio.TimeoutError:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
             await process.wait()
         raise
 
