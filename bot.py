@@ -52,7 +52,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Schicke einfach einen Textprompt ohne Video.\n\n"
         "Dein Auftrag wird automatisch verarbeitet.\n\n"
         "Mit /status siehst du deine letzten Aufträge.\n"
-        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\\n"
+        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab."
     )
 
@@ -177,7 +177,7 @@ async def cancel_job_command(
         return
 
     job_id = context.args[0].strip()
-    if len(job_id) != 32 or any(
+    if not 12 <= len(job_id) <= 32 or any(
         character not in "0123456789abcdef"
         for character in job_id.lower()
     ):
@@ -186,8 +186,8 @@ async def cancel_job_command(
         )
         return
 
-    cancelled = database.cancel_job(
-        job_id=job_id,
+    cancelled = database.cancel_job_by_prefix(
+        job_id_prefix=job_id,
         user_id=update.effective_user.id,
     )
     if cancelled:
