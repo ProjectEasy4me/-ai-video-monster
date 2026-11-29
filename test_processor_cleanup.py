@@ -38,6 +38,27 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
 
+    async def test_symlink_input_is_rejected_before_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "real.mp4"
+            link = root / "linked.mp4"
+            source.write_bytes(b"input")
+            try:
+                link.symlink_to(source)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with patch.object(processor, "probe_video") as probe:
+                with self.assertRaisesRegex(
+                    PermanentJobError, "Symbolische Links"
+                ):
+                    await processor.process_video_job({
+                        "id": "symlink-input",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(link),
+                    })
+                probe.assert_not_awaited()
+
     async def test_corrupt_input_is_rejected_before_render(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "corrupt.mp4"
