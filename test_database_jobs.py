@@ -118,10 +118,11 @@ class CancelJobTests(unittest.TestCase):
                 connection.execute(
                     """
                     INSERT INTO jobs (
-                        id, user_id, prompt, status, created_at, updated_at
-                    ) VALUES (?, ?, ?, 'queued', ?, ?)
+                        id, user_id, prompt, input_path, status,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 'queued', ?, ?)
                     """,
-                    (job_id, 1001, "Ambiguous prefix", now, now),
+                    (job_id, 1001, "Ambiguous prefix", "", now, now),
                 )
 
         self.assertFalse(database.cancel_job_by_prefix("abcdef123456", 1001))
