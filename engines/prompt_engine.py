@@ -274,7 +274,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Geschwindigkeit
     speed = 1.0
-    speed_match = re.search(r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bauf\s*|\bzeitlupe\s*)(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)", text)
+    speed_match = re.search(r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bzeitlupe\s*)(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)", text)
 
     if speed_match:
         raw_speed = speed_match.group(1) or speed_match.group(2)
