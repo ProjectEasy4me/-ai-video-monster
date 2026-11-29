@@ -16,6 +16,18 @@ logger = logging.getLogger(__name__)
 
 MAX_GENERATED_VIDEO_BYTES = 512 * 1024 * 1024
 
+
+def _remove_temporary_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning(
+            "Temporäre Agnes-Datei konnte nicht entfernt werden: %s",
+            path,
+            exc_info=True,
+        )
+
+
 API_BASE = os.getenv(
     "AGNES_API_BASE",
     "https://apihub.agnes-ai.com"
@@ -106,7 +118,7 @@ def _download(url: str, destination: Path):
         temporary.replace(destination)
 
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        _remove_temporary_file(temporary)
         raise
 
 
