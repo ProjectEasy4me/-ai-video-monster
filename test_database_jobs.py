@@ -70,6 +70,27 @@ class CancelJobTests(unittest.TestCase):
             {str(output.resolve())},
         )
 
+    def test_pending_and_recently_delivered_outputs_are_not_eligible(self):
+        pending_id = database.create_job(1001, "Pending output")
+        database.claim_next_job("render-worker")
+        pending_output = Path(self.temp_dir.name) / "pending.mp4"
+        pending_output.write_bytes(b"pending")
+        database.complete_job_and_queue_delivery(
+            pending_id, "render-worker", str(pending_output)
+        )
+
+        recent_id = database.create_job(1002, "Recent delivered output")
+        database.claim_next_job("render-worker")
+        recent_output = Path(self.temp_dir.name) / "recent.mp4"
+        recent_output.write_bytes(b"recent")
+        database.complete_job_and_queue_delivery(
+            recent_id, "render-worker", str(recent_output)
+        )
+        self.assertIsNotNone(database.claim_next_delivery("delivery-worker"))
+        database.finish_delivery(recent_id, "delivery-worker")
+
+        self.assertEqual(database.delivered_output_paths_older_than(7 * 86400), set())
+
     def test_output_cleanup_retention_must_be_positive(self):
         with self.assertRaises(ValueError):
             database.delivered_output_paths_older_than(0)
