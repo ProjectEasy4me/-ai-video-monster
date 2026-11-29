@@ -51,21 +51,21 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Ausgabeformat: Standard bleibt Hochformat für TikTok/Reels.
     if _matches(text, (
-        r"\\bquerformat\\b", r"\\blandschaftsformat\\b",
-        r"\\bhorizontal(?:es)? video\\b", r"\\b16\\s*:\\s*9\\b",
-        r"\\b16:9\\b",
+        r"\bquerformat\b", r"\blandschaftsformat\b",
+        r"\bhorizontal(?:es)? video\b", r"\b16\s*:\s*9\b",
+        r"\b16:9\b",
     )):
         result["width"], result["height"] = 1920, 1080
         recognized.append("Querformat 16:9")
     elif _matches(text, (
-        r"\\bquadratisch(?:es)? video\\b", r"\\bquadratisches format\\b",
-        r"\\b1\\s*:\\s*1\\b",
+        r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b",
+        r"\b1\s*:\s*1\b",
     )):
         result["width"], result["height"] = 1080, 1080
         recognized.append("Quadratformat 1:1")
     elif _matches(text, (
-        r"\\bhochformat\\b", r"\\bvertikal(?:es)? video\\b",
-        r"\\b9\\s*:\\s*16\\b",
+        r"\bhochformat\b", r"\bvertikal(?:es)? video\b",
+        r"\b9\s*:\s*16\b",
     )):
         result["width"], result["height"] = 1080, 1920
         recognized.append("Hochformat 9:16")
