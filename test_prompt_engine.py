@@ -87,6 +87,7 @@ class PromptEngineTests(unittest.TestCase):
     def test_explicit_audio_volume_percentage(self):
         result = parse_prompt("Ton auf 50 Prozent")
         self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["speed"], 1.0)
         self.assertIn("volume=0.5", result["audio_filters"])
         self.assertIn("Tonlautstärke 50 Prozent", result["recognized"])
 
@@ -102,6 +103,11 @@ class PromptEngineTests(unittest.TestCase):
             "Tonlautstärke muss zwischen 0 und 200 Prozent liegen",
             result["unsupported"],
         )
+
+    def test_explicit_speed_multiplier_still_works(self):
+        result = parse_prompt("Bitte 2x schneller")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["speed"], 2.0)
 
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
