@@ -22,6 +22,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "video_filters": [],
         "audio_filters": [],
         "speed": 1.0,
+        "trim_start_seconds": 0.0,
+        "trim_end_seconds": None,
         "remove_audio": False,
         "width": 1080,
         "height": 1920,
@@ -294,6 +296,41 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Sportlicher Fahrzeug-Kontrast",
             "eq=contrast=1.18:saturation=1.16",
         )
+
+    # Zeitbereich: "von 5 bis 20 Sekunden" oder "erste 10 Sekunden".
+    range_match = re.search(
+        r"\\b(?:von|from)\\s*(\\d+(?:[.,]\\d+)?)\\s*"
+        r"(?:sekunden?|seconds?|s)?\\s*(?:bis|to)\\s*"
+        r"(\\d+(?:[.,]\\d+)?)\\s*(?:sekunden?|seconds?|s)\\b",
+        text,
+    )
+    first_match = re.search(
+        r"\\b(?:erste[nr]?|first)\\s*(\\d+(?:[.,]\\d+)?)\\s*"
+        r"(?:sekunden?|seconds?|s)\\b",
+        text,
+    )
+    if range_match:
+        trim_start = float(range_match.group(1).replace(",", "."))
+        trim_end = float(range_match.group(2).replace(",", "."))
+        if 0 <= trim_start < trim_end <= 600:
+            result["trim_start_seconds"] = trim_start
+            result["trim_end_seconds"] = trim_end
+            recognized.append(
+                f"Zeitraum {trim_start:g} bis {trim_end:g} Sekunden"
+            )
+        else:
+            unsupported.append(
+                "Der Schnittbereich muss zwischen 0 und 600 Sekunden liegen und ein positives Ende haben"
+            )
+    elif first_match:
+        trim_end = float(first_match.group(1).replace(",", "."))
+        if 0 < trim_end <= 600:
+            result["trim_end_seconds"] = trim_end
+            recognized.append(f"Erste {trim_end:g} Sekunden behalten")
+        else:
+            unsupported.append(
+                "Die Schnittdauer muss zwischen 0 und 600 Sekunden liegen"
+            )
 
     # Geschwindigkeit
     speed = 1.0
