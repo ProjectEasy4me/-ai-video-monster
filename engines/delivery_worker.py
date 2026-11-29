@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import socket
+import stat
 import uuid
 from pathlib import Path
 from typing import Callable, Awaitable
@@ -15,6 +16,15 @@ logger = logging.getLogger(__name__)
 Sender = Callable[[dict], Awaitable[None]]
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
+
+
+def _require_regular_file(path: Path, label: str) -> None:
+    try:
+        mode = path.lstat().st_mode
+    except OSError as exc:
+        raise FileNotFoundError(f"{label} nicht gefunden: {path}") from exc
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"{label} muss eine reguläre Datei ohne Symlink sein")
 
 
 def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
@@ -80,8 +90,7 @@ class DeliveryWorker:
         compressed = None
 
         try:
-            if not original.is_file():
-                raise FileNotFoundError(str(original))
+            _require_regular_file(original, "Ausgabevideo")
 
             compressed = await compress_for_delivery(original)
             if compressed is not None:
@@ -154,11 +163,12 @@ MAX_UPLOAD_BYTES = 45 * 1024 * 1024
 
 
 async def compress_for_delivery(output: Path) -> Path | None:
+    _require_regular_file(output, "Ausgabevideo")
     if output.stat().st_size <= MAX_UPLOAD_BYTES:
         return None
 
     compressed = output.with_name(
-        f"{output.stem}.delivery.mp4"
+        f"{output.stem}.{uuid.uuid4().hex}.delivery.mp4"
     )
 
     try:
@@ -217,7 +227,11 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     error.decode(errors="replace")[-1000:]
                 )
 
-            if compressed.is_file() and compressed.stat().st_size <= MAX_UPLOAD_BYTES:
+            try:
+                _require_regular_file(compressed, "Komprimierte Ausgabe")
+            except FileNotFoundError:
+                continue
+            if compressed.stat().st_size <= MAX_UPLOAD_BYTES:
                 return compressed
 
         raise RuntimeError(
