@@ -21,6 +21,7 @@ from engines.processor import process_video_job
 from engines.errors import PermanentJobError
 from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker
+from engines.file_cleanup import cleanup_stale_uploads
 from engines.upload_validation import (
     validate_downloaded_video,
     validate_video_metadata,
@@ -274,6 +275,11 @@ async def send_delivery(app: Application, job: dict) -> None:
 
 async def post_init(app: Application):
     database.initialize()
+    removed_uploads = cleanup_stale_uploads(
+        VIDEO_DIR, protected_paths=database.active_input_paths()
+    )
+    if removed_uploads:
+        logger.info("%s abgelaufene Upload-Dateien entfernt", removed_uploads)
 
     worker = create_worker(
         processor=lambda job: process_video_and_notify(app, job)
