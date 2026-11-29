@@ -97,6 +97,20 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(paths[0], paths[1])
         self.assertTrue(all(".processing.mp4" in path for path in paths))
 
+    async def test_probe_rejects_malformed_ffprobe_json(self):
+        for payload in ("not-json", "[]", '{"streams": null}', '{"streams": [], "format": null}'):
+            with self.subTest(payload=payload):
+                with patch("engines.video_engine._run", return_value=payload):
+                    with self.assertRaises(RuntimeError):
+                        await probe_video(self.source)
+
+    async def test_probe_returns_validated_metadata(self):
+        payload = '{"streams": [{"codec_type": "video"}], "format": {"duration": "3"}}'
+        with patch("engines.video_engine._run", return_value=payload):
+            metadata = await probe_video(self.source)
+        self.assertEqual(metadata["format"]["duration"], "3")
+        self.assertEqual(metadata["streams"][0]["codec_type"], "video")
+
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
             "eq=contrast=1.2,drawtext=text=INJECTED",
