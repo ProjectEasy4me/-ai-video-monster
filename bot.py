@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import stat
 import uuid
 from pathlib import Path
 
@@ -26,6 +25,7 @@ from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_upload
 from engines.upload_validation import (
     validate_downloaded_video,
     validate_video_metadata,
+    remove_temporary_upload,
 )
 
 load_dotenv()
@@ -47,31 +47,6 @@ VIDEO_DIR.mkdir(exist_ok=True)
 
 MAX_VIDEO_SIZE = 19 * 1024 * 1024
 MAX_PROMPT_LENGTH = 4000
-
-
-def _remove_temporary_upload(path: str | Path) -> bool:
-    """Remove only a regular, non-symlink upload directly inside VIDEO_DIR."""
-    try:
-        candidate = Path(path)
-        root = VIDEO_DIR.resolve()
-        if VIDEO_DIR.is_symlink() or candidate.parent.resolve() != root:
-            logger.warning("Unsicherer temporärer Upload-Pfad abgewiesen: %s", candidate)
-            return False
-        mode = candidate.lstat().st_mode
-        if not stat.S_ISREG(mode):
-            logger.warning("Nicht reguläre temporäre Upload-Datei bleibt unangetastet: %s", candidate)
-            return False
-        candidate.unlink()
-        return True
-    except FileNotFoundError:
-        return True
-    except (OSError, TypeError, ValueError, RuntimeError):
-        logger.warning(
-            "Temporärer Upload konnte nicht sicher gelöscht werden: %s",
-            path,
-            exc_info=True,
-        )
-        return False
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -121,7 +96,7 @@ async def receive_video(
 
         context.user_data["video_path"] = str(video_path)
         if old_path and old_path != str(video_path):
-            if not _remove_temporary_upload(old_path):
+            if not remove_temporary_upload(old_path, VIDEO_DIR):
                 logger.warning("Altes temporäres Video bleibt zur Prüfung erhalten: %s", old_path)
 
         await message.reply_text(
@@ -131,7 +106,7 @@ async def receive_video(
 
     except Exception:
         logger.exception("Video-Download fehlgeschlagen")
-        _remove_temporary_upload(video_path)
+        remove_temporary_upload(video_path, VIDEO_DIR)
 
         await message.reply_text(
             "❌ Video konnte nicht heruntergeladen werden."
