@@ -250,8 +250,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if audio_fade_out_requested:
         add_audio("Audio-Fade-out", "AUDIO_FADE_OUT_1S")
 
-    # Spiegeln
-    if _matches(text, (
+    # Horizontal spiegeln. Vertikales Spiegeln darf nicht zusätzlich
+    # hflip auslösen, sonst entsteht unbeabsichtigt eine 180-Grad-Drehung.
+    vertical_mirror_requested = _matches(text, (
+        r"\bvertikal spiegeln\b",
+        r"\bauf den kopf stellen\b",
+        r"\bflip vertically\b",
+    ))
+    if not vertical_mirror_requested and _matches(text, (
         r"\bspiegel(?:n|e|st|t)?\b",
         r"\bhorizontal spiegeln\b",
         r"\bmirror\b",
