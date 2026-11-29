@@ -129,6 +129,34 @@ class CancelJobTests(unittest.TestCase):
                 "a" * 32, "worker", 123
             )
 
+    def test_render_completion_rejects_symlinked_and_non_regular_outputs(self):
+        job_id = database.create_job(1001, "Reject unsafe output")
+        database.claim_next_job("render-worker")
+        real_output = Path(self.temp_dir.name) / "real-output.mp4"
+        real_output.write_bytes(b"video")
+        link = Path(self.temp_dir.name) / "linked-output.mp4"
+        try:
+            link.symlink_to(real_output)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+
+        for output_path in (link, Path(self.temp_dir.name)):
+            with self.subTest(output_path=output_path):
+                with self.assertRaisesRegex(ValueError, "reguläre Datei"):
+                    database.update_job(
+                        job_id, "render-worker", output_path=str(output_path)
+                    )
+                with self.assertRaisesRegex(ValueError, "reguläre Datei"):
+                    database.complete_job_and_queue_delivery(
+                        job_id, "render-worker", str(output_path)
+                    )
+
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+        database.update_job(
+            job_id, "render-worker", output_path=str(real_output)
+        )
+        self.assertEqual(database.get_job(job_id)["status"], "completed")
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
