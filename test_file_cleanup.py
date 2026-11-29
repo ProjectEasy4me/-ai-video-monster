@@ -118,9 +118,14 @@ class StaleUploadCleanupTests(unittest.TestCase):
             candidate.write_bytes(b"keep")
             original_resolve = Path.resolve
 
+            calls = 0
+
             def fail_candidate_parent(path, *args, **kwargs):
+                nonlocal calls
                 if path == candidate.parent:
-                    raise OSError("permission denied")
+                    calls += 1
+                    if calls == 2:
+                        raise OSError("permission denied")
                 return original_resolve(path, *args, **kwargs)
 
             with patch.object(Path, "resolve", fail_candidate_parent):
