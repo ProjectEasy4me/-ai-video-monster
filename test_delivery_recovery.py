@@ -1,0 +1,73 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from engines import database
+
+
+class StaleDeliveryRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "test.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def _claim_delivery(self):
+        job_id = database.create_job(77, "Recovery test")
+        database.claim_next_job("video-worker")
+        output = Path(self.temp_dir.name) / "output.mp4"
+        output.write_bytes(b"test-video")
+        database.update_job(
+            job_id=job_id,
+            worker_id="video-worker",
+            output_path=str(output),
+        )
+        database.queue_delivery(job_id)
+        claimed = database.claim_next_delivery("old-delivery-worker")
+        self.assertEqual(claimed["delivery_status"], "sending")
+        return job_id
+
+    def test_stale_delivery_is_requeued(self):
+        job_id = self._claim_delivery()
+        with database.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET delivery_heartbeat_at=? WHERE id=?",
+                (0, job_id),
+            )
+
+        recovered = database.recover_stale_deliveries(120)
+
+        self.assertEqual(recovered, 1)
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertIsNone(job["delivery_worker_id"])
+        self.assertIsNone(job["delivery_heartbeat_at"])
+        self.assertIsNotNone(database.claim_next_delivery("new-worker"))
+
+    def test_fresh_delivery_is_not_recovered(self):
+        job_id = self._claim_delivery()
+
+        recovered = database.recover_stale_deliveries(120)
+
+        self.assertEqual(recovered, 0)
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "sending")
+
+    def test_exhausted_delivery_attempts_are_failed(self):
+        job_id = self._claim_delivery()
+        with database.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET delivery_heartbeat_at=?, "
+                "delivery_attempts=max_delivery_attempts WHERE id=?",
+                (0, job_id),
+            )
+
+        self.assertEqual(database.recover_stale_deliveries(120), 1)
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
