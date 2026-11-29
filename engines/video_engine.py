@@ -138,7 +138,7 @@ def _build_command(
     command.extend([
         "-map", "0:v:0",
         "-vf", ",".join(filters),
-    ]
+    ])
 
     if encoder == "h264_mediacodec":
         command.extend([
