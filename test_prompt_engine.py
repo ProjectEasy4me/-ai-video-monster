@@ -38,6 +38,22 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
+    def test_rotate_90_right_is_applied_before_crop(self):
+        result = parse_prompt("Video 90 Grad rechts drehen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("transpose=1", result["video_filters"])
+
+    def test_rotate_90_left_is_supported_in_english(self):
+        result = parse_prompt("rotate 90 counterclockwise")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("transpose=2", result["video_filters"])
+
+    def test_rotate_180_uses_two_safe_flip_filters(self):
+        result = parse_prompt("Video um 180 Grad drehen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hflip", result["video_filters"])
+        self.assertIn("vflip", result["video_filters"])
+
     def test_sepia_prompt_adds_color_channel_mixer(self):
         result = parse_prompt("Bitte Sepia Retro-Look")
         self.assertEqual(result["status"], "ready")
