@@ -27,6 +27,11 @@ def _validate_worker_id(worker_id: str) -> None:
         raise ValueError("worker_id muss eine nichtleere Zeichenkette sein")
 
 
+def _validate_job_id(job_id: str) -> None:
+    if not isinstance(job_id, str) or not job_id.strip():
+        raise ValueError("job_id muss eine nichtleere Zeichenkette sein")
+
+
 def _validate_user_id(user_id: int) -> None:
     if type(user_id) is not int or user_id <= 0:
         raise ValueError("user_id muss eine positive ganze Zahl sein")
@@ -237,6 +242,7 @@ def create_job(
 
 
 def get_job(job_id: str) -> Optional[dict]:
+    _validate_job_id(job_id)
     with _connect() as db:
         row = db.execute(
             "SELECT * FROM jobs WHERE id = ?",
@@ -296,6 +302,7 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
 
 
 def heartbeat_job(job_id: str, worker_id: str) -> None:
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
     now = time.time()
 
@@ -322,7 +329,14 @@ def update_job(
     error: Optional[str] = None,
     retry_on_error: bool = True,
 ) -> None:
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
+    if type(retry_on_error) is not bool:
+        raise ValueError("retry_on_error muss boolesch sein")
+    if error is not None and not isinstance(error, str):
+        raise ValueError("error muss eine Zeichenkette sein")
+    if output_path is not None and not isinstance(output_path, (str, os.PathLike)):
+        raise ValueError("output_path muss ein gültiger Dateipfad sein")
     now = time.time()
 
     if output_path is not None:
@@ -403,7 +417,10 @@ def complete_job_and_queue_delivery(
     output_path: str,
 ) -> None:
     """Schliesst einen Job ab und reiht den Versand atomar ein."""
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
+    if not isinstance(output_path, (str, os.PathLike)):
+        raise ValueError("output_path muss ein gültiger Dateipfad sein")
     output_file = Path(output_path).resolve()
     if not output_file.is_file():
         raise FileNotFoundError(str(output_file))
@@ -631,6 +648,7 @@ def claim_next_delivery(worker_id: str):
 
 def finish_delivery(job_id: str, worker_id: str) -> None:
     """Markiert einen erfolgreich zugestellten Auftrag."""
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
     now = time.time()
 
@@ -683,6 +701,7 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
 
 def heartbeat_delivery(job_id, worker_id):
     """Aktualisiert den Heartbeat eines Versand-Workers."""
+    _validate_job_id(job_id)
     _validate_worker_id(worker_id)
     now = time.time()
     with transaction() as db:
