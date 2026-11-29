@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -94,10 +95,16 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
 
 
 async def probe_video(path: str | Path) -> dict[str, Any]:
-    source = Path(path).resolve()
-
-    if not source.is_file():
-        raise FileNotFoundError(str(source))
+    raw_source = Path(path)
+    if raw_source.is_symlink():
+        raise ValueError("Symbolische Links sind als Medienquelle nicht erlaubt")
+    try:
+        mode = raw_source.lstat().st_mode
+    except FileNotFoundError:
+        raise FileNotFoundError(str(raw_source))
+    if not stat.S_ISREG(mode):
+        raise ValueError("Medienquelle muss eine reguläre Datei sein")
+    source = raw_source.resolve()
 
     result = await _run([
         FFPROBE, "-v", "error",
@@ -314,10 +321,11 @@ async def render_video(
 
     output.parent.mkdir(parents=True, exist_ok=True)
 
+    # Jede Render-Instanz bekommt eine eigene temporäre Datei. So können
+    # parallele Jobs mit gleichem Ziel sich nicht gegenseitig überschreiben.
     temporary = output.with_name(
-        output.stem + ".processing" + output.suffix
+        output.stem + "." + uuid.uuid4().hex + ".processing" + output.suffix
     )
-    temporary.unlink(missing_ok=True)
 
     trim_duration = (
         trim_end_seconds - trim_start_seconds
@@ -383,8 +391,6 @@ async def render_video(
 
     try:
         for encoder in encoders:
-            temporary.unlink(missing_ok=True)
-
             command = _build_command(
                 source=source,
                 temporary=temporary,
