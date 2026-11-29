@@ -101,7 +101,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         "https://cdn.example/video.mp4",
                         Path(directory) / "video.mp4",
                     )
-            self.assertFalse((Path(directory) / "video.mp4.part").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
     def test_rejects_stream_that_exceeds_limit_and_cleans_partial_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -132,7 +132,38 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             with patch.object(agnes_engine, "urlopen", return_value=response):
                 agnes_engine._download("https://cdn.example/video.mp4", destination)
             self.assertEqual(destination.read_bytes(), b"video-bytes")
-            self.assertFalse(destination.with_suffix(".part").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_downloads_use_unique_temporary_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            opened = []
+            original_open = Path.open
+
+            def track_open(path, mode="r", *args, **kwargs):
+                if mode == "xb":
+                    opened.append(path.name)
+                return original_open(path, mode, *args, **kwargs)
+
+            with patch.object(Path, "open", new=track_open), patch.object(
+                agnes_engine,
+                "urlopen",
+                side_effect=[
+                    FakeResponse([b"first"]),
+                    FakeResponse([b"second"]),
+                ],
+            ):
+                agnes_engine._download(
+                    "https://cdn.example/one.mp4",
+                    Path(directory) / "one.mp4",
+                )
+                agnes_engine._download(
+                    "https://cdn.example/two.mp4",
+                    Path(directory) / "two.mp4",
+                )
+
+            self.assertEqual(len(opened), 2)
+            self.assertNotEqual(opened[0], opened[1])
+            self.assertTrue(all(name.endswith(".part") for name in opened))
 
     def test_rejects_invalid_content_length(self):
         with tempfile.TemporaryDirectory() as directory:
