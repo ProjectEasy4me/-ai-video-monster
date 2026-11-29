@@ -27,6 +27,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "remove_audio": False,
         "width": 1080,
         "height": 1920,
+        "fps": 30,
         "recognized": [],
         "unsupported": [],
     }
@@ -71,6 +72,21 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         result["width"], result["height"] = 1080, 1920
         recognized.append("Hochformat 9:16")
+
+    # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
+    fps_match = re.search(
+        r"\\b(24|30|60)\\s*(?:fps|bilder\\s*(?:pro\\s*sekunde|/\\s*s))\\b",
+        text,
+    )
+    unsupported_fps = re.search(
+        r"\\b(\\d{1,3})\\s*fps\\b",
+        text,
+    )
+    if fps_match:
+        result["fps"] = int(fps_match.group(1))
+        recognized.append(f"{result['fps']} FPS")
+    elif unsupported_fps:
+        unsupported.append("Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt")
 
     # Bilddrehung: vor Skalierung und Zuschnitt anwenden.
     if _matches(text, (
