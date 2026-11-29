@@ -45,3 +45,27 @@ def cleanup_stale_uploads(
             )
 
     return removed
+
+
+def cleanup_delivered_outputs(
+    directory: str | Path,
+    eligible_paths: set[str],
+) -> int:
+    """Delete only explicitly eligible, direct-child rendered output files."""
+    root = Path(directory).resolve()
+    if not root.is_dir():
+        return 0
+    removed = 0
+    for item in eligible_paths:
+        path = Path(item).resolve()
+        if path.parent != root or path.suffix.lower() != ".mp4":
+            continue
+        try:
+            if path.is_file():
+                path.unlink()
+                removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning("Zugestelltes Video konnte nicht gelöscht werden: %s", path)
+    return removed
