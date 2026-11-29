@@ -204,10 +204,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         and not audio_fade_out_requested
     )
     if explicit_video_fade_out or generic_video_fade_out:
-        add_video("Video-Fade-out", "fade=t=out:st=0:d=1")
+        add_video("Video-Fade-out", "VIDEO_FADE_OUT_1S")
 
     if audio_fade_out_requested:
-        add_audio("Audio-Fade-out", "afade=t=out:st=0:d=1")
+        add_audio("Audio-Fade-out", "AUDIO_FADE_OUT_1S")
 
     # Spiegeln
     if _matches(text, (
