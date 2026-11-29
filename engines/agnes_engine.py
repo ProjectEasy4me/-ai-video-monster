@@ -6,10 +6,12 @@ import logging
 import os
 import time
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
+
+MAX_GENERATED_VIDEO_BYTES = 512 * 1024 * 1024
 
 API_BASE = os.getenv(
     "AGNES_API_BASE",
@@ -39,6 +41,10 @@ def _request(method: str, url: str, key: str, payload=None):
 
 
 def _download(url: str, destination: Path):
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Agnes lieferte keine sichere HTTPS-Video-URL.")
+
     request = Request(
         url,
         headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
@@ -48,11 +54,25 @@ def _download(url: str, destination: Path):
 
     try:
         with urlopen(request, timeout=600) as response:
+            declared_size = response.headers.get("Content-Length")
+            if declared_size:
+                try:
+                    if int(declared_size) > MAX_GENERATED_VIDEO_BYTES:
+                        raise ValueError("Generiertes Video überschreitet 512 MB.")
+                except ValueError as exc:
+                    if "überschreitet" in str(exc):
+                        raise
+                    raise ValueError("Ungültige Content-Length der Video-URL.") from exc
+
+            total = 0
             with temporary.open("wb") as output:
                 while True:
                     chunk = response.read(1024 * 1024)
                     if not chunk:
                         break
+                    total += len(chunk)
+                    if total > MAX_GENERATED_VIDEO_BYTES:
+                        raise ValueError("Generiertes Video überschreitet 512 MB.")
                     output.write(chunk)
 
         if not temporary.is_file() or temporary.stat().st_size == 0:
