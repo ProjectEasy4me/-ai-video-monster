@@ -164,20 +164,27 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Vertikal spiegeln", "vflip")
 
-    # Sanfter Video-Fade-in am Anfang
-    if _matches(text, (
-        r"\bfade[- ]?in\b",
-        r"\bvideo einblenden\b",
-        r"\bsanft einblenden\b",
-    )):
-        add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
-
-    # Audio-Fade-in am Anfang
-    if _matches(text, (
+    # Audio- und Video-Fades getrennt erkennen, damit "audio fade-in"
+    # nicht versehentlich auch das Bild ausblendet.
+    audio_fade_requested = _matches(text, (
         r"\bton einblenden\b",
         r"\baudio fade[- ]?in\b",
         r"\bsound fade[- ]?in\b",
-    )):
+        r"\bton fade[- ]?in\b",
+    ))
+    explicit_video_fade = _matches(text, (
+        r"\bvideo fade[- ]?in\b",
+        r"\bvideo einblenden\b",
+        r"\bsanft einblenden\b",
+    ))
+    generic_video_fade = (
+        _matches(text, (r"\bfade[- ]?in\b",))
+        and not audio_fade_requested
+    )
+    if explicit_video_fade or generic_video_fade:
+        add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+
+    if audio_fade_requested:
         add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
 
     # Spiegeln
