@@ -2,6 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
+
+from engines.errors import PermanentJobError
 
 from engines import agnes_engine
 
@@ -22,6 +25,27 @@ class FakeResponse:
 
 
 class AgnesDownloadSafetyTests(unittest.TestCase):
+
+    def test_permanent_api_error_is_not_retryable(self):
+        error = HTTPError(
+            "https://api.example/v1/videos", 401, "unauthorized", None, None
+        )
+        with patch.object(agnes_engine, "urlopen", side_effect=error):
+            with self.assertRaises(PermanentJobError):
+                agnes_engine._request(
+                    "POST", "https://api.example/v1/videos", "bad-key", {}
+                )
+
+    def test_server_error_remains_retryable(self):
+        error = HTTPError(
+            "https://api.example/v1/videos", 503, "unavailable", None, None
+        )
+        with patch.object(agnes_engine, "urlopen", side_effect=error):
+            with self.assertRaises(HTTPError):
+                agnes_engine._request(
+                    "POST", "https://api.example/v1/videos", "test-key", {}
+                )
+
     def test_rejects_non_https_url(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
