@@ -110,16 +110,8 @@ class Worker:
                 output_path=output_path,
             )
 
-            input_path = job.get("input_path")
-            if input_path:
-                try:
-                    Path(input_path).unlink(missing_ok=True)
-                except OSError:
-                    logger.warning(
-                        "Eingabedatei konnte nicht gelöscht werden: %s",
-                        input_path,
-                    )
-
+            # Eingaben werden durch die zentrale, symlink-sichere
+            # Retention-Bereinigung entfernt, nicht direkt anhand eines DB-Pfads.
             logger.info("Job abgeschlossen: %s", job_id)
 
         except asyncio.CancelledError:
