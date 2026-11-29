@@ -137,6 +137,27 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(database.recover_stale_jobs(3600), 0)
         self.assertEqual(database.get_job(job_id)["status"], "processing")
 
+    def test_stale_processing_job_at_max_attempts_is_failed(self):
+        job_id = database.create_job(
+            1001,
+            "Exhausted processing job",
+            max_attempts=1,
+        )
+        database.claim_next_job("last-worker")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET heartbeat_at=NULL, updated_at=0 WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertEqual(database.recover_stale_jobs(1), 1)
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "failed")
+        self.assertIsNone(job["worker_id"])
+        self.assertIsNone(job["heartbeat_at"])
+        self.assertIsNotNone(job["finished_at"])
+        self.assertEqual(job["error"], "Worker-Heartbeat abgelaufen")
+
     def test_stale_job_recovery_rejects_invalid_timeouts(self):
         for timeout in (0, -1, True, 1.5, "120", None):
             with self.subTest(timeout=timeout):
