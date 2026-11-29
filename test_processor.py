@@ -3,6 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 import engines.processor as processor
+from engines.errors import PermanentJobError
 
 captured_generation = {}
 
@@ -13,7 +14,26 @@ async def fake_generate_video(**kwargs):
     output.write_bytes(b"SIMULATED_MP4")
     return str(output)
 
+async def verify_missing_api_key_fails_without_retries():
+    old_api_key = os.environ.pop("AGNES_API_KEY", None)
+    try:
+        try:
+            await processor.process_video_job({
+                "id": "MISSING-KEY",
+                "prompt": "Testvideo",
+                "input_path": "",
+            })
+        except PermanentJobError as exc:
+            assert "AGNES_API_KEY" in str(exc)
+        else:
+            raise AssertionError("Fehlender API-Key wurde nicht erkannt")
+    finally:
+        if old_api_key is not None:
+            os.environ["AGNES_API_KEY"] = old_api_key
+
+
 async def main():
+    await verify_missing_api_key_fails_without_retries()
     original = processor.generate_video if hasattr(processor, "generate_video") else None
 
     import engines.agnes_engine as agnes
