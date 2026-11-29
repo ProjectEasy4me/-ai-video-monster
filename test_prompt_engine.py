@@ -229,5 +229,33 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
 
 
+    def test_music_request_with_verb_first_is_reported(self):
+        result = parse_prompt("Erstelle passende Hintergrundmusik")
+        self.assertIn("Musik generieren oder hinzufügen", result["unsupported"])
+
+    def test_sound_effect_request_with_verb_first_is_reported(self):
+        result = parse_prompt("Füge passende Motorgeräusche hinzu")
+        self.assertIn(
+            "Soundeffekte generieren oder hinzufügen",
+            result["unsupported"],
+        )
+
+    def test_subtitle_request_with_verb_first_is_reported(self):
+        result = parse_prompt("Erstelle automatisch Untertitel")
+        self.assertIn("Automatische Untertitel", result["unsupported"])
+
+    def test_subtitle_request_using_add_subtitles_is_reported(self):
+        result = parse_prompt("Füge englische Untertitel hinzu")
+        self.assertIn("Automatische Untertitel", result["unsupported"])
+
+    def test_video_extension_with_verb_first_is_reported(self):
+        result = parse_prompt("Verlängere das Video um 5 Sekunden")
+        self.assertIn("Video per KI verlängern", result["unsupported"])
+
+    def test_tiktok_analysis_with_verb_first_is_reported(self):
+        result = parse_prompt("Analysiere aktuelle TikTok Trends")
+        self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
+
+
 if __name__ == "__main__":
     unittest.main()
