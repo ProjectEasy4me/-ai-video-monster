@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import logging
+import uuid
+from pathlib import Path
+from typing import Any
+
+from engines.video_engine import render_video
+from engines.prompt_engine import parse_prompt
+from engines.errors import PermanentJobError
+
+logger = logging.getLogger(__name__)
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+OUTPUT_DIR = BASE_DIR / "videos" / "output"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+
+async def process_video_job(job: dict[str, Any]) -> str:
+    job_id = str(job["id"])
+    prompt = str(job.get("prompt", "")).strip()
+
+    if not prompt:
+        raise PermanentJobError("Der Bearbeitungsauftrag ist leer.")
+
+    raw_input_path = str(job.get("input_path") or "").strip()
+
+    # Text-zu-Video über Agnes
+    if not raw_input_path:
+        from engines.agnes_engine import generate_video
+
+        output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
+
+        logger.info("Job %s: Starte Agnes-Text-zu-Video", job_id)
+
+        return await generate_video(
+            prompt=prompt,
+            output_path=output_path,
+            model="agnes-video-2.5-flash",
+            seconds=5,
+            aspect_ratio="9:16",
+            size="720P",
+        )
+
+    # Normale Videobearbeitung über FFmpeg
+    input_path = Path(raw_input_path).resolve()
+
+    if not input_path.is_file():
+        raise FileNotFoundError(
+            f"Eingabevideo nicht gefunden: {input_path}"
+        )
+
+    options = parse_prompt(prompt)
+
+    logger.info(
+        "Prompt %s: Status=%s erkannt=%s nicht_verfügbar=%s",
+        job_id,
+        options["status"],
+        options["recognized"],
+        options["unsupported"],
+    )
+
+    if options["status"] in ("empty", "unrecognized", "unsupported"):
+        raise PermanentJobError(
+            "Keine ausführbare Bearbeitung erkannt. "
+            f"Nicht verfügbare Funktionen: "
+            f"{', '.join(options['unsupported']) or 'keine'}"
+        )
+
+    if options["unsupported"]:
+        raise PermanentJobError(
+            "Der Auftrag enthält nicht verfügbare KI-Funktionen: "
+            + ", ".join(options["unsupported"])
+            + ". Es wurde kein unvollständiges Video erstellt."
+        )
+
+    if not options["recognized"]:
+        raise PermanentJobError(
+            "Es wurde keine ausführbare Bearbeitung erkannt."
+        )
+
+    output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
+
+    result = await render_video(
+        input_path=input_path,
+        output_path=output_path,
+        width=1080,
+        height=1920,
+        fps=30,
+        crf=19,
+        video_filters=options["video_filters"],
+        audio_filters=options["audio_filters"],
+        speed=options["speed"],
+        remove_audio=options["remove_audio"],
+    )
+
+    if not result.get("success"):
+        raise RuntimeError(
+            result.get("error", "Videoverarbeitung fehlgeschlagen")
+        )
+
+    return str(output_path)

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.sqlite3
+*.bak
+*.bak2
+*.mp4
+temp/
+videos/
+backup/
+backups/
+*.backup*
+*.tar.gz

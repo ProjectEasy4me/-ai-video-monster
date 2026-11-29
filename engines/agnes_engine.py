@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+logger = logging.getLogger(__name__)
+
+API_BASE = os.getenv(
+    "AGNES_API_BASE",
+    "https://apihub.agnes-ai.com"
+).rstrip("/")
+
+
+def _request(method: str, url: str, key: str, payload=None):
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+
+    request = Request(
+        url,
+        data=data,
+        headers=headers,
+        method=method,
+    )
+
+    with urlopen(request, timeout=90) as response:
+        return json.loads(response.read())
+
+
+def _download(url: str, destination: Path):
+    request = Request(
+        url,
+        headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
+    )
+
+    temporary = destination.with_suffix(".part")
+
+    try:
+        with urlopen(request, timeout=600) as response:
+            with temporary.open("wb") as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise RuntimeError("Agnes lieferte eine leere Videodatei.")
+
+        temporary.replace(destination)
+
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+async def generate_video(
+    prompt: str,
+    output_path: str | Path,
+    model: str = "agnes-video-2.5-flash",
+    seconds: int = 5,
+    aspect_ratio: str = "9:16",
+    size: str = "720P",
+    timeout: int = 1200,
+) -> str:
+    key = os.getenv("AGNES_API_KEY")
+
+    if not key:
+        raise RuntimeError("AGNES_API_KEY fehlt.")
+
+    if not prompt.strip():
+        raise ValueError("Der Videoprompt ist leer.")
+
+    if model not in (
+        "agnes-video-2.5-flash",
+        "agnes-video-2.5",
+    ):
+        raise ValueError("Nicht unterstütztes Agnes-Videomodell.")
+
+    if not 4 <= seconds <= 12:
+        raise ValueError("Videodauer muss zwischen 4 und 12 Sekunden liegen.")
+
+    if model.endswith("-flash") and size != "720P":
+        raise ValueError("Das Flash-Modell unterstützt hier nur 720P.")
+
+    destination = Path(output_path).resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    payload = {
+        "model": model,
+        "prompt": prompt.strip(),
+        "mode": "text",
+        "seconds": str(seconds),
+        "size": size,
+        "aspect_ratio": aspect_ratio,
+        "n": 1,
+    }
+
+    create_url = f"{API_BASE}/v1/videos"
+
+    logger.info("Agnes-Videoauftrag wird erstellt: %s", model)
+
+    created = await asyncio.to_thread(
+        _request,
+        "POST",
+        create_url,
+        key,
+        payload,
+    )
+
+    video_id = created.get("video_id")
+
+    if not video_id:
+        raise RuntimeError(
+            f"Agnes lieferte keine video_id: {created}"
+        )
+
+    poll_url = (
+        f"{API_BASE}/agnesapi?"
+        + urlencode({
+            "video_id": video_id,
+            "model_name": model,
+        })
+    )
+
+    started = time.monotonic()
+
+    while time.monotonic() - started < timeout:
+        await asyncio.sleep(8)
+
+        result = await asyncio.to_thread(
+            _request,
+            "GET",
+            poll_url,
+            key,
+        )
+
+        status = str(result.get("status", "")).lower()
+        progress = result.get("progress", 0)
+
+        logger.info(
+            "Agnes-Video %s: %s (%s%%)",
+            video_id,
+            status,
+            progress,
+        )
+
+        if status == "completed":
+            video_url = result.get("url") or result.get("video_url")
+
+            if not video_url:
+                raise RuntimeError(
+                    "Agnes meldet completed, aber keine Video-URL."
+                )
+
+            await asyncio.to_thread(
+                _download,
+                video_url,
+                destination,
+            )
+
+            logger.info("Agnes-Video gespeichert: %s", destination)
+            return str(destination)
+
+        if status in ("failed", "error", "cancelled"):
+            raise RuntimeError(
+                f"Agnes-Videogenerierung fehlgeschlagen: "
+                f"{result.get('error')}"
+            )
+
+    raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")

@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+
+FFMPEG = "ffmpeg"
+FFPROBE = "ffprobe"
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_VIDEO = (
+    "eq=",
+    "hue=",
+    "hflip",
+    "vflip",
+    "unsharp=",
+    "gblur=",
+    "vignette",
+    "colorbalance=",
+    "curves=",
+    "rotate=",
+    "drawtext=",
+    "delogo=",
+    "chromakey=",
+    "lut3d=",
+    "overlay=",
+)
+
+ALLOWED_AUDIO = (
+    "volume=",
+)
+
+
+
+async def _run(command: list[str], timeout: int = 1800) -> str:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(), timeout=timeout
+        )
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.wait()
+        raise RuntimeError("Rendering-Zeitlimit überschritten")
+
+    if process.returncode != 0:
+        raise RuntimeError(
+            stderr.decode("utf-8", errors="replace")[-4000:]
+        )
+
+    return stdout.decode("utf-8", errors="replace")
+
+
+async def probe_video(path: str | Path) -> dict[str, Any]:
+    source = Path(path).resolve()
+
+    if not source.is_file():
+        raise FileNotFoundError(str(source))
+
+    result = await _run([
+        FFPROBE, "-v", "error",
+        "-show_entries",
+        "format=duration,size,format_name:"
+        "stream=codec_type,codec_name,width,height,"
+        "avg_frame_rate,bit_rate",
+        "-of", "json", str(source),
+    ], timeout=60)
+
+    return json.loads(result)
+
+
+def _build_command(
+    source: Path,
+    temporary: Path,
+    filters: list[str],
+    audio_filters: list[str],
+    width: int,
+    height: int,
+    fps: int,
+    speed: float,
+    remove_audio: bool,
+    encoder: str,
+    crf: int,
+) -> list[str]:
+
+    command = [
+        FFMPEG,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-y",
+        "-i", str(source),
+        "-map", "0:v:0",
+        "-vf", ",".join(filters),
+    ]
+
+    if encoder == "h264_mediacodec":
+        command.extend([
+            "-c:v", "h264_mediacodec",
+            "-b:v", "10M",
+            "-g", str(fps),
+            "-pix_fmt", "yuv420p",
+        ])
+    else:
+        command.extend([
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", str(crf),
+            "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+        ])
+
+    command.extend(["-fps_mode", "cfr"])
+
+    if remove_audio:
+        command.append("-an")
+    else:
+        command.extend(["-map", "0:a?"])
+
+        if speed != 1.0:
+            remaining = speed
+            tempo_filters = []
+            while remaining < 0.5:
+                tempo_filters.append("atempo=0.5")
+                remaining /= 0.5
+            while remaining > 2.0:
+                tempo_filters.append("atempo=2.0")
+                remaining /= 2.0
+            if abs(remaining - 1.0) > 1e-9:
+                tempo_filters.append(f"atempo={remaining:.6f}".rstrip("0").rstrip("."))
+            audio_filters[0:0] = tempo_filters
+
+        if audio_filters:
+            command.extend(["-af", ",".join(audio_filters)])
+
+        command.extend([
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ar", "48000",
+        ])
+
+    command.extend([
+        "-map_metadata", "0",
+        "-movflags", "+faststart",
+        str(temporary),
+    ])
+
+    return command
+
+
+async def render_video(
+    input_path: str | Path,
+    output_path: str | Path,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    crf: int = 19,
+    video_filters: list[str] | None = None,
+    audio_filters: list[str] | None = None,
+    speed: float = 1.0,
+    remove_audio: bool = False,
+) -> dict[str, Any]:
+
+    source = Path(input_path).resolve()
+    output = Path(output_path).resolve()
+
+    if not source.is_file():
+        raise FileNotFoundError(str(source))
+
+    if source == output:
+        raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein")
+
+    if width < 256 or height < 256 or width % 2 or height % 2:
+        raise ValueError("Ungültige Videoauflösung")
+
+    if not 1 <= fps <= 60 or not 16 <= crf <= 30:
+        raise ValueError("Ungültige FPS- oder CRF-Einstellung")
+
+    if not 0.1 <= speed <= 4.0:
+        raise ValueError("Geschwindigkeit außerhalb des Limits")
+
+    vf = list(video_filters or [])
+    af = list(audio_filters or [])
+
+    if any(not f.startswith(ALLOWED_VIDEO) for f in vf):
+        raise ValueError("Nicht erlaubter Videoeffekt")
+
+    if any(not f.startswith(ALLOWED_AUDIO) for f in af):
+        raise ValueError("Nicht erlaubter Audioeffekt")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary = output.with_name(
+        output.stem + ".processing" + output.suffix
+    )
+    temporary.unlink(missing_ok=True)
+
+    filters = [
+        f"scale={width}:{height}:force_original_aspect_ratio=increase",
+        f"crop={width}:{height}",
+        "setsar=1",
+    ]
+
+    filters.extend(vf)
+
+    if speed != 1.0:
+        filters.append(f"setpts=PTS/{speed}")
+
+    filters.extend([f"fps={fps}", "format=yuv420p"])
+
+    # Hardware zuerst versuchen, danach Software-Fallback.
+    encoders = ["h264_mediacodec", "libx264"]
+    errors: list[str] = []
+
+    try:
+        for encoder in encoders:
+            temporary.unlink(missing_ok=True)
+
+            command = _build_command(
+                source=source,
+                temporary=temporary,
+                filters=filters,
+                audio_filters=list(af),
+                width=width,
+                height=height,
+                fps=fps,
+                speed=speed,
+                remove_audio=remove_audio,
+                encoder=encoder,
+                crf=crf,
+            )
+
+            try:
+                logger.info("Rendering startet mit %s", encoder)
+                await _run(command)
+
+                if (
+                    not temporary.is_file()
+                    or temporary.stat().st_size < 1024
+                ):
+                    raise RuntimeError("Ungültige Ausgabedatei")
+
+                metadata = await probe_video(temporary)
+
+                video_streams = [
+                    stream
+                    for stream in metadata.get("streams", [])
+                    if stream.get("codec_type") == "video"
+                ]
+
+                if not video_streams:
+                    raise RuntimeError("Videostream fehlt")
+
+                stream = video_streams[0]
+
+                if (
+                    stream.get("width") != width
+                    or stream.get("height") != height
+                ):
+                    raise RuntimeError("Falsche Ausgabeauflösung")
+
+                os.replace(temporary, output)
+
+                logger.info(
+                    "Rendering erfolgreich mit %s: %s",
+                    encoder,
+                    output,
+                )
+
+                return {
+                    "success": True,
+                    "output_path": str(output),
+                    "size_bytes": output.stat().st_size,
+                    "encoder": encoder,
+                    "metadata": metadata,
+                }
+
+            except Exception as exc:
+                errors.append(f"{encoder}: {type(exc).__name__}: {exc}")
+                logger.warning(
+                    "Encoder %s fehlgeschlagen: %s",
+                    encoder,
+                    exc,
+                )
+                temporary.unlink(missing_ok=True)
+
+        raise RuntimeError(
+            "Alle Video-Encoder fehlgeschlagen:\n" + "\n".join(errors)
+        )
+
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+async def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("EINGABE AUSGABE erforderlich")
+
+    result = await render_video(sys.argv[1], sys.argv[2])
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
