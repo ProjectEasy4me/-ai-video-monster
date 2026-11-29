@@ -122,7 +122,19 @@ class Worker:
             logger.info("Job abgeschlossen: %s", job_id)
 
         except asyncio.CancelledError:
-            logger.warning("Job abgebrochen: %s", job_id)
+            logger.warning("Job durch Worker-Stopp unterbrochen: %s", job_id)
+            try:
+                database.update_job(
+                    job_id=job_id,
+                    worker_id=self.worker_id,
+                    error="Verarbeitung durch Worker-Stopp unterbrochen",
+                    retry_on_error=True,
+                )
+            except database.WorkerOwnershipError:
+                logger.warning(
+                    "Job-Zuständigkeit beim Abbruch bereits verloren: %s",
+                    job_id,
+                )
             raise
 
         except PermanentJobError as exc:
