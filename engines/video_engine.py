@@ -19,6 +19,8 @@ ALLOWED_VIDEO = (
     "hue=",
     "hflip",
     "vflip",
+    "colorchannelmixer=",
+    "fade=",
     "unsharp=",
     "gblur=",
     "vignette",
@@ -34,6 +36,7 @@ ALLOWED_VIDEO = (
 
 ALLOWED_AUDIO = (
     "volume=",
+    "afade=",
 )
 
 
