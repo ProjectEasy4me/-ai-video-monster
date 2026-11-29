@@ -22,6 +22,16 @@ class CancelJobTests(unittest.TestCase):
         job = database.get_job(job_id)
         self.assertEqual(job["status"], "cancelled")
 
+    def test_displayed_short_id_can_cancel_owned_job(self):
+        job_id = database.create_job(1001, "Short ID cancellation")
+        self.assertTrue(database.cancel_job_by_prefix(job_id[:12], 1001))
+        self.assertEqual(database.get_job(job_id)["status"], "cancelled")
+
+    def test_short_id_cannot_cancel_another_users_job(self):
+        job_id = database.create_job(1001, "Private short ID")
+        self.assertFalse(database.cancel_job_by_prefix(job_id[:12], 2002))
+        self.assertEqual(database.get_job(job_id)["status"], "queued")
+
     def test_other_user_cannot_cancel_job(self):
         job_id = database.create_job(1001, "Privater Testauftrag")
         self.assertFalse(database.cancel_job(job_id, 2002))
