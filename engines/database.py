@@ -21,6 +21,11 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 MAX_PROMPT_LENGTH = 4000
 MAX_OPEN_JOBS_PER_USER = 10
 
+
+def _validate_worker_id(worker_id: str) -> None:
+    if not isinstance(worker_id, str) or not worker_id.strip():
+        raise ValueError("worker_id muss eine nichtleere Zeichenkette sein")
+
 JOB_STATUSES = (
     "queued",
     "processing",
@@ -229,8 +234,7 @@ def get_job(job_id: str) -> Optional[dict]:
 
 
 def claim_next_job(worker_id: str) -> Optional[dict]:
-    if not worker_id.strip():
-        raise ValueError("worker_id darf nicht leer sein")
+    _validate_worker_id(worker_id)
 
     now = time.time()
 
@@ -279,6 +283,7 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
 
 
 def heartbeat_job(job_id: str, worker_id: str) -> None:
+    _validate_worker_id(worker_id)
     now = time.time()
 
     with transaction() as db:
@@ -304,6 +309,7 @@ def update_job(
     error: Optional[str] = None,
     retry_on_error: bool = True,
 ) -> None:
+    _validate_worker_id(worker_id)
     now = time.time()
 
     if output_path is not None:
@@ -384,6 +390,7 @@ def complete_job_and_queue_delivery(
     output_path: str,
 ) -> None:
     """Schliesst einen Job ab und reiht den Versand atomar ein."""
+    _validate_worker_id(worker_id)
     output_file = Path(output_path).resolve()
     if not output_file.is_file():
         raise FileNotFoundError(str(output_file))
@@ -602,6 +609,7 @@ def claim_next_delivery(worker_id: str):
 
 def finish_delivery(job_id: str, worker_id: str) -> None:
     """Markiert einen erfolgreich zugestellten Auftrag."""
+    _validate_worker_id(worker_id)
     now = time.time()
 
     with transaction() as db:
@@ -624,6 +632,7 @@ def finish_delivery(job_id: str, worker_id: str) -> None:
 
 
 def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
+    _validate_worker_id(worker_id)
     if type(retry_delay_seconds) is not int or retry_delay_seconds < 0:
         raise ValueError("retry_delay_seconds muss eine nichtnegative ganze Zahl sein")
     now = time.time()
@@ -648,6 +657,7 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
 
 def heartbeat_delivery(job_id, worker_id):
     """Aktualisiert den Heartbeat eines Versand-Workers."""
+    _validate_worker_id(worker_id)
     now = time.time()
     with transaction() as db:
         result = db.execute(
