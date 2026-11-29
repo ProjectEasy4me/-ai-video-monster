@@ -49,6 +49,7 @@ ALLOWED_VIDEO = (
 ALLOWED_AUDIO = (
     "afade=t=in:st=0:d=1",
     "AUDIO_FADE_OUT_1S",
+    "loudnorm=I=-16:TP=-1.5:LRA=11",
 )
 
 
