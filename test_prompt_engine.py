@@ -38,6 +38,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
+    def test_requested_60_fps_is_parsed(self):
+        result = parse_prompt("Bitte mit 60 FPS exportieren")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["fps"], 60)
+
+    def test_unsupported_frame_rate_is_reported(self):
+        result = parse_prompt("Bitte mit 120 fps exportieren")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertTrue(any("Bildrate" in item for item in result["unsupported"]))
+
     def test_rotate_90_right_is_applied_before_crop(self):
         result = parse_prompt("Video 90 Grad rechts drehen")
         self.assertEqual(result["status"], "ready")
