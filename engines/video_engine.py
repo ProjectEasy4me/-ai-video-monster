@@ -211,22 +211,36 @@ async def render_video(
     if source == output:
         raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein")
 
+    # Exakte Typen verhindern boolesche Werte (True == 1) und Floats
+    # in Parametern, die als ganzzahlige Encoder-Optionen gedacht sind.
+    integer_settings = (width, height, fps, crf)
+    if any(type(value) is not int for value in integer_settings):
+        raise ValueError("Auflösung, FPS und CRF müssen Ganzzahlen sein")
     if width < 256 or height < 256 or width % 2 or height % 2:
         raise ValueError("Ungültige Videoauflösung")
 
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
 
-    if not 0.1 <= speed <= 4.0:
+    if (
+        isinstance(speed, bool)
+        or not isinstance(speed, (int, float))
+        or not math.isfinite(speed)
+        or not 0.1 <= speed <= 4.0
+    ):
         raise ValueError("Geschwindigkeit außerhalb des Limits")
     if (
-        not math.isfinite(trim_start_seconds)
+        isinstance(trim_start_seconds, bool)
+        or not isinstance(trim_start_seconds, (int, float))
+        or not math.isfinite(trim_start_seconds)
         or trim_start_seconds < 0
         or trim_start_seconds > 600
     ):
         raise ValueError("Ungültiger Startzeitpunkt für den Schnitt")
     if trim_end_seconds is not None and (
-        not math.isfinite(trim_end_seconds)
+        isinstance(trim_end_seconds, bool)
+        or not isinstance(trim_end_seconds, (int, float))
+        or not math.isfinite(trim_end_seconds)
         or trim_end_seconds <= trim_start_seconds
         or trim_end_seconds > 600
     ):
