@@ -109,6 +109,31 @@ class CancelJobTests(unittest.TestCase):
         self.assertTrue(database.cancel_job_by_prefix(job_id[:12], 1001))
         self.assertEqual(database.get_job(job_id)["status"], "cancelled")
 
+    def test_ambiguous_short_id_does_not_cancel_either_job(self):
+        first_id = "abcdef12345600000000000000000001"
+        second_id = "abcdef12345600000000000000000002"
+        with database.transaction() as connection:
+            now = __import__("time").time()
+            for job_id in (first_id, second_id):
+                connection.execute(
+                    """
+                    INSERT INTO jobs (
+                        id, user_id, prompt, status, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'queued', ?, ?)
+                    """,
+                    (job_id, 1001, "Ambiguous prefix", now, now),
+                )
+
+        self.assertFalse(database.cancel_job_by_prefix("abcdef123456", 1001))
+        self.assertEqual(database.get_job(first_id)["status"], "queued")
+        self.assertEqual(database.get_job(second_id)["status"], "queued")
+
+    def test_invalid_short_id_prefix_is_rejected(self):
+        job_id = database.create_job(1001, "Invalid prefix")
+        self.assertFalse(database.cancel_job_by_prefix("not-a-valid-id", 1001))
+        self.assertFalse(database.cancel_job_by_prefix(job_id[:11], 1001))
+        self.assertEqual(database.get_job(job_id)["status"], "queued")
+
     def test_short_id_cannot_cancel_another_users_job(self):
         job_id = database.create_job(1001, "Private short ID")
         self.assertFalse(database.cancel_job_by_prefix(job_id[:12], 2002))
