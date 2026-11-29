@@ -61,6 +61,7 @@ class PromptEngineTests(unittest.TestCase):
         result = parse_prompt("Ton einblenden")
         self.assertEqual(result["status"], "ready")
         self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
 
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
