@@ -408,13 +408,13 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
     if _matches(text, (
-        r"\\bton normalisieren\\b",
-        r"\\baudio normalisieren\\b",
-        r"\\blautstärke ausgleichen\\b",
-        r"\\blautstaerke ausgleichen\\b",
-        r"\\bnormalize audio\\b",
-        r"\\baudio normalization\\b",
-        r"\\bloudness normalization\\b",
+        r"\bton normalisieren\\b",
+        r"\baudio normalisieren\\b",
+        r"\blautstärke ausgleichen\\b",
+        r"\blautstaerke ausgleichen\\b",
+        r"\bnormalize audio\\b",
+        r"\baudio normalization\\b",
+        r"\bloudness normalization\\b",
     )):
         add_audio(
             "Audio-Lautheit normalisieren",
