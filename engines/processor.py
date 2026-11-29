@@ -69,7 +69,12 @@ async def process_video_job(job: dict[str, Any]) -> str:
             raise
 
     # Normale Videobearbeitung über FFmpeg
-    input_path = Path(raw_input_path).resolve()
+    raw_input = Path(raw_input_path)
+    if raw_input.is_symlink():
+        raise PermanentJobError(
+            "Symbolische Links sind als Eingabevideo nicht erlaubt."
+        )
+    input_path = raw_input.resolve()
 
     if not input_path.is_file():
         raise FileNotFoundError(
