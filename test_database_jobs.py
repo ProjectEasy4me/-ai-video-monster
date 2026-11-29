@@ -157,6 +157,40 @@ class CancelJobTests(unittest.TestCase):
         )
         self.assertEqual(database.get_job(job_id)["status"], "completed")
 
+    def test_update_job_completion_also_queues_delivery_atomically(self):
+        job_id = database.create_job(1001, "Legacy completion path")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "legacy-complete.mp4"
+        output.write_bytes(b"video")
+
+        database.update_job(
+            job_id, "render-worker", output_path=str(output)
+        )
+
+        result = database.get_job(job_id)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["delivery_status"], "pending")
+        self.assertEqual(result["delivery_attempts"], 0)
+        self.assertEqual(result["delivery_worker_id"], None)
+        delivery = database.claim_next_delivery("delivery-worker")
+        self.assertEqual(delivery["id"], job_id)
+
+    def test_update_job_rejects_output_and_error_together(self):
+        job_id = database.create_job(1001, "Conflicting completion args")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "conflict.mp4"
+        output.write_bytes(b"video")
+
+        with self.assertRaisesRegex(ValueError, "nicht gleichzeitig"):
+            database.update_job(
+                job_id,
+                "render-worker",
+                output_path=str(output),
+                error="failure",
+            )
+
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
