@@ -308,8 +308,28 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno audio\b",
     ))
 
+    volume_match = re.search(
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
+        r"\s*(?:auf|to)?\s*(\d{1,3})\s*(?:%|prozent|percent)",
+        text,
+    )
+
     if remove_audio:
         recognized.append("Ton entfernen")
+
+    elif volume_match:
+        percentage = int(volume_match.group(1))
+        if not 0 <= percentage <= 200:
+            unsupported.append(
+                "Tonlautstärke muss zwischen 0 und 200 Prozent liegen"
+            )
+        else:
+            factor = percentage / 100
+            factor_text = f"{factor:.2f}".rstrip("0").rstrip(".")
+            add_audio(
+                f"Tonlautstärke {percentage} Prozent",
+                f"volume={factor_text}",
+            )
 
     elif _matches(text, (
         r"\bton lauter\b",
