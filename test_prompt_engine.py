@@ -257,5 +257,17 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
 
 
+    def test_bmw_model_cinematic_edit_uses_safe_local_grading(self):
+        result = parse_prompt("BMW M4 GTS cinematic edit")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Sportlicher Fahrzeug-Farblook", result["recognized"])
+        self.assertIn("Sportlicher Fahrzeug-Kontrast", result["recognized"])
+
+    def test_luxury_car_edit_uses_safe_local_grading(self):
+        result = parse_prompt("Luxury car edit")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Sportlicher Fahrzeug-Farblook", result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
