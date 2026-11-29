@@ -219,12 +219,24 @@ async def cancel(
     old_path = context.user_data.pop("video_path", None)
     context.user_data.pop("prompt", None)
 
+    cleanup_failed = False
     if old_path:
-        Path(old_path).unlink(missing_ok=True)
+        try:
+            Path(old_path).unlink(missing_ok=True)
+        except (OSError, TypeError, ValueError):
+            cleanup_failed = True
+            logger.warning(
+                "Temporärer Upload konnte beim Abbruch nicht gelöscht werden",
+                exc_info=True,
+            )
 
-    await update.message.reply_text(
-        "Vorgang abgebrochen. Du kannst ein neues Video senden."
-    )
+    message = "Vorgang abgebrochen. Du kannst ein neues Video senden."
+    if cleanup_failed:
+        message += (
+            "\\nDie temporäre Datei konnte nicht sofort gelöscht werden "
+            "und wird bei der nächsten Bereinigung erneut geprüft."
+        )
+    await update.message.reply_text(message)
 
 
 async def process_video_and_notify(app: Application, job: dict) -> str:
