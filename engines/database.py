@@ -468,8 +468,8 @@ def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
 
 
 def recover_stale_jobs(timeout_seconds: int = 120) -> int:
-    if timeout_seconds < 1:
-        raise ValueError("Timeout muss positiv sein")
+    if type(timeout_seconds) is not int or timeout_seconds < 1:
+        raise ValueError("Timeout muss eine positive ganze Zahl sein")
 
     cutoff = time.time() - timeout_seconds
     now = time.time()
