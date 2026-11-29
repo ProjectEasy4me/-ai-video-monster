@@ -76,6 +76,24 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     database.recover_stale_deliveries(timeout)
 
+    def test_claim_delivery_rejects_blank_worker_id(self):
+        for worker_id in ("", "   ", None, 123):
+            with self.subTest(worker_id=worker_id):
+                with self.assertRaises(ValueError):
+                    database.claim_next_delivery(worker_id)
+
+    def test_fail_delivery_rejects_invalid_retry_delays(self):
+        job_id = self._claim_delivery()
+        for delay in (-1, True, 1.5, "60", None):
+            with self.subTest(delay=delay):
+                with self.assertRaises(ValueError):
+                    database.fail_delivery(
+                        job_id, "old-delivery-worker", "temporary", delay
+                    )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "sending"
+        )
+
     def test_exhausted_delivery_attempts_are_failed(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
