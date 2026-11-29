@@ -38,6 +38,7 @@ jobs:
       - name: Export proposed changes
         if: always()
         run: |
+          git add -N -- .
           git diff --binary > proposed.patch
           if [ ! -s proposed.patch ]; then
             echo "No code changes proposed." > no-changes.txt
