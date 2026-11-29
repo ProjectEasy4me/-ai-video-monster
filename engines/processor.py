@@ -106,7 +106,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
         and width * height <= 33_177_600
     ):
         raise PermanentJobError(
-            "Die Eingabedatei enthält ungültige oder zu große Videodimensionen."
+            "Die Eingabedatei enthält ungültige oder zu große Dimensionen."
         )
 
     format_info = input_metadata.get("format") or {}
@@ -150,6 +150,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             "Es wurde keine ausführbare Bearbeitung erkannt."
         )
 
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
 
     try:
