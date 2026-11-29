@@ -13,3 +13,4 @@ backup/
 backups/
 *.backup*
 *.tar.gz
+incoming.patch
