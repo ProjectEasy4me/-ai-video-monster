@@ -141,6 +141,35 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertTrue(result["success"])
 
+    async def test_fixed_loudness_normalization_filter_is_accepted(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source,
+                self.output,
+                audio_filters=["loudnorm=I=-16:TP=-1.5:LRA=11"],
+            )
+        self.assertTrue(result["success"])
+
+    async def test_loudness_filter_does_not_accept_extra_options(self):
+        with self.assertRaisesRegex(ValueError, "Nicht erlaubter Audioeffekt"):
+            await render_video(
+                self.source,
+                self.output,
+                audio_filters=["loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json"],
+            )
+
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
             "eq=contrast=1.2,drawtext=text=INJECTED",
