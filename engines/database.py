@@ -172,6 +172,17 @@ def create_job(
     priority: int = 0,
     max_attempts: int = 3,
 ) -> str:
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("user_id muss eine positive ganze Zahl sein")
+    if not isinstance(prompt, str):
+        raise ValueError("Prompt muss eine Zeichenkette sein")
+    if type(priority) is not int:
+        raise ValueError("priority muss eine ganze Zahl sein")
+    if type(max_attempts) is not int or max_attempts < 1:
+        raise ValueError("max_attempts muss eine positive ganze Zahl sein")
+    if input_path is not None and not isinstance(input_path, (str, os.PathLike)):
+        raise ValueError("input_path muss ein gültiger Dateipfad sein")
+
     prompt = prompt.strip()
     input_file = Path(input_path).resolve() if input_path else None
 
@@ -183,9 +194,6 @@ def create_job(
 
     if input_file is not None and not input_file.is_file():
         raise FileNotFoundError(str(input_file))
-
-    if max_attempts < 1:
-        raise ValueError("max_attempts muss mindestens 1 sein")
 
     job_id = uuid.uuid4().hex
     now = time.time()
