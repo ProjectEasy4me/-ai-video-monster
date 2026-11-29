@@ -33,9 +33,17 @@ def cleanup_stale_uploads(
 
     current_time = time.time() if now is None else float(now)
     cutoff = current_time - max_age_seconds
-    protected = {
-        str(Path(item).resolve()) for item in (protected_paths or set())
-    }
+    protected = set()
+    try:
+        for item in protected_paths or set():
+            protected.add(str(Path(item).resolve()))
+    except (OSError, RuntimeError, TypeError, ValueError):
+        logger.warning(
+            "Geschützte Upload-Pfade konnten nicht sicher geprüft werden; "
+            "Bereinigung wird übersprungen",
+            exc_info=True,
+        )
+        return 0
     removed = 0
 
     for path in root.glob("*.mp4"):
@@ -66,7 +74,15 @@ def cleanup_delivered_outputs(
     configured_root = Path(directory)
     if configured_root.is_symlink() or not configured_root.is_dir():
         return 0
-    root = configured_root.resolve()
+    try:
+        root = configured_root.resolve()
+    except (OSError, RuntimeError):
+        logger.warning(
+            "Ausgabeverzeichnis konnte nicht aufgelöst werden; "
+            "Bereinigung wird übersprungen",
+            exc_info=True,
+        )
+        return 0
     removed = 0
     for item in eligible_paths:
         candidate = Path(item)
