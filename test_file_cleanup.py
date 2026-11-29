@@ -61,10 +61,19 @@ class StaleUploadCleanupTests(unittest.TestCase):
             missing = Path(directory) / "missing"
             self.assertEqual(cleanup_stale_uploads(missing), 0)
 
-    def test_rejects_nonpositive_age(self):
+    def test_rejects_nonpositive_or_non_integer_age(self):
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(ValueError):
-                cleanup_stale_uploads(directory, max_age_seconds=0)
+            for value in (0, -1, True, 1.5, "3600", None):
+                with self.subTest(value=value):
+                    with self.assertRaises(ValueError):
+                        cleanup_stale_uploads(directory, max_age_seconds=value)
+
+    def test_rejects_invalid_current_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value in (True, float("nan"), float("inf"), "1000", object()):
+                with self.subTest(value=repr(value)):
+                    with self.assertRaises(ValueError):
+                        cleanup_stale_uploads(directory, now=value)
 
 
 if __name__ == "__main__":
