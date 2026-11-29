@@ -377,6 +377,49 @@ def update_job(
         raise ValueError("output_path oder error erforderlich")
 
 
+
+def complete_job_and_queue_delivery(
+    job_id: str,
+    worker_id: str,
+    output_path: str,
+) -> None:
+    """Schliesst einen Job ab und reiht den Versand atomar ein."""
+    output_file = Path(output_path).resolve()
+    if not output_file.is_file():
+        raise FileNotFoundError(str(output_file))
+
+    now = time.time()
+    with transaction() as db:
+        result = db.execute("""
+            UPDATE jobs
+            SET status = 'completed',
+                output_path = ?,
+                worker_id = NULL,
+                heartbeat_at = NULL,
+                updated_at = ?,
+                finished_at = ?,
+                delivery_status = 'pending',
+                delivery_attempts = 0,
+                max_delivery_attempts = 5,
+                next_delivery_at = ?,
+                delivery_error = NULL
+            WHERE id = ?
+              AND worker_id = ?
+              AND status = 'processing'
+        """, (
+            str(output_file),
+            now,
+            now,
+            now,
+            job_id,
+            worker_id,
+        ))
+        if result.rowcount != 1:
+            raise WorkerOwnershipError(
+                "Worker besitzt diesen Job nicht mehr"
+            )
+
+
 def cancel_job(job_id: str, user_id: int) -> bool:
     now = time.time()
 
