@@ -396,6 +396,34 @@ def cancel_job(job_id: str, user_id: int) -> bool:
         return result.rowcount == 1
 
 
+
+def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
+    """Cancel one queued job owned by the user using its displayed ID prefix."""
+    prefix = str(job_id_prefix).lower()
+    if not 12 <= len(prefix) <= 32 or any(
+        character not in "0123456789abcdef" for character in prefix
+    ):
+        return False
+
+    with transaction() as db:
+        rows = db.execute(
+            "SELECT id FROM jobs WHERE user_id = ? AND status = 'queued' "
+            "AND id LIKE ? LIMIT 2",
+            (user_id, prefix + "%"),
+        ).fetchall()
+        if len(rows) != 1:
+            return False
+
+        now = time.time()
+        result = db.execute(
+            "UPDATE jobs SET status='cancelled', worker_id=NULL, "
+            "heartbeat_at=NULL, updated_at=?, finished_at=? "
+            "WHERE id=? AND user_id=? AND status='queued'",
+            (now, now, rows[0]["id"], user_id),
+        )
+        return result.rowcount == 1
+
+
 def recover_stale_jobs(timeout_seconds: int = 120) -> int:
     if timeout_seconds < 1:
         raise ValueError("Timeout muss positiv sein")
