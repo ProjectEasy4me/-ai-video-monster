@@ -188,14 +188,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Feste Farbtemperatur-Presets: keine freien FFmpeg-Parameter aus dem Prompt.
     warm_requested = _matches(text, (
-        r"\bwärmer\\b", r"\bwaermer\\b", r"\bwarmton\\b",
-        r"\bwarmes licht\\b", r"\bwarm color(?:s)?\\b",
-        r"\bgoldener(?: farb)?look\\b",
+        r"\bwärmer\b", r"\bwaermer\b", r"\bwarmton\b",
+        r"\bwarmes licht\b", r"\bwarm color(?:s)?\b",
+        r"\bgoldener(?: farb)?look\b",
     ))
     cool_requested = _matches(text, (
-        r"\bkühler\\b", r"\bkuehler\\b", r"\bkaltton\\b",
-        r"\bkühles licht\\b", r"\bkuehles licht\\b",
-        r"\bcool color(?:s)?\\b", r"\bbläulicher look\\b",
+        r"\bkühler\b", r"\bkuehler\b", r"\bkaltton\b",
+        r"\bkühles licht\b", r"\bkuehles licht\b",
+        r"\bcool color(?:s)?\b", r"\bbläulicher look\b",
     ))
     if warm_requested and cool_requested:
         unsupported.append("Widersprüchliche warme und kühle Farbtemperatur")
