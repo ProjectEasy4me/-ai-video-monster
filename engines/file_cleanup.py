@@ -17,12 +17,15 @@ def cleanup_stale_uploads(
     """Remove expired top-level uploads except files used by active jobs."""
     if type(max_age_seconds) is not int or max_age_seconds <= 0:
         raise ValueError("max_age_seconds muss eine positive ganze Zahl sein")
-    if now is not None and (
-        isinstance(now, bool)
-        or not isinstance(now, (int, float))
-        or not math.isfinite(now)
-    ):
-        raise ValueError("now muss ein endlicher Zeitstempel sein")
+    if now is not None:
+        if isinstance(now, bool) or not isinstance(now, (int, float)):
+            raise ValueError("now muss ein endlicher Zeitstempel sein")
+        try:
+            finite_now = math.isfinite(now)
+        except OverflowError:
+            finite_now = False
+        if not finite_now:
+            raise ValueError("now muss ein endlicher Zeitstempel sein")
 
     root = Path(directory)
     if not root.is_dir():
