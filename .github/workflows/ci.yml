@@ -35,10 +35,13 @@ jobs:
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py
+          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py
 
       - name: Run prompt engine tests
         run: python -m unittest -v test_prompt_engine.py
+
+      - name: Run video engine safety tests
+        run: python -m unittest -v test_video_engine.py
 
       - name: Run processor simulation
         run: python test_processor.py
