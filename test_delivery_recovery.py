@@ -31,6 +31,29 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertEqual(claimed["delivery_status"], "sending")
         return job_id
 
+    def test_queue_delivery_cannot_reset_pending_retry_attempts(self):
+        job_id = database.create_job(77, "Do not reset delivery retries")
+        database.claim_next_job("video-worker")
+        output = Path(self.temp_dir.name) / "retry-output.mp4"
+        output.write_bytes(b"test-video")
+        database.update_job(
+            job_id=job_id,
+            worker_id="video-worker",
+            output_path=str(output),
+        )
+        database.queue_delivery(job_id)
+        with database.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET delivery_attempts=2 WHERE id=?", (job_id,)
+            )
+
+        with self.assertRaises(database.DatabaseError):
+            database.queue_delivery(job_id)
+
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertEqual(job["delivery_attempts"], 2)
+
     def test_stale_delivery_is_requeued(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
