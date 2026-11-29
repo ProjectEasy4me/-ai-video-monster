@@ -406,6 +406,21 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         speed = 0.8
         recognized.append("0,8-fache Geschwindigkeit")
 
+    # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
+    if _matches(text, (
+        r"\\bton normalisieren\\b",
+        r"\\baudio normalisieren\\b",
+        r"\\blautstärke ausgleichen\\b",
+        r"\\blautstaerke ausgleichen\\b",
+        r"\\bnormalize audio\\b",
+        r"\\baudio normalization\\b",
+        r"\\bloudness normalization\\b",
+    )):
+        add_audio(
+            "Audio-Lautheit normalisieren",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
+        )
+
     # Audio
     remove_audio = _matches(text, (
         r"\bstumm\b",
