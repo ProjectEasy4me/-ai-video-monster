@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import stat
 import uuid
 from pathlib import Path
 
@@ -46,6 +47,31 @@ VIDEO_DIR.mkdir(exist_ok=True)
 
 MAX_VIDEO_SIZE = 19 * 1024 * 1024
 MAX_PROMPT_LENGTH = 4000
+
+
+def _remove_temporary_upload(path: str | Path) -> bool:
+    """Remove only a regular, non-symlink upload directly inside VIDEO_DIR."""
+    try:
+        candidate = Path(path)
+        root = VIDEO_DIR.resolve()
+        if VIDEO_DIR.is_symlink() or candidate.parent.resolve() != root:
+            logger.warning("Unsicherer temporärer Upload-Pfad abgewiesen: %s", candidate)
+            return False
+        mode = candidate.lstat().st_mode
+        if not stat.S_ISREG(mode):
+            logger.warning("Nicht reguläre temporäre Upload-Datei bleibt unangetastet: %s", candidate)
+            return False
+        candidate.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except (OSError, TypeError, ValueError, RuntimeError):
+        logger.warning(
+            "Temporärer Upload konnte nicht sicher gelöscht werden: %s",
+            path,
+            exc_info=True,
+        )
+        return False
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -95,14 +121,8 @@ async def receive_video(
 
         context.user_data["video_path"] = str(video_path)
         if old_path and old_path != str(video_path):
-            try:
-                Path(old_path).unlink(missing_ok=True)
-            except OSError:
-                logger.warning(
-                    "Altes temporäres Video konnte nicht gelöscht werden: %s",
-                    old_path,
-                    exc_info=True,
-                )
+            if not _remove_temporary_upload(old_path):
+                logger.warning("Altes temporäres Video bleibt zur Prüfung erhalten: %s", old_path)
 
         await message.reply_text(
             "✅ Video empfangen!\n\n"
@@ -111,14 +131,7 @@ async def receive_video(
 
     except Exception:
         logger.exception("Video-Download fehlgeschlagen")
-        try:
-            video_path.unlink(missing_ok=True)
-        except OSError:
-            logger.warning(
-                "Fehlgeschlagener Video-Download konnte nicht bereinigt werden: %s",
-                video_path,
-                exc_info=True,
-            )
+        _remove_temporary_upload(video_path)
 
         await message.reply_text(
             "❌ Video konnte nicht heruntergeladen werden."
@@ -230,16 +243,7 @@ async def cancel(
     old_path = context.user_data.pop("video_path", None)
     context.user_data.pop("prompt", None)
 
-    cleanup_failed = False
-    if old_path:
-        try:
-            Path(old_path).unlink(missing_ok=True)
-        except (OSError, TypeError, ValueError):
-            cleanup_failed = True
-            logger.warning(
-                "Temporärer Upload konnte beim Abbruch nicht gelöscht werden",
-                exc_info=True,
-            )
+    cleanup_failed = bool(old_path) and not _remove_temporary_upload(old_path)
 
     message = "Vorgang abgebrochen. Du kannst ein neues Video senden."
     if cleanup_failed:
