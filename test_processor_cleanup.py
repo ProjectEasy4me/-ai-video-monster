@@ -22,8 +22,11 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 return {"success": False, "error": "simulated failure"}
 
             metadata = {"streams": [{"codec_type": "video", "width": 640, "height": 480}]}
-            with patch.object(processor, "probe_video", return_value=metadata), \
-                 patch.object(processor, "render_video", side_effect=failed_render):
+            with patch.object(
+                processor, "probe_video", return_value=metadata
+            ), patch.object(
+                processor, "render_video", side_effect=failed_render
+            ):
                 with self.assertRaises(RuntimeError):
                     await processor.process_video_job({
                         "id": "local-fail",
