@@ -62,6 +62,27 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_file())
             result.unlink()
 
+    async def test_cleanup_failure_does_not_mask_ffmpeg_error(self):
+        class FailedProcess:
+            returncode = 1
+
+            async def communicate(self):
+                return b"", b"original ffmpeg failure"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"input video")
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                return_value=FailedProcess(),
+            ), patch.object(
+                Path, "unlink", side_effect=PermissionError("cleanup blocked")
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "original ffmpeg failure"
+                ):
+                    await compress_for_delivery(source)
+
     async def test_timed_out_compression_kills_ffmpeg(self):
         class FakeProcess:
             def __init__(self):
