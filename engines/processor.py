@@ -17,6 +17,16 @@ OUTPUT_DIR = BASE_DIR / "videos" / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _remove_partial_output(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning(
+            "Unvollständige Ausgabedatei konnte nicht entfernt werden: %s",
+            path,
+            exc_info=True,
+        )
+
 
 async def process_video_job(job: dict[str, Any]) -> str:
     job_id = str(job["id"])
@@ -65,7 +75,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             )
         except BaseException:
             # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
-            output_path.unlink(missing_ok=True)
+            _remove_partial_output(output_path)
             raise
 
     # Normale Videobearbeitung über FFmpeg
