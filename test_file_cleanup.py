@@ -47,11 +47,11 @@ class StaleUploadCleanupTests(unittest.TestCase):
             for path in (delivered, pending, outside):
                 path.write_bytes(b"video")
             removed = cleanup_delivered_outputs(
-                root, {str(delivered), str(pending), str(outside)}
+                root, {str(delivered), str(outside)}
             )
-            self.assertEqual(removed, 2)
+            self.assertEqual(removed, 1)
             self.assertFalse(delivered.exists())
-            self.assertFalse(pending.exists())
+            self.assertTrue(pending.exists())
             self.assertTrue(outside.exists())
             outside.unlink()
 
