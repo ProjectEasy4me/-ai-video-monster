@@ -15,6 +15,24 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.source.write_bytes(b"placeholder")
         self.output = Path(self.temp_dir.name) / "output.mp4"
 
+    async def test_invalid_numeric_parameter_types_are_rejected(self):
+        invalid_cases = (
+            {"width": True},
+            {"height": 1080.0},
+            {"fps": True},
+            {"crf": 19.0},
+            {"speed": True},
+            {"speed": float("nan")},
+            {"trim_start_seconds": "2"},
+            {"trim_start_seconds": True},
+            {"trim_end_seconds": "8"},
+            {"trim_end_seconds": True},
+        )
+        for options in invalid_cases:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    await render_video(self.source, self.output, **options)
+
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
             "eq=contrast=1.2,drawtext=text=INJECTED",
