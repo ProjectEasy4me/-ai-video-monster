@@ -108,6 +108,27 @@ class StaleUploadCleanupTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue(outside.exists())
 
+    def test_delivered_cleanup_handles_path_resolution_errors(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "output"
+            root.mkdir()
+            candidate = root / "delivered.mp4"
+            candidate.write_bytes(b"keep")
+            original_resolve = Path.resolve
+
+            def fail_candidate_parent(path, *args, **kwargs):
+                if path == candidate.parent:
+                    raise OSError("permission denied")
+                return original_resolve(path, *args, **kwargs)
+
+            with patch.object(Path, "resolve", fail_candidate_parent):
+                removed = cleanup_delivered_outputs(root, {str(candidate)})
+
+            self.assertEqual(removed, 0)
+            self.assertTrue(candidate.exists())
+
     def test_cleanup_refuses_symlinked_directory_roots(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
