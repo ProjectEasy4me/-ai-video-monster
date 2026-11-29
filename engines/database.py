@@ -532,6 +532,8 @@ def list_jobs(
     status: Optional[str] = None,
     limit: int = 50,
 ) -> list[dict]:
+    if user_id is not None:
+        _validate_user_id(user_id)
     if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("limit muss eine ganze Zahl zwischen 1 und 500 sein")
 
