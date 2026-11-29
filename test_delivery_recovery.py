@@ -56,6 +56,12 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertEqual(recovered, 0)
         self.assertEqual(database.get_job(job_id)["delivery_status"], "sending")
 
+    def test_delivery_recovery_rejects_invalid_timeouts(self):
+        for timeout in (0, -1, True, 1.5, "120", None):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    database.recover_stale_deliveries(timeout)
+
     def test_exhausted_delivery_attempts_are_failed(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
