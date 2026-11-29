@@ -17,6 +17,32 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("Sportlicher Fahrzeug-Farblook", result["recognized"])
 
+    def test_warm_color_temperature_preset(self):
+        result = parse_prompt("Bitte wärmerer Farbton und warmes Licht")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Warmer Farbton", result["recognized"])
+        self.assertIn(
+            "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+            result["video_filters"],
+        )
+
+    def test_cool_color_temperature_preset(self):
+        result = parse_prompt("Mach den Look kühler")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Kühler Farbton", result["recognized"])
+        self.assertIn(
+            "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+            result["video_filters"],
+        )
+
+    def test_conflicting_color_temperature_requests_are_rejected(self):
+        result = parse_prompt("wärmer und kühler")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Widersprüchliche warme und kühle Farbtemperatur",
+            result["unsupported"],
+        )
+
     def test_existing_black_and_white_prompt_still_works(self):
         result = parse_prompt("Bitte schwarz-weiß machen")
         self.assertEqual(result["status"], "ready")
