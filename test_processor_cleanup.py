@@ -56,7 +56,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             source = Path(directory) / "huge.mp4"
             source.write_bytes(b"input")
             metadata = {
-                "streams": [{"codec_type": "video", "width": 7680, "height": 4320}],
+                "streams": [{"codec_type": "video", "width": 7680, "height": 4322}],
                 "format": {"duration": "30"},
             }
             with patch.object(processor, "probe_video", return_value=metadata):
