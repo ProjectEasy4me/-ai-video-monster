@@ -139,6 +139,9 @@ async def generate_video(
     if not key:
         raise RuntimeError("AGNES_API_KEY fehlt.")
 
+    if not isinstance(prompt, str):
+        raise ValueError("Der Videoprompt muss eine Zeichenkette sein.")
+
     if not prompt.strip():
         raise ValueError("Der Videoprompt ist leer.")
 
@@ -151,8 +154,20 @@ async def generate_video(
     if size not in ("720P", "1080P"):
         raise ValueError("Nicht unterstützte Videoauflösung.")
 
-    if timeout < 1:
-        raise ValueError("Das Zeitlimit muss positiv sein.")
+    if type(timeout) is not int or timeout < 1:
+        raise ValueError("Das Zeitlimit muss eine positive ganze Zahl sein.")
+
+    if type(seconds) is not int:
+        raise ValueError("Die Videodauer muss eine ganze Zahl sein.")
+
+    api_base = urlsplit(API_BASE)
+    if (
+        api_base.scheme != "https"
+        or not api_base.hostname
+        or api_base.username
+        or api_base.password
+    ):
+        raise ValueError("AGNES_API_BASE muss eine sichere HTTPS-Adresse sein.")
 
     if model not in (
         "agnes-video-2.5-flash",
