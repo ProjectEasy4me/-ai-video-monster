@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -213,11 +214,25 @@ async def render_video(
     trim_end_seconds: float | None = None,
 ) -> dict[str, Any]:
 
-    source = Path(input_path).resolve()
-    output = Path(output_path).resolve()
+    raw_source = Path(input_path)
+    raw_output = Path(output_path)
+    if raw_source.is_symlink():
+        raise ValueError("Symbolische Links sind als Eingabe nicht erlaubt")
+    if raw_output.is_symlink():
+        raise ValueError("Symbolische Links sind als Ausgabe nicht erlaubt")
+    try:
+        source_mode = raw_source.lstat().st_mode
+    except FileNotFoundError:
+        raise FileNotFoundError(str(raw_source))
+    if not stat.S_ISREG(source_mode):
+        raise ValueError("Eingabe muss eine reguläre Videodatei sein")
+    if raw_output.exists():
+        output_mode = raw_output.lstat().st_mode
+        if not stat.S_ISREG(output_mode):
+            raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
 
-    if not source.is_file():
-        raise FileNotFoundError(str(source))
+    source = raw_source.resolve()
+    output = raw_output.resolve()
 
     if source == output:
         raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein")
@@ -227,8 +242,18 @@ async def render_video(
     integer_settings = (width, height, fps, crf)
     if any(type(value) is not int for value in integer_settings):
         raise ValueError("Auflösung, FPS und CRF müssen Ganzzahlen sein")
-    if width < 256 or height < 256 or width % 2 or height % 2:
+    if (
+        width < 256
+        or height < 256
+        or width > 7680
+        or height > 7680
+        or width % 2
+        or height % 2
+        or width * height > 33_177_600
+    ):
         raise ValueError("Ungültige Videoauflösung")
+    if type(remove_audio) is not bool:
+        raise ValueError("remove_audio muss ein boolescher Wert sein")
 
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
