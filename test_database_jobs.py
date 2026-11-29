@@ -27,9 +27,15 @@ class CancelJobTests(unittest.TestCase):
         self.assertFalse(database.cancel_job(job_id, 2002))
         self.assertEqual(database.get_job(job_id)["status"], "queued")
 
+    def test_processing_job_is_not_claimed_as_cancelled(self):
+        job_id = database.create_job(1001, "Aktiver Auftrag")
+        database.claim_next_job("test-worker")
+        self.assertFalse(database.cancel_job(job_id, 1001))
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+
     def test_completed_job_cannot_be_cancelled(self):
         job_id = database.create_job(1001, "Fertiger Auftrag")
-        claimed = database.claim_next_job("test-worker")
+        database.claim_next_job("test-worker")
         output = Path(self.temp_dir.name) / "output.mp4"
         output.write_bytes(b"test")
         database.update_job(
