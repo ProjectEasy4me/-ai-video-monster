@@ -75,14 +75,14 @@ class PromptEngineTests(unittest.TestCase):
     def test_video_fade_out_prompt_is_recognized(self):
         result = parse_prompt("Video Fade-out")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("fade=t=out:st=0:d=1", result["video_filters"])
-        self.assertNotIn("afade=t=out:st=0:d=1", result["audio_filters"])
+        self.assertIn("VIDEO_FADE_OUT_1S", result["video_filters"])
+        self.assertNotIn("AUDIO_FADE_OUT_1S", result["audio_filters"])
 
     def test_audio_fade_out_does_not_fade_video(self):
         result = parse_prompt("Audio Fade-out")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("afade=t=out:st=0:d=1", result["audio_filters"])
-        self.assertNotIn("fade=t=out:st=0:d=1", result["video_filters"])
+        self.assertIn("AUDIO_FADE_OUT_1S", result["audio_filters"])
+        self.assertNotIn("VIDEO_FADE_OUT_1S", result["video_filters"])
 
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
