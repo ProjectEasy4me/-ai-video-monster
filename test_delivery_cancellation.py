@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engines.delivery_worker import compress_for_delivery
+from engines.delivery_worker import DeliveryWorker, compress_for_delivery
 
 
 class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
@@ -82,6 +82,32 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
                     RuntimeError, "original ffmpeg failure"
                 ):
                     await compress_for_delivery(source)
+
+    async def test_compressed_copy_is_removed_if_delivery_commit_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = Path(tmp) / "original.mp4"
+            compressed = Path(tmp) / "temporary.delivery.mp4"
+            original.write_bytes(b"original")
+            compressed.write_bytes(b"compressed")
+
+            async def sender(job):
+                self.assertEqual(job["output_path"], str(compressed))
+
+            worker = DeliveryWorker(sender)
+            with patch(
+                "engines.delivery_worker.compress_for_delivery",
+                return_value=compressed,
+            ), patch(
+                "engines.delivery_worker.database.finish_delivery",
+                side_effect=RuntimeError("database unavailable"),
+            ):
+                await worker._deliver({
+                    "id": "job-1",
+                    "output_path": str(original),
+                })
+
+            self.assertFalse(compressed.exists())
+            self.assertTrue(original.exists())
 
     async def test_timed_out_compression_kills_ffmpeg(self):
         class FakeProcess:
