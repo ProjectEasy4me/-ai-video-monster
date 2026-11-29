@@ -7,26 +7,34 @@ from engines.file_cleanup import cleanup_stale_uploads
 
 
 class StaleUploadCleanupTests(unittest.TestCase):
-    def test_removes_only_expired_top_level_mp4_files(self):
+    def test_removes_only_expired_unprotected_top_level_mp4_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             expired = root / "expired.mp4"
             fresh = root / "fresh.mp4"
+            queued = root / "queued.mp4"
             other = root / "notes.txt"
             output_dir = root / "output"
             output_dir.mkdir()
             rendered = output_dir / "rendered.mp4"
 
-            for path in (expired, fresh, other, rendered):
+            for path in (expired, fresh, queued, other, rendered):
                 path.write_bytes(b"data")
 
             os.utime(expired, (100, 100))
+            os.utime(queued, (100, 100))
             os.utime(fresh, (950, 950))
-            queued = root / "queued.mp4"\n            queued.write_bytes(b"needed")\n            os.utime(queued, (100, 100))\n            removed = cleanup_stale_uploads(\n                root, max_age_seconds=100, now=1000,\n                protected_paths={str(queued.resolve())},\n            )
+            removed = cleanup_stale_uploads(
+                root,
+                max_age_seconds=100,
+                now=1000,
+                protected_paths={str(queued.resolve())},
+            )
 
             self.assertEqual(removed, 1)
             self.assertFalse(expired.exists())
-            self.assertTrue(fresh.exists())\n            self.assertTrue(queued.exists())
+            self.assertTrue(fresh.exists())
+            self.assertTrue(queued.exists())
             self.assertTrue(other.exists())
             self.assertTrue(rendered.exists())
 
