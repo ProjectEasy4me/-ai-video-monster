@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 from engines import database
 from engines.worker import Worker
+from engines.errors import PermanentJobError
 
 async def main():
     old_db = database.DB_PATH
@@ -25,6 +26,22 @@ async def main():
             print("DATEI:", Path(result["output_path"]).is_file())
             assert result["status"] == "completed"
             assert result["delivery_status"] == "pending"
+            permanent_id = database.create_job(
+                123456,
+                "Permanent configuration error",
+            )
+            permanent_job = database.claim_next_job("TEST_WORKER")
+
+            async def permanent_failure(_job):
+                raise PermanentJobError("AGNES_API_KEY fehlt")
+
+            permanent_worker = Worker(permanent_failure, "TEST_WORKER")
+            await permanent_worker._process_job(permanent_job)
+            permanent_result = database.get_job(permanent_id)
+            assert permanent_result["status"] == "failed"
+            assert permanent_result["attempts"] == 1
+            assert "AGNES_API_KEY" in permanent_result["error"]
+            print("PERMANENTER FEHLER OHNE RETRY BESTANDEN")
             print("WORKER-SIMULATION BESTANDEN")
     finally:
         database.DB_PATH = old_db
