@@ -466,6 +466,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         (r"\bobjekt entfernen\b|\bperson entfernen\b|\bgegenstand entfernen\b", "Objektentfernung"),
         (r"\bgesicht ändern\b|\bface swap\b|\bgesicht ersetzen\b", "Gesichtsveränderung"),
         (r"\bneue szene\b|\bweitere szene\b|\bscene generation\b", "Neue KI-Szenen erzeugen"),
+        (r"\b(?:musik|music) (?:hinzufügen|hinzufuegen|add|einfügen|einfuegen)\b|\bhintergrundmusik (?:erstellen|generieren)\b|\bmusic generation\b", "Musik generieren oder hinzufügen"),
+        (r"\b(?:sound effects?|soundeffekte?) (?:hinzufügen|hinzufuegen|add|erstellen|generieren)\b|\bgeräusche? (?:hinzufügen|hinzufuegen|erzeugen)\b", "Soundeffekte generieren oder hinzufügen"),
+        (r"\b(?:voice.?over|sprechertext|off.?stimme|voiceover)\b|\bstimme einsprechen lassen\b|\bnarration (?:erstellen|generieren)\b", "KI-Sprachaufnahme und Voice-over"),
+        (r"\b(?:untertitel|subtitles?|captions?) (?:hinzufügen|hinzufuegen|erstellen|generieren)\b|\bautomatische untertitel\b", "Automatische Untertitel"),
+        (r"\b(?:untertitel|subtitles?) (?:übersetzen|uebersetzen|translate)\b|\bvideo (?:übersetzen|uebersetzen)\b", "Untertitel- und Videoübersetzung"),
+        (r"\bvideo (?:verlängern|verlaengern|extend)\b|\bclip (?:verlängern|verlaengern)\b", "Video per KI verlängern"),
+        (r"\b(?:längere|laengere) version (?:erstellen|generieren)\b|\bmehrere varianten (?:erstellen|generieren)\b", "Automatische Video-Varianten"),
+        (r"\b(?:tiktok|reels?) (?:analyse|analysieren|trends? analysieren)\b|\bcontent analyse\b", "TikTok- und Content-Analyse"),
+        (r"\büberblendungen? (?:zwischen|von) szenen\b|\bscene transitions?\b|\bszenenübergänge?\b", "Automatische Szenenübergänge"),
     )
 
     for pattern, feature in unsupported_rules:
