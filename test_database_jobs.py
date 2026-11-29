@@ -94,6 +94,12 @@ class CancelJobTests(unittest.TestCase):
 
         self.assertEqual(database.delivered_output_paths_older_than(7 * 86400), set())
 
+    def test_output_cleanup_retention_rejects_non_integer_values(self):
+        for retention in (True, 1.5, "86400", None):
+            with self.subTest(retention=retention):
+                with self.assertRaises(ValueError):
+                    database.delivered_output_paths_older_than(retention)
+
     def test_output_cleanup_retention_must_be_positive(self):
         with self.assertRaises(ValueError):
             database.delivered_output_paths_older_than(0)
