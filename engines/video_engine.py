@@ -42,6 +42,8 @@ ALLOWED_VIDEO = (
     "gblur=sigma=2",
     "vignette",
     "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:gm=0.01:bm=-0.06",
+    "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+    "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
 )
 
 ALLOWED_AUDIO = (
