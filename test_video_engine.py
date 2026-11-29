@@ -72,7 +72,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_safe_filters_are_accepted(self):
         async def fake_run(command, timeout=1800):
-            Path(command[-1]).write_bytes(b"simulated rendered video")
+            Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
         async def fake_probe(_path):
