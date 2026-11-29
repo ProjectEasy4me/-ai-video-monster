@@ -28,13 +28,6 @@ ALLOWED_VIDEO = (
     "gblur=",
     "vignette",
     "colorbalance=",
-    "curves=",
-    "rotate=",
-    "drawtext=",
-    "delogo=",
-    "chromakey=",
-    "lut3d=",
-    "overlay=",
 )
 
 ALLOWED_AUDIO = (
