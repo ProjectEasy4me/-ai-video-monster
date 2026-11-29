@@ -188,6 +188,36 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "unsupported")
         self.assertIn("Fahrzeugkarosserie per KI verändern", result["unsupported"])
 
+    def test_music_generation_is_reported_as_unsupported(self):
+        result = parse_prompt("Füge passende Hintergrundmusik hinzu")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Musik generieren oder hinzufügen", result["unsupported"])
+
+    def test_voiceover_is_reported_as_unsupported(self):
+        result = parse_prompt("Erstelle ein deutsches Voice-over")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("KI-Sprachaufnahme und Voice-over", result["unsupported"])
+
+    def test_automatic_subtitles_are_reported_as_unsupported(self):
+        result = parse_prompt("Automatische Untertitel hinzufügen")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Automatische Untertitel", result["unsupported"])
+
+    def test_subtitle_translation_is_reported_as_unsupported(self):
+        result = parse_prompt("Übersetze die Untertitel ins Englische")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Untertitel- und Videoübersetzung", result["unsupported"])
+
+    def test_ai_video_extension_is_reported_as_unsupported(self):
+        result = parse_prompt("Video um 10 Sekunden verlängern")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Video per KI verlängern", result["unsupported"])
+
+    def test_content_analysis_is_reported_as_unsupported(self):
+        result = parse_prompt("Analysiere TikTok Trends")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
+
 
 if __name__ == "__main__":
     unittest.main()
