@@ -86,7 +86,10 @@ class CancelJobTests(unittest.TestCase):
         database.complete_job_and_queue_delivery(
             recent_id, "render-worker", str(recent_output)
         )
-        self.assertIsNotNone(database.claim_next_delivery("delivery-worker"))
+        first_delivery = database.claim_next_delivery("delivery-worker")
+        second_delivery = database.claim_next_delivery("delivery-worker")
+        self.assertEqual(first_delivery["id"], pending_id)
+        self.assertEqual(second_delivery["id"], recent_id)
         database.finish_delivery(recent_id, "delivery-worker")
 
         self.assertEqual(database.delivered_output_paths_older_than(7 * 86400), set())
