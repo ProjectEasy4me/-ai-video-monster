@@ -44,6 +44,32 @@ class CancelJobTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database.create_job(1001, "Valid prompt", input_path=123)
 
+    def test_user_scoped_database_methods_reject_invalid_user_ids(self):
+        for user_id in (0, -1, True, 1.5, "1001", None):
+            with self.subTest(user_id=user_id):
+                with self.assertRaises(ValueError):
+                    database.create_job(user_id, "Invalid owner")
+                with self.assertRaises(ValueError):
+                    database.cancel_job("a" * 32, user_id)
+                with self.assertRaises(ValueError):
+                    database.cancel_job_by_prefix("a" * 12, user_id)
+                if user_id is not None:
+                    with self.assertRaises(ValueError):
+                        database.list_jobs(user_id=user_id)
+
+    def test_cancel_job_rejects_invalid_job_ids(self):
+        for job_id in ("", "   ", None, 123):
+            with self.subTest(job_id=job_id):
+                with self.assertRaises(ValueError):
+                    database.cancel_job(job_id, 1001)
+
+    def test_cancel_job_prefix_rejects_non_string_prefixes(self):
+        for prefix in (None, 123, b"bytes"):
+            with self.subTest(prefix=prefix):
+                self.assertFalse(
+                    database.cancel_job_by_prefix(prefix, 1001)
+                )
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
