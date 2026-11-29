@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from engines.video_engine import render_video
+from engines.video_engine import probe_video, render_video
 from engines.prompt_engine import parse_prompt
 from engines.errors import PermanentJobError
 
@@ -74,6 +74,32 @@ async def process_video_job(job: dict[str, Any]) -> str:
     if not input_path.is_file():
         raise FileNotFoundError(
             f"Eingabevideo nicht gefunden: {input_path}"
+        )
+
+    try:
+        input_metadata = await probe_video(input_path)
+    except Exception as exc:
+        raise PermanentJobError(
+            "Die Eingabedatei ist kein lesbares Video oder beschädigt."
+        ) from exc
+
+    video_streams = [
+        stream
+        for stream in input_metadata.get("streams", [])
+        if stream.get("codec_type") == "video"
+    ]
+    if not video_streams:
+        raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
+
+    video_stream = video_streams[0]
+    if not (
+        isinstance(video_stream.get("width"), int)
+        and isinstance(video_stream.get("height"), int)
+        and video_stream["width"] > 0
+        and video_stream["height"] > 0
+    ):
+        raise PermanentJobError(
+            "Die Eingabedatei enthält ungültige Videodimensionen."
         )
 
     options = parse_prompt(prompt)
