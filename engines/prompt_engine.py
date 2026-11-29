@@ -75,11 +75,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
     fps_match = re.search(
-        r"\\b(24|30|60)\\s*(?:fps|bilder\\s*(?:pro\\s*sekunde|/\\s*s))\\b",
+        r"\b(24|30|60)\s*(?:fps|bilder\s*(?:pro\s*sekunde|/\s*s))\b",
         text,
     )
     unsupported_fps = re.search(
-        r"\\b(\\d{1,3})\\s*fps\\b",
+        r"\b(\d{1,3})\s*fps\b",
         text,
     )
     if fps_match:
