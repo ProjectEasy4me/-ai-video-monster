@@ -120,6 +120,11 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             finally:
                 agnes_engine.MAX_GENERATED_VIDEO_BYTES = old_limit
 
+    def test_temporary_cleanup_failure_is_non_fatal(self):
+        path = Path("unremovable-video.part")
+        with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            agnes_engine._remove_temporary_file(path)
+
     def test_downloads_valid_https_video_atomically(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
