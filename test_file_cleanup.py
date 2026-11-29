@@ -22,11 +22,11 @@ class StaleUploadCleanupTests(unittest.TestCase):
 
             os.utime(expired, (100, 100))
             os.utime(fresh, (950, 950))
-            removed = cleanup_stale_uploads(root, max_age_seconds=100, now=1000)
+            queued = root / "queued.mp4"\n            queued.write_bytes(b"needed")\n            os.utime(queued, (100, 100))\n            removed = cleanup_stale_uploads(\n                root, max_age_seconds=100, now=1000,\n                protected_paths={str(queued.resolve())},\n            )
 
             self.assertEqual(removed, 1)
             self.assertFalse(expired.exists())
-            self.assertTrue(fresh.exists())
+            self.assertTrue(fresh.exists())\n            self.assertTrue(queued.exists())
             self.assertTrue(other.exists())
             self.assertTrue(rendered.exists())
 
