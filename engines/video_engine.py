@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,24 +16,34 @@ FFPROBE = "ffprobe"
 
 logger = logging.getLogger(__name__)
 
+# Nur vollständige, vom Prompt-Parser erzeugte Filter sind erlaubt.
+# Präfix-Freigaben wären zu weit: Sie könnten unbekannte FFmpeg-Optionen
+# oder zusätzliche Parameter durchreichen.
 ALLOWED_VIDEO = (
-    "eq=",
-    "hue=",
+    "eq=brightness=0.08",
+    "eq=brightness=-0.08",
+    "eq=contrast=0.85",
+    "eq=contrast=1.20",
+    "eq=saturation=1.25",
+    "eq=saturation=0.75",
+    "eq=contrast=1.15:saturation=1.12",
+    "eq=contrast=1.18:saturation=1.16",
+    "hue=s=0",
     "hflip",
     "vflip",
-    "transpose=",
-    "colorchannelmixer=",
-    "fade=",
+    "transpose=1",
+    "transpose=2",
+    "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+    "fade=t=in:st=0:d=1",
     "VIDEO_FADE_OUT_1S",
-    "unsharp=",
-    "gblur=",
+    "unsharp=5:5:0.8:3:3:0",
+    "gblur=sigma=2",
     "vignette",
-    "colorbalance=",
+    "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:gm=0.01:bm=-0.06",
 )
 
 ALLOWED_AUDIO = (
-    "volume=",
-    "afade=",
+    "afade=t=in:st=0:d=1",
     "AUDIO_FADE_OUT_1S",
 )
 
@@ -257,13 +268,18 @@ async def render_video(
         forbidden = (",", ";", "[", "]", "\r", "\n", chr(0))
         if any(char in value for char in forbidden):
             return False
-        special_markers = {"VIDEO_FADE_OUT_1S", "AUDIO_FADE_OUT_1S"}
-        if value in special_markers:
+        if value in allowed:
             return True
-        ordinary_prefixes = tuple(
-            prefix for prefix in allowed if prefix not in special_markers
-        )
-        return value.startswith(ordinary_prefixes)
+        if allowed is ALLOWED_AUDIO and value.startswith("volume="):
+            match = re.fullmatch(r"volume=(0|[01](?:\.\d+)?|2(?:\.0+)?)", value)
+            if not match:
+                return False
+            try:
+                volume = float(match.group(1))
+            except ValueError:
+                return False
+            return math.isfinite(volume) and 0.0 <= volume <= 2.0
+        return False
 
     if any(not is_safe_filter(value, ALLOWED_VIDEO) for value in vf):
         raise ValueError("Nicht erlaubter Videoeffekt")
