@@ -158,6 +158,7 @@ class Worker:
                     job_id=job_id,
                     worker_id=self.worker_id,
                     error=f"{type(exc).__name__}: {exc}",
+                    retry_on_error=not isinstance(exc, PermanentJobError),
                 )
             except database.WorkerOwnershipError:
                 logger.warning(
