@@ -192,10 +192,20 @@ async def render_video(
     vf = list(video_filters or [])
     af = list(audio_filters or [])
 
-    if any(not f.startswith(ALLOWED_VIDEO) for f in vf):
+    # Filtergraph-Steuerzeichen duerfen nicht aus Benutzereingaben stammen.
+    # FFmpeg nutzt Kommas, Semikolons und Klammern zur Filterverkettung.
+    def is_safe_filter(value: str, allowed: tuple[str, ...]) -> bool:
+        if not isinstance(value, str) or not value:
+            return False
+        forbidden = (",", ";", "[", "]", "\r", "\n", chr(0))
+        if any(char in value for char in forbidden):
+            return False
+        return value.startswith(allowed)
+
+    if any(not is_safe_filter(value, ALLOWED_VIDEO) for value in vf):
         raise ValueError("Nicht erlaubter Videoeffekt")
 
-    if any(not f.startswith(ALLOWED_AUDIO) for f in af):
+    if any(not is_safe_filter(value, ALLOWED_AUDIO) for value in af):
         raise ValueError("Nicht erlaubter Audioeffekt")
 
     output.parent.mkdir(parents=True, exist_ok=True)
