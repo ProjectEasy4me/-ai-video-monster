@@ -8,6 +8,14 @@ from engines.delivery_worker import compress_for_delivery
 
 
 class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compressed_copy_cleanup_ignores_filesystem_errors(self):
+        from engines.delivery_worker import _cleanup_compressed_copy
+
+        with patch.object(
+            Path, "unlink", side_effect=PermissionError("blocked")
+        ):
+            _cleanup_compressed_copy(Path("temporary.delivery.mp4"), "job-1")
+
     async def test_timed_out_compression_kills_ffmpeg(self):
         class FakeProcess:
             def __init__(self):
