@@ -33,6 +33,18 @@ class JobStatusTests(unittest.TestCase):
         self.assertIn("Unbekannt", text)
         self.assertIn("Zeit unbekannt", text)
 
+    def test_invalid_timestamps_do_not_break_status_command(self):
+        for timestamp in (True, float("nan"), float("inf"), float("-inf"),
+                          10**100, -10**100, "123", object()):
+            with self.subTest(timestamp=repr(timestamp)):
+                text = format_job_status([{
+                    "id": "abcdef123456",
+                    "status": "queued",
+                    "created_at": timestamp,
+                }])
+                self.assertIn("Zeit unbekannt", text)
+                self.assertIn("Warteschlange", text)
+
 
 if __name__ == "__main__":
     unittest.main()
