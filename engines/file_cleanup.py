@@ -70,9 +70,11 @@ def cleanup_delivered_outputs(
     removed = 0
     for item in eligible_paths:
         candidate = Path(item)
-        if candidate.parent.resolve() != root or candidate.suffix.lower() != ".mp4":
+        if candidate.suffix.lower() != ".mp4":
             continue
         try:
+            if candidate.parent.resolve() != root:
+                continue
             # Never follow a symlink: cleanup must unlink only a regular file
             # that is itself a direct child of the configured output directory.
             if candidate.is_symlink():
