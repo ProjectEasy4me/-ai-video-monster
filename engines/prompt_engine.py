@@ -189,18 +189,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Fade-out für Bild und Ton separat erkennen.
     audio_fade_out_requested = _matches(text, (
-        r"\bton ausblenden\\b",
-        r"\baudio fade[- ]?out\\b",
-        r"\bsound fade[- ]?out\\b",
-        r"\bton fade[- ]?out\\b",
+        r"\bton ausblenden\b",
+        r"\baudio fade[- ]?out\b",
+        r"\bsound fade[- ]?out\b",
+        r"\bton fade[- ]?out\b",
     ))
     explicit_video_fade_out = _matches(text, (
-        r"\bvideo fade[- ]?out\\b",
-        r"\bvideo ausblenden\\b",
-        r"\bsanft ausblenden\\b",
+        r"\bvideo fade[- ]?out\b",
+        r"\bvideo ausblenden\b",
+        r"\bsanft ausblenden\b",
     ))
     generic_video_fade_out = (
-        _matches(text, (r"\bfade[- ]?out\\b",))
+        _matches(text, (r"\bfade[- ]?out\b",))
         and not audio_fade_out_requested
     )
     if explicit_video_fade_out or generic_video_fade_out:
