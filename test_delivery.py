@@ -41,6 +41,7 @@ async def main():
 
             assert result["delivery_status"] == "sent"
             assert received == [job_id]
+            assert video.exists(), "Originalvideo muss bis zur Retention erhalten bleiben"
     finally:
         database.DB_PATH = old_db
 
