@@ -218,7 +218,7 @@ async def cancel(
     old_path = context.user_data.pop("video_path", None)
     context.user_data.pop("prompt", None)
 
-    cleanup_failed = bool(old_path) and not _remove_temporary_upload(old_path)
+    cleanup_failed = bool(old_path) and not remove_temporary_upload(old_path, VIDEO_DIR)
 
     message = "Vorgang abgebrochen. Du kannst ein neues Video senden."
     if cleanup_failed:
