@@ -32,14 +32,28 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
         output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
 
-        logger.info("Job %s: Starte Agnes-Text-zu-Video", job_id)
+        # Text-zu-Video nutzt dieselbe Format-Erkennung wie die lokale
+        # Bearbeitung. Das Flash-Modell akzeptiert maximal 12 Sekunden.
+        options = parse_prompt(prompt)
+        if options["width"] > options["height"]:
+            aspect_ratio = "16:9"
+        elif options["width"] == options["height"]:
+            aspect_ratio = "1:1"
+        else:
+            aspect_ratio = "9:16"
+
+        logger.info(
+            "Job %s: Starte Agnes-Text-zu-Video im Format %s",
+            job_id,
+            aspect_ratio,
+        )
 
         return await generate_video(
             prompt=prompt,
             output_path=output_path,
             model="agnes-video-2.5-flash",
-            seconds=5,
-            aspect_ratio="9:16",
+            seconds=12,
+            aspect_ratio=aspect_ratio,
             size="720P",
         )
 
