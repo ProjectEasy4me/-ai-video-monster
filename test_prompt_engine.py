@@ -120,6 +120,23 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_trim_range_is_parsed(self):
+        result = parse_prompt("Schneide von 5 bis 20 Sekunden")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_start_seconds"], 5.0)
+        self.assertEqual(result["trim_end_seconds"], 20.0)
+
+    def test_keep_first_seconds_is_parsed_in_english(self):
+        result = parse_prompt("keep first 12 seconds")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_start_seconds"], 0.0)
+        self.assertEqual(result["trim_end_seconds"], 12.0)
+
+    def test_invalid_trim_range_is_unsupported(self):
+        result = parse_prompt("von 20 bis 5 Sekunden")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertTrue(any("Schnittbereich" in item for item in result["unsupported"]))
+
     def test_explicit_speed_multiplier_still_works(self):
         result = parse_prompt("Bitte 2x schneller")
         self.assertEqual(result["status"], "ready")
