@@ -50,6 +50,30 @@ class CancelJobTests(unittest.TestCase):
         )
         self.assertEqual(database.get_job(processing_id)["status"], "completed")
 
+    def test_old_successfully_delivered_output_is_eligible_for_cleanup(self):
+        job_id = database.create_job(1001, "Delivered output")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "delivered.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+        delivery = database.claim_next_delivery("delivery-worker")
+        database.finish_delivery(job_id, "delivery-worker")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET updated_at = 0 WHERE id = ?", (job_id,)
+            )
+
+        self.assertEqual(
+            database.delivered_output_paths_older_than(1),
+            {str(output.resolve())},
+        )
+
+    def test_output_cleanup_retention_must_be_positive(self):
+        with self.assertRaises(ValueError):
+            database.delivered_output_paths_older_than(0)
+
     def test_owner_can_cancel_queued_job(self):
         job_id = database.create_job(1001, "Testauftrag")
         self.assertTrue(database.cancel_job(job_id, 1001))
