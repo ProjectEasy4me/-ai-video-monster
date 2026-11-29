@@ -390,7 +390,7 @@ def cancel_job(job_id: str, user_id: int) -> bool:
                 finished_at = ?
             WHERE id = ?
             AND user_id = ?
-            AND status IN ('queued', 'processing')
+            AND status = 'queued'
         """, (now, now, job_id, user_id))
 
         return result.rowcount == 1
