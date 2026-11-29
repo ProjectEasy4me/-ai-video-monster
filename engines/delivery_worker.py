@@ -37,6 +37,9 @@ class DeliveryWorker:
 
         try:
             while not self._stop_event.is_set():
+                # Auch nach dem Start weiter pruefen: ein beim Start noch
+                # frischer Heartbeat kann erst spaeter veralten.
+                database.recover_stale_deliveries(120)
                 job = database.claim_next_delivery(self.worker_id)
 
                 if job is None:
