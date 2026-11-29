@@ -331,7 +331,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bsportwagen[- ]?edit\b",
         r"\bsupercar[- ]?edit\b",
         r"\bluxury car look\b",
+        r"\bluxury car[- ]?edit\b",
         r"\bbmw[- ]?edit\b",
+        r"\bbmw\b.*\b(?:edit|look|cinematic)\b",
         r"\bcar cinematic look\b",
     )):
         add_video(
