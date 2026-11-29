@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -74,7 +75,9 @@ def _download(url: str, destination: Path):
         headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
     )
 
-    temporary = destination.with_suffix(".part")
+    temporary = destination.with_name(
+        f".{destination.name}.{uuid.uuid4().hex}.part"
+    )
 
     try:
         with urlopen(request, timeout=600) as response:
@@ -102,7 +105,7 @@ def _download(url: str, destination: Path):
                     raise ValueError("Generiertes Video überschreitet 512 MB.")
 
             total = 0
-            with temporary.open("wb") as output:
+            with temporary.open("xb") as output:
                 while True:
                     chunk = response.read(1024 * 1024)
                     if not chunk:
