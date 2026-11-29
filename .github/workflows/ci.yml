@@ -35,13 +35,16 @@ jobs:
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_agnes_engine.py test_upload_validation.py
+          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_agnes_engine.py test_upload_validation.py test_processor_cleanup.py
 
       - name: Run Agnes parameter validation tests
         run: python -m unittest -v test_agnes_engine.py
 
       - name: Run upload validation tests
         run: python -m unittest -v test_upload_validation.py
+
+      - name: Run processor cleanup tests
+        run: python -m unittest -v test_processor_cleanup.py
 
       - name: Run delivery cancellation tests
         run: python -m unittest -v test_delivery_cancellation.py
