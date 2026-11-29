@@ -96,6 +96,28 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             database.get_job(job_id)["delivery_status"], "sending"
         )
 
+    def test_delivery_database_methods_reject_invalid_job_ids(self):
+        for job_id in ("", "   ", None, 123):
+            with self.subTest(job_id=job_id):
+                with self.assertRaises(ValueError):
+                    database.queue_delivery(job_id)
+                with self.assertRaises(ValueError):
+                    database.fail_delivery(
+                        job_id, "old-delivery-worker", "temporary"
+                    )
+
+    def test_fail_delivery_rejects_non_string_errors(self):
+        job_id = self._claim_delivery()
+        for error in (None, 123, b"bytes"):
+            with self.subTest(error=error):
+                with self.assertRaises(ValueError):
+                    database.fail_delivery(
+                        job_id, "old-delivery-worker", error
+                    )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "sending"
+        )
+
     def test_fail_delivery_rejects_invalid_retry_delays(self):
         job_id = self._claim_delivery()
         for delay in (-1, True, 1.5, "60", None):
