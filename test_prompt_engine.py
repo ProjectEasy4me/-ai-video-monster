@@ -269,5 +269,29 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Sportlicher Fahrzeug-Farblook", result["recognized"])
 
 
+    def test_video_stabilization_is_explicitly_reported(self):
+        result = parse_prompt("Bitte Video stabilisieren")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("KI-Videostabilisierung", result["unsupported"])
+
+    def test_ai_upscaling_is_explicitly_reported(self):
+        result = parse_prompt("Skaliere das Video auf 4K hoch")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("KI-Auflösungsverbesserung", result["unsupported"])
+
+    def test_object_tracking_is_explicitly_reported(self):
+        result = parse_prompt("Verfolge das Auto im Video")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Objekt- und Personen-Tracking", result["unsupported"])
+
+    def test_ai_slow_motion_interpolation_is_explicitly_reported(self):
+        result = parse_prompt("Erzeuge flüssige Slow Motion mit Zwischenbildern")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "KI-Zwischenbildberechnung für Zeitlupe",
+            result["unsupported"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
