@@ -1,13 +1,13 @@
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from engines.delivery_worker import DeliveryWorker
 
 
 class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_stopped_worker_can_be_started_again(self):
-        worker = DeliveryWorker(sender=unittest.mock.AsyncMock())
+        worker = DeliveryWorker(sender=AsyncMock())
 
         with (
             patch("engines.delivery_worker.database.initialize"),
