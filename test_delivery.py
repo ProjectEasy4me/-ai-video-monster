@@ -23,7 +23,6 @@ async def main():
                 worker_id="TEST_WORKER",
                 output_path=str(video),
             )
-            database.queue_delivery(job_id)
 
             received = []
 
