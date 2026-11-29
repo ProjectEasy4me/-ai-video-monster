@@ -72,23 +72,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Bilddrehung: vor Skalierung und Zuschnitt anwenden.
     if _matches(text, (
-        r"\\b90\\s*(?:grad|°)?\\s*(?:rechts|im uhrzeigersinn) drehen\\b",
-        r"\\bim uhrzeigersinn drehen\\b",
-        r"\\bdrehe? (?:das )?video nach rechts\\b",
-        r"\\brotate 90 clockwise\\b",
+        r"\b90\s*(?:grad|°)?\s*(?:rechts|im uhrzeigersinn) drehen\b",
+        r"\bim uhrzeigersinn drehen\b",
+        r"\bdrehe? (?:das )?video nach rechts\b",
+        r"\brotate 90 clockwise\b",
     )):
         add_video("90 Grad nach rechts drehen", "transpose=1")
     elif _matches(text, (
-        r"\\b90\\s*(?:grad|°)?\\s*(?:links|gegen den uhrzeigersinn) drehen\\b",
-        r"\\bgegen den uhrzeigersinn drehen\\b",
-        r"\\bdrehe? (?:das )?video nach links\\b",
-        r"\\brotate 90 counterclockwise\\b",
+        r"\b90\s*(?:grad|°)?\s*(?:links|gegen den uhrzeigersinn) drehen\b",
+        r"\bgegen den uhrzeigersinn drehen\b",
+        r"\bdrehe? (?:das )?video nach links\b",
+        r"\brotate 90 counterclockwise\b",
     )):
         add_video("90 Grad nach links drehen", "transpose=2")
     elif _matches(text, (
-        r"\\b180\\s*(?:grad|°)? drehen\\b",
-        r"\\bum 180 grad drehen\\b",
-        r"\\brotate 180\\b",
+        r"\b180\s*(?:grad|°)? drehen\b",
+        r"\bum 180 grad drehen\b",
+        r"\brotate 180\b",
     )):
         add_video("180 Grad drehen", "hflip")
         add_video("180 Grad drehen", "vflip")
