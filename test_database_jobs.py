@@ -17,6 +17,33 @@ class CancelJobTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
+    def test_create_job_rejects_invalid_argument_types(self):
+        invalid_user_ids = (0, -1, True, 1.5, "1001", None)
+        for user_id in invalid_user_ids:
+            with self.subTest(user_id=user_id):
+                with self.assertRaises(ValueError):
+                    database.create_job(user_id, "Valid prompt")
+
+        for prompt in (None, 123, b"bytes"):
+            with self.subTest(prompt=prompt):
+                with self.assertRaises(ValueError):
+                    database.create_job(1001, prompt)
+
+        for priority in (True, 1.5, "high", None):
+            with self.subTest(priority=priority):
+                with self.assertRaises(ValueError):
+                    database.create_job(1001, "Valid prompt", priority=priority)
+
+        for attempts in (0, -1, True, 1.5, "3", None):
+            with self.subTest(max_attempts=attempts):
+                with self.assertRaises(ValueError):
+                    database.create_job(
+                        1001, "Valid prompt", max_attempts=attempts
+                    )
+
+        with self.assertRaises(ValueError):
+            database.create_job(1001, "Valid prompt", input_path=123)
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
