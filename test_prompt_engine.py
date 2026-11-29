@@ -84,6 +84,25 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("AUDIO_FADE_OUT_1S", result["audio_filters"])
         self.assertNotIn("VIDEO_FADE_OUT_1S", result["video_filters"])
 
+    def test_explicit_audio_volume_percentage(self):
+        result = parse_prompt("Ton auf 50 Prozent")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("volume=0.5", result["audio_filters"])
+        self.assertIn("Tonlautstärke 50 Prozent", result["recognized"])
+
+    def test_explicit_audio_volume_accepts_full_scale(self):
+        result = parse_prompt("Volume 150%")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("volume=1.5", result["audio_filters"])
+
+    def test_explicit_audio_volume_rejects_excessive_percentage(self):
+        result = parse_prompt("Ton auf 250 Prozent")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Tonlautstärke muss zwischen 0 und 200 Prozent liegen",
+            result["unsupported"],
+        )
+
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
         self.assertEqual(result["status"], "unsupported")
