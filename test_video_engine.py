@@ -253,6 +253,32 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 trim_end_seconds=5,
             )
 
+    async def test_known_filter_prefixes_cannot_carry_extra_options(self):
+        for value in (
+            "eq=contrast=1.2:eval=frame",
+            "hue=s=0:eval=frame",
+            "fade=t=in:st=0:d=1:alpha=1",
+            "gblur=sigma=2:steps=10",
+            "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:gm=0.01:bm=-0.06:pl=1",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
+                    await render_video(
+                        self.source,
+                        self.output,
+                        video_filters=[value],
+                    )
+
+    async def test_volume_filter_is_bounded_and_fully_parsed(self):
+        for value in ("volume=-1", "volume=2.1", "volume=1:eval=frame", "volume=nan"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Nicht erlaubter Audioeffekt"):
+                    await render_video(
+                        self.source,
+                        self.output,
+                        audio_filters=[value],
+                    )
+
     async def test_unimplemented_high_risk_filters_are_rejected(self):
         # Nicht implementierte Filter werden nicht freigegeben, solange
         # ihre Parameter nicht aus festen, sicheren Vorlagen stammen.
