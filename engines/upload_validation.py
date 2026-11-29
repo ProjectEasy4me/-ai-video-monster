@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import stat
 
 
 def _validate_limit(max_bytes: int) -> None:
@@ -22,9 +23,15 @@ def validate_video_metadata(mime_type: str | None, file_size: int | None, max_by
 def validate_downloaded_video(path: str | Path, max_bytes: int) -> None:
     _validate_limit(max_bytes)
     file = Path(path)
-    if not file.is_file():
-        raise ValueError("Videodatei fehlt nach dem Download.")
-    if file.stat().st_size <= 0:
+    try:
+        metadata = file.lstat()
+    except OSError as exc:
+        raise ValueError(
+            "Videodatei fehlt oder kann nicht geprüft werden."
+        ) from exc
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Der Upload muss eine reguläre Videodatei sein.")
+    if metadata.st_size <= 0:
         raise ValueError("Die Videodatei ist leer.")
-    if file.stat().st_size > max_bytes:
+    if metadata.st_size > max_bytes:
         raise ValueError("Video überschreitet das Upload-Limit.")
