@@ -22,6 +22,22 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("hue=s=0", result["video_filters"])
 
+    def test_landscape_prompt_selects_16_by_9(self):
+        result = parse_prompt("Bitte im Querformat 16:9 exportieren")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1920, 1080))
+        self.assertIn("Querformat 16:9", result["recognized"])
+
+    def test_square_prompt_selects_1_by_1(self):
+        result = parse_prompt("Quadratisches Video erstellen")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1080, 1080))
+
+    def test_portrait_remains_default_and_can_be_requested(self):
+        result = parse_prompt("Hochformat 9:16")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1080, 1920))
+
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
         self.assertEqual(result["status"], "unsupported")
