@@ -36,10 +36,12 @@ class CancelJobTests(unittest.TestCase):
         processing_id = database.create_job(1001, "Processing", str(processing_file))
         database.create_job(1001, "Queued", str(queued_file))
         database.claim_next_job("test-worker")
+        rendered = Path(self.temp_dir.name) / "rendered.mp4"
+        rendered.write_bytes(b"rendered")
         database.complete_job_and_queue_delivery(
             processing_id,
             "test-worker",
-            str(Path(self.temp_dir.name) / "rendered.mp4"),
+            str(rendered),
         )
 
         self.assertEqual(
