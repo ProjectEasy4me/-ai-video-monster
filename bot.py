@@ -104,6 +104,9 @@ async def receive_video(
             "Schreibe jetzt deinen Bearbeitungs-Prompt."
         )
 
+    except asyncio.CancelledError:
+        remove_temporary_upload(video_path, VIDEO_DIR)
+        raise
     except Exception:
         logger.exception("Video-Download fehlgeschlagen")
         remove_temporary_upload(video_path, VIDEO_DIR)
