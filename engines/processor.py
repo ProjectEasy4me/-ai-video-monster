@@ -96,7 +96,9 @@ async def process_video_job(job: dict[str, Any]) -> str:
     height = video_stream.get("height")
     if not (
         isinstance(width, int)
+        and not isinstance(width, bool)
         and isinstance(height, int)
+        and not isinstance(height, bool)
         and width > 0
         and height > 0
         and width <= 7680
