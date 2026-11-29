@@ -299,14 +299,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Zeitbereich: "von 5 bis 20 Sekunden" oder "erste 10 Sekunden".
     range_match = re.search(
-        r"\\b(?:von|from)\\s*(\\d+(?:[.,]\\d+)?)\\s*"
-        r"(?:sekunden?|seconds?|s)?\\s*(?:bis|to)\\s*"
-        r"(\\d+(?:[.,]\\d+)?)\\s*(?:sekunden?|seconds?|s)\\b",
+        r"\b(?:von|from)\s*(\d+(?:[.,]\d+)?)\s*"
+        r"(?:sekunden?|seconds?|s)?\s*(?:bis|to)\s*"
+        r"(\d+(?:[.,]\d+)?)\s*(?:sekunden?|seconds?|s)\b",
         text,
     )
     first_match = re.search(
-        r"\\b(?:erste[nr]?|first)\\s*(\\d+(?:[.,]\\d+)?)\\s*"
-        r"(?:sekunden?|seconds?|s)\\b",
+        r"\b(?:erste[nr]?|first)\s*(\d+(?:[.,]\d+)?)\s*"
+        r"(?:sekunden?|seconds?|s)\b",
         text,
     )
     if range_match:
