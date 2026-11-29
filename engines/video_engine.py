@@ -53,6 +53,15 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         process.kill()
         await process.wait()
         raise RuntimeError("Rendering-Zeitlimit überschritten")
+    except asyncio.CancelledError:
+        # Verhindert verwaiste FFmpeg-Prozesse beim Herunterfahren des Bots.
+        try:
+            process.terminate()
+            await asyncio.wait_for(process.wait(), timeout=5)
+        except (asyncio.TimeoutError, ProcessLookupError):
+            process.kill()
+            await process.wait()
+        raise
 
     if process.returncode != 0:
         raise RuntimeError(
@@ -308,7 +317,7 @@ async def render_video(
             "Alle Video-Encoder fehlgeschlagen:\n" + "\n".join(errors)
         )
 
-    except Exception:
+    except BaseException:
         temporary.unlink(missing_ok=True)
         raise
 
