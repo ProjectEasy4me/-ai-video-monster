@@ -225,7 +225,13 @@ async def render_video(
         forbidden = (",", ";", "[", "]", "\r", "\n", chr(0))
         if any(char in value for char in forbidden):
             return False
-        return value.startswith(allowed)
+        special_markers = {"VIDEO_FADE_OUT_1S", "AUDIO_FADE_OUT_1S"}
+        if value in special_markers:
+            return True
+        ordinary_prefixes = tuple(
+            prefix for prefix in allowed if prefix not in special_markers
+        )
+        return value.startswith(ordinary_prefixes)
 
     if any(not is_safe_filter(value, ALLOWED_VIDEO) for value in vf):
         raise ValueError("Nicht erlaubter Videoeffekt")
