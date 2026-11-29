@@ -105,8 +105,6 @@ class DeliveryWorker:
 
             # Das Original bleibt bis zur sieben Tage spaeteren
             # Retention-Bereinigung erhalten (erneuter Download/Support).
-            if compressed is not None:
-                _cleanup_compressed_copy(compressed, job_id)
 
         except asyncio.CancelledError:
             raise
@@ -132,7 +130,9 @@ class DeliveryWorker:
                     job_id,
                 )
         finally:
-            if not sent and compressed is not None:
+            # Auch bei Abbruch oder Fehler beim Speichern des Versandstatus
+            # muss die temporäre Komprimierungskopie entfernt werden.
+            if compressed is not None:
                 _cleanup_compressed_copy(compressed, job_id)
             heartbeat.cancel()
             try:
