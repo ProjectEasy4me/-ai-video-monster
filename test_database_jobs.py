@@ -17,6 +17,12 @@ class CancelJobTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
+    def test_list_jobs_rejects_invalid_limits(self):
+        for limit in (0, -1, 501, True, 1.5, "10", None):
+            with self.subTest(limit=limit):
+                with self.assertRaises(ValueError):
+                    database.list_jobs(limit=limit)
+
     def test_processing_jobs_count_toward_user_limit(self):
         with patch.object(database, "MAX_OPEN_JOBS_PER_USER", 1):
             job_id = database.create_job(1001, "First active job")
