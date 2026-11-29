@@ -98,6 +98,33 @@ class CancelJobTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database.delivered_output_paths_older_than(0)
 
+    def test_stale_processing_job_without_heartbeat_is_recovered(self):
+        job_id = database.create_job(1001, "Legacy processing job")
+        database.claim_next_job("old-worker")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET heartbeat_at=NULL, updated_at=0 WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertEqual(database.recover_stale_jobs(1), 1)
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "queued")
+        self.assertIsNone(job["worker_id"])
+        self.assertIsNone(job["heartbeat_at"])
+
+    def test_fresh_processing_job_without_heartbeat_is_not_recovered(self):
+        job_id = database.create_job(1001, "Fresh processing job")
+        database.claim_next_job("active-worker")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET heartbeat_at=NULL WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertEqual(database.recover_stale_jobs(3600), 0)
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+
     def test_owner_can_cancel_queued_job(self):
         job_id = database.create_job(1001, "Testauftrag")
         self.assertTrue(database.cancel_job(job_id, 1001))
