@@ -28,15 +28,13 @@ class CancelJobTests(unittest.TestCase):
             self.assertEqual(database.get_job(job_id)["status"], "processing")
 
     def test_active_input_paths_protect_queued_and_processing_jobs(self):
-        queued_file = Path(self.temp_dir.name) / "queued.mp4"
         processing_file = Path(self.temp_dir.name) / "processing.mp4"
-        completed_file = Path(self.temp_dir.name) / "completed.mp4"
-        for path in (queued_file, processing_file, completed_file):
+        queued_file = Path(self.temp_dir.name) / "queued.mp4"
+        for path in (processing_file, queued_file):
             path.write_bytes(b"input")
 
-        queued_id = database.create_job(1001, "Queued", str(queued_file))
         processing_id = database.create_job(1001, "Processing", str(processing_file))
-        completed_id = database.create_job(1001, "Completed", str(completed_file))
+        database.create_job(1001, "Queued", str(queued_file))
         database.claim_next_job("test-worker")
         database.complete_job_and_queue_delivery(
             processing_id,
@@ -48,8 +46,7 @@ class CancelJobTests(unittest.TestCase):
             database.active_input_paths(),
             {str(queued_file.resolve())},
         )
-        self.assertEqual(database.get_job(queued_id)["status"], "queued")
-        self.assertEqual(database.get_job(completed_id)["status"], "queued")
+        self.assertEqual(database.get_job(processing_id)["status"], "completed")
 
     def test_owner_can_cancel_queued_job(self):
         job_id = database.create_job(1001, "Testauftrag")
