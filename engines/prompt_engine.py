@@ -186,6 +186,30 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Weniger Farbsättigung", "eq=saturation=0.75")
 
+    # Feste Farbtemperatur-Presets: keine freien FFmpeg-Parameter aus dem Prompt.
+    warm_requested = _matches(text, (
+        r"\\bwärmer\\b", r"\\bwaermer\\b", r"\\bwarmton\\b",
+        r"\\bwarmes licht\\b", r"\\bwarm color(?:s)?\\b",
+        r"\\bgoldener(?: farb)?look\\b",
+    ))
+    cool_requested = _matches(text, (
+        r"\\bkühler\\b", r"\\bkuehler\\b", r"\\bkaltton\\b",
+        r"\\bkühles licht\\b", r"\\bkuehles licht\\b",
+        r"\\bcool color(?:s)?\\b", r"\\bbläulicher look\\b",
+    ))
+    if warm_requested and cool_requested:
+        unsupported.append("Widersprüchliche warme und kühle Farbtemperatur")
+    elif warm_requested:
+        add_video(
+            "Warmer Farbton",
+            "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+        )
+    elif cool_requested:
+        add_video(
+            "Kühler Farbton",
+            "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+        )
+
     # Sepia / Retro-Farbton
     if _matches(text, (
         r"\bsepia\b",
