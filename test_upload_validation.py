@@ -5,6 +5,7 @@ from pathlib import Path
 from engines.upload_validation import (
     validate_downloaded_video,
     validate_video_metadata,
+    remove_temporary_upload,
 )
 
 
@@ -70,6 +71,52 @@ class VideoUploadValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "reguläre"):
                 validate_downloaded_video(directory, 2048)
+
+    def test_safe_cleanup_removes_regular_file_inside_upload_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "upload.mp4"
+            path.write_bytes(b"video")
+            self.assertTrue(remove_temporary_upload(path, directory))
+            self.assertFalse(path.exists())
+
+    def test_safe_cleanup_refuses_files_outside_upload_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "uploads"
+            root.mkdir()
+            outside = Path(directory) / "outside.mp4"
+            outside.write_bytes(b"keep")
+            self.assertFalse(remove_temporary_upload(outside, root))
+            self.assertTrue(outside.exists())
+
+    def test_safe_cleanup_refuses_symlinked_upload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "uploads"
+            root.mkdir()
+            outside = Path(directory) / "outside.mp4"
+            link = root / "linked.mp4"
+            outside.write_bytes(b"keep")
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            self.assertFalse(remove_temporary_upload(link, root))
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(outside.exists())
+
+    def test_safe_cleanup_refuses_symlinked_upload_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            real = base / "real"
+            real.mkdir()
+            path = real / "upload.mp4"
+            path.write_bytes(b"keep")
+            link = base / "linked"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks are not supported")
+            self.assertFalse(remove_temporary_upload(link / "upload.mp4", link))
+            self.assertTrue(path.exists())
 
     def test_accepts_download_within_limit(self):
         with tempfile.TemporaryDirectory() as directory:
