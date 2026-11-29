@@ -3,7 +3,10 @@ import tempfile
 from pathlib import Path
 import engines.processor as processor
 
+captured_generation = {}
+
 async def fake_generate_video(**kwargs):
+    captured_generation.update(kwargs)
     output = Path(kwargs["output_path"])
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(b"SIMULATED_MP4")
@@ -21,9 +24,12 @@ async def main():
             processor.OUTPUT_DIR = Path(folder)
             result = await processor.process_video_job({
                 "id": "TEST123",
-                "prompt": "Simulierter roter Sportwagen",
+                "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
                 "input_path": "",
             })
+            assert captured_generation["seconds"] == 12
+            assert captured_generation["aspect_ratio"] == "16:9"
+            assert captured_generation["size"] == "720P"
             print("ERGEBNIS:", result)
             print("DATEI EXISTIERT:", Path(result).is_file())
             print("DATEIGRÖSSE:", Path(result).stat().st_size)
