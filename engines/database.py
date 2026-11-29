@@ -190,7 +190,7 @@ def create_job(
             SELECT COUNT(*) AS total
             FROM jobs
             WHERE user_id = ?
-            AND status IN ('queued', 'processing')
+            AND status = 'queued'
         """, (user_id,)).fetchone()["total"]
 
         if count >= MAX_OPEN_JOBS_PER_USER:
