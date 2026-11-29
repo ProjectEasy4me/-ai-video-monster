@@ -115,7 +115,15 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-of", "json", str(source),
     ], timeout=60)
 
-    return json.loads(result)
+    try:
+        metadata = json.loads(result)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("FFprobe lieferte ungültige Metadaten") from exc
+    if not isinstance(metadata, dict) or not isinstance(metadata.get("streams"), list):
+        raise RuntimeError("FFprobe-Metadaten haben ein ungültiges Format")
+    if "format" in metadata and not isinstance(metadata["format"], dict):
+        raise RuntimeError("FFprobe-Formatmetadaten sind ungültig")
+    return metadata
 
 
 def _build_command(
