@@ -38,6 +38,17 @@ def _validate_user_id(user_id: int) -> None:
         raise ValueError("user_id muss eine positive ganze Zahl sein")
 
 
+def _resolve_regular_file(path: str | os.PathLike, field_name: str) -> Path:
+    raw_path = Path(path)
+    try:
+        mode = raw_path.lstat().st_mode
+    except OSError as exc:
+        raise FileNotFoundError(str(raw_path)) from exc
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"{field_name} muss eine reguläre Datei ohne Symlink sein")
+    return raw_path.resolve()
+
+
 JOB_STATUSES = (
     "queued",
     "processing",
@@ -195,16 +206,10 @@ def create_job(
         raise ValueError("input_path muss ein gültiger Dateipfad sein")
 
     prompt = prompt.strip()
-    input_file = None
-    if input_path:
-        raw_input_file = Path(input_path)
-        try:
-            input_mode = raw_input_file.lstat().st_mode
-        except OSError:
-            raise FileNotFoundError(str(raw_input_file))
-        if not stat.S_ISREG(input_mode):
-            raise ValueError("input_path muss eine reguläre Datei ohne Symlink sein")
-        input_file = raw_input_file.resolve()
+    input_file = (
+        _resolve_regular_file(input_path, "input_path")
+        if input_path else None
+    )
 
     if not prompt:
         raise ValueError("Prompt darf nicht leer sein")
@@ -350,10 +355,7 @@ def update_job(
     now = time.time()
 
     if output_path is not None:
-        output_file = Path(output_path).resolve()
-
-        if not output_file.is_file():
-            raise FileNotFoundError(str(output_file))
+        output_file = _resolve_regular_file(output_path, "output_path")
 
         with transaction() as db:
             result = db.execute("""
@@ -431,9 +433,7 @@ def complete_job_and_queue_delivery(
     _validate_worker_id(worker_id)
     if not isinstance(output_path, (str, os.PathLike)):
         raise ValueError("output_path muss ein gültiger Dateipfad sein")
-    output_file = Path(output_path).resolve()
-    if not output_file.is_file():
-        raise FileNotFoundError(str(output_file))
+    output_file = _resolve_regular_file(output_path, "output_path")
 
     now = time.time()
     with transaction() as db:
