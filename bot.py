@@ -98,7 +98,11 @@ async def receive_video(
             try:
                 Path(old_path).unlink(missing_ok=True)
             except OSError:
-                logger.warning("Altes Video konnte nicht gelöscht werden")
+                logger.warning(
+                    "Altes temporäres Video konnte nicht gelöscht werden: %s",
+                    old_path,
+                    exc_info=True,
+                )
 
         await message.reply_text(
             "✅ Video empfangen!\n\n"
@@ -107,7 +111,14 @@ async def receive_video(
 
     except Exception:
         logger.exception("Video-Download fehlgeschlagen")
-        video_path.unlink(missing_ok=True)
+        try:
+            video_path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Fehlgeschlagener Video-Download konnte nicht bereinigt werden: %s",
+                video_path,
+                exc_info=True,
+            )
 
         await message.reply_text(
             "❌ Video konnte nicht heruntergeladen werden."
