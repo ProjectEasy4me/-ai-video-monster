@@ -141,6 +141,18 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             database.get_job(job_id)["delivery_status"], "sending"
         )
 
+    def test_delivery_completion_methods_validate_job_ids(self):
+        job_id = self._claim_delivery()
+        for invalid_id in ("", " ", None, 123):
+            with self.subTest(job_id=invalid_id):
+                with self.assertRaises(ValueError):
+                    database.finish_delivery(invalid_id, "old-delivery-worker")
+                with self.assertRaises(ValueError):
+                    database.heartbeat_delivery(invalid_id, "old-delivery-worker")
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "sending"
+        )
+
     def test_fail_delivery_rejects_invalid_retry_delays(self):
         job_id = self._claim_delivery()
         for delay in (-1, True, 1.5, "60", None):
