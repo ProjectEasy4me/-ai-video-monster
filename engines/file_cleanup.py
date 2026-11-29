@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from pathlib import Path
 
@@ -14,8 +15,14 @@ def cleanup_stale_uploads(
     protected_paths: set[str] | None = None,
 ) -> int:
     """Remove expired top-level uploads except files used by active jobs."""
-    if max_age_seconds <= 0:
-        raise ValueError("max_age_seconds muss positiv sein")
+    if type(max_age_seconds) is not int or max_age_seconds <= 0:
+        raise ValueError("max_age_seconds muss eine positive ganze Zahl sein")
+    if now is not None and (
+        isinstance(now, bool)
+        or not isinstance(now, (int, float))
+        or not math.isfinite(now)
+    ):
+        raise ValueError("now muss ein endlicher Zeitstempel sein")
 
     root = Path(directory)
     if not root.is_dir():
