@@ -167,7 +167,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Sanfter Video-Fade-in am Anfang
     if _matches(text, (
         r"\bfade[- ]?in\b",
-        r"\beinblenden\b",
+        r"\bvideo einblenden\b",
         r"\bsanft einblenden\b",
     )):
         add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
