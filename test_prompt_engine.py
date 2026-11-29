@@ -286,7 +286,8 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_ai_slow_motion_interpolation_is_explicitly_reported(self):
         result = parse_prompt("Erzeuge flüssige Slow Motion mit Zwischenbildern")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["speed"], 0.8)
         self.assertIn(
             "KI-Zwischenbildberechnung für Zeitlupe",
             result["unsupported"],
