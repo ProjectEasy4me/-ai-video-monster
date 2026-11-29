@@ -44,6 +44,26 @@ class CancelJobTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database.create_job(1001, "Valid prompt", input_path=123)
 
+    def test_create_job_rejects_symlinked_and_non_regular_inputs(self):
+        real_file = Path(self.temp_dir.name) / "real.mp4"
+        real_file.write_bytes(b"video")
+        link = Path(self.temp_dir.name) / "linked.mp4"
+        try:
+            link.symlink_to(real_file)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+
+        with self.assertRaisesRegex(ValueError, "reguläre Datei"):
+            database.create_job(1001, "Symlink input", str(link))
+        with self.assertRaisesRegex(ValueError, "reguläre Datei"):
+            database.create_job(1001, "Directory input", self.temp_dir.name)
+
+        job_id = database.create_job(1001, "Regular input", str(real_file))
+        self.assertEqual(
+            database.get_job(job_id)["input_path"],
+            str(real_file.resolve()),
+        )
+
     def test_user_scoped_database_methods_reject_invalid_user_ids(self):
         for user_id in (0, -1, True, 1.5, "1001", None):
             with self.subTest(user_id=user_id):
