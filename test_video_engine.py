@@ -269,6 +269,33 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                         video_filters=[value],
                     )
 
+    async def test_valid_volume_filters_within_zero_to_two_are_accepted(self):
+        for value in ("volume=0", "volume=0.5", "volume=1.5", "volume=2"):
+            with self.subTest(value=value):
+                async def fake_run(command, timeout=1800):
+                    Path(command[-1]).write_bytes(b"x" * 2048)
+                    return ""
+
+                async def fake_probe(_path):
+                    return {
+                        "format": {"duration": "12.5"},
+                        "streams": [{
+                            "codec_type": "video",
+                            "width": 1080,
+                            "height": 1920,
+                        }],
+                    }
+
+                with patch("engines.video_engine._run", side_effect=fake_run), patch(
+                    "engines.video_engine.probe_video", side_effect=fake_probe
+                ):
+                    result = await render_video(
+                        self.source,
+                        self.output,
+                        audio_filters=[value],
+                    )
+                self.assertTrue(result["success"])
+
     async def test_volume_filter_is_bounded_and_fully_parsed(self):
         for value in ("volume=-1", "volume=2.1", "volume=1:eval=frame", "volume=nan"):
             with self.subTest(value=value):
