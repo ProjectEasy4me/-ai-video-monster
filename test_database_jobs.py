@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from engines import database
@@ -15,6 +16,16 @@ class CancelJobTests(unittest.TestCase):
     def tearDown(self):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
+
+    def test_processing_jobs_count_toward_user_limit(self):
+        with patch.object(database, "MAX_OPEN_JOBS_PER_USER", 1):
+            job_id = database.create_job(1001, "First active job")
+            database.claim_next_job("test-worker")
+
+            with self.assertRaises(database.DatabaseError):
+                database.create_job(1001, "Second active job")
+
+            self.assertEqual(database.get_job(job_id)["status"], "processing")
 
     def test_owner_can_cancel_queued_job(self):
         job_id = database.create_job(1001, "Testauftrag")
