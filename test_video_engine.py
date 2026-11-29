@@ -111,6 +111,36 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(metadata["format"]["duration"], "3")
         self.assertEqual(metadata["streams"][0]["codec_type"], "video")
 
+    async def test_safe_color_temperature_presets_are_accepted(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        presets = (
+            "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+            "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+        )
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            for preset in presets:
+                result = await render_video(
+                    self.source,
+                    self.output,
+                    video_filters=[preset],
+                )
+                self.assertTrue(result["success"])
+
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
             "eq=contrast=1.2,drawtext=text=INJECTED",
