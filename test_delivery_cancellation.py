@@ -8,6 +8,41 @@ from engines.delivery_worker import compress_for_delivery
 
 
 class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timed_out_compression_kills_ffmpeg(self):
+        class FakeProcess:
+            def __init__(self):
+                self.killed = False
+                self.waited = False
+
+            async def communicate(self):
+                raise asyncio.TimeoutError
+
+            def kill(self):
+                self.killed = True
+
+            async def wait(self):
+                self.waited = True
+                return -9
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"input video")
+            process = FakeProcess()
+
+            with patch(
+                "engines.delivery_worker.MAX_UPLOAD_BYTES",
+                1,
+            ), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                return_value=process,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "10 Minuten"):
+                    await compress_for_delivery(source)
+
+            self.assertTrue(process.killed)
+            self.assertTrue(process.waited)
+            self.assertFalse(source.with_name("large.delivery.mp4").exists())
+
     async def test_cancelled_compression_terminates_ffmpeg(self):
         class FakeProcess:
             def __init__(self):
