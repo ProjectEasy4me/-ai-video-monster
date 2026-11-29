@@ -1,0 +1,45 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from engines import database
+
+
+class CancelJobTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "test.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_owner_can_cancel_queued_job(self):
+        job_id = database.create_job(1001, "Testauftrag")
+        self.assertTrue(database.cancel_job(job_id, 1001))
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "cancelled")
+
+    def test_other_user_cannot_cancel_job(self):
+        job_id = database.create_job(1001, "Privater Testauftrag")
+        self.assertFalse(database.cancel_job(job_id, 2002))
+        self.assertEqual(database.get_job(job_id)["status"], "queued")
+
+    def test_completed_job_cannot_be_cancelled(self):
+        job_id = database.create_job(1001, "Fertiger Auftrag")
+        claimed = database.claim_next_job("test-worker")
+        output = Path(self.temp_dir.name) / "output.mp4"
+        output.write_bytes(b"test")
+        database.update_job(
+            job_id=job_id,
+            worker_id="test-worker",
+            output_path=str(output),
+        )
+        self.assertFalse(database.cancel_job(job_id, 1001))
+        self.assertEqual(database.get_job(job_id)["status"], "completed")
+
+
+if __name__ == "__main__":
+    unittest.main()
