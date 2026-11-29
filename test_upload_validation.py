@@ -12,6 +12,15 @@ class VideoUploadValidationTests(unittest.TestCase):
     def test_accepts_video_metadata(self):
         validate_video_metadata("video/mp4", 1024, 2048)
 
+    def test_rejects_non_string_or_blank_mime_metadata(self):
+        for mime_type in (None, "", "   ", 123, b"video/mp4", True):
+            with self.subTest(mime_type=mime_type):
+                with self.assertRaises(ValueError):
+                    validate_video_metadata(mime_type, 100, 2048)
+
+    def test_accepts_mime_type_with_surrounding_whitespace(self):
+        validate_video_metadata("  VIDEO/MP4  ", 100, 2048)
+
     def test_rejects_non_video_metadata(self):
         with self.assertRaises(ValueError):
             validate_video_metadata("application/pdf", 1024, 2048)
