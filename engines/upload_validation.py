@@ -11,7 +11,7 @@ def _validate_limit(max_bytes: int) -> None:
 
 def validate_video_metadata(mime_type: str | None, file_size: int | None, max_bytes: int) -> None:
     _validate_limit(max_bytes)
-    if not mime_type or not mime_type.lower().startswith("video/"):
+    if type(mime_type) is not str or not mime_type.strip().lower().startswith("video/"):
         raise ValueError("Die Datei muss ein Video sein.")
     if file_size is not None:
         if not isinstance(file_size, int) or isinstance(file_size, bool) or file_size < 0:
