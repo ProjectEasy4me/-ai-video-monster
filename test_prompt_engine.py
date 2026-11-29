@@ -193,6 +193,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "unsupported")
         self.assertIn("Musik generieren oder hinzufügen", result["unsupported"])
 
+    def test_background_music_does_not_trigger_background_removal(self):
+        result = parse_prompt("Füge passende Hintergrundmusik hinzu")
+        self.assertIn("Musik generieren oder hinzufügen", result["unsupported"])
+        self.assertNotIn("Hintergrund entfernen oder ersetzen", result["unsupported"])
+
+    def test_explicit_background_replacement_is_still_reported(self):
+        result = parse_prompt("Ersetze den Hintergrund")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Hintergrund entfernen oder ersetzen", result["unsupported"])
+
     def test_voiceover_is_reported_as_unsupported(self):
         result = parse_prompt("Erstelle ein deutsches Voice-over")
         self.assertEqual(result["status"], "unsupported")
