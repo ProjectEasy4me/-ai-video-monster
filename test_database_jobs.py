@@ -157,6 +157,28 @@ class CancelJobTests(unittest.TestCase):
         )
         self.assertEqual(database.get_job(job_id)["status"], "completed")
 
+    def test_completion_clears_stale_delivery_lease(self):
+        job_id = database.create_job(1001, "Clear stale delivery lease")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "lease-complete.mp4"
+        output.write_bytes(b"video")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET delivery_worker_id=?, delivery_heartbeat_at=? WHERE id=?",
+                ("old-delivery-worker", 123.0, job_id),
+            )
+
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        result = database.get_job(job_id)
+        self.assertEqual(result["delivery_status"], "pending")
+        self.assertIsNone(result["delivery_worker_id"])
+        self.assertIsNone(result["delivery_heartbeat_at"])
+        self.assertEqual(result["delivery_attempts"], 0)
+        self.assertEqual(result["max_delivery_attempts"], 5)
+
     def test_update_job_completion_also_queues_delivery_atomically(self):
         job_id = database.create_job(1001, "Legacy completion path")
         database.claim_next_job("render-worker")
