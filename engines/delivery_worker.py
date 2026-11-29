@@ -17,6 +17,17 @@ HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
 
 
+def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning(
+            "Komprimierte Versandkopie konnte nicht gelöscht werden: %s",
+            path,
+            exc_info=True,
+        )
+
+
 class DeliveryWorker:
     def __init__(self, sender: Sender):
         self.sender = sender
@@ -85,13 +96,7 @@ class DeliveryWorker:
             # Das Original bleibt bis zur sieben Tage spaeteren
             # Retention-Bereinigung erhalten (erneuter Download/Support).
             if compressed is not None:
-                try:
-                    compressed.unlink(missing_ok=True)
-                except OSError:
-                    logger.warning(
-                        "Komprimierte Versandkopie konnte nicht gelöscht werden: %s",
-                        compressed,
-                    )
+                _cleanup_compressed_copy(compressed, job_id)
 
         except asyncio.CancelledError:
             raise
@@ -118,7 +123,7 @@ class DeliveryWorker:
                 )
         finally:
             if not sent and compressed is not None:
-                compressed.unlink(missing_ok=True)
+                _cleanup_compressed_copy(compressed, job_id)
             heartbeat.cancel()
             try:
                 await heartbeat
