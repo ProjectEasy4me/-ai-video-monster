@@ -179,6 +179,31 @@ class StaleUploadCleanupTests(unittest.TestCase):
             self.assertEqual(removed, 0)
             self.assertTrue(candidate.exists())
 
+    def test_stale_cleanup_does_not_remove_fifo_named_mp4(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO files are not supported")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fifo = root / "pipe.mp4"
+            os.mkfifo(fifo)
+            removed = cleanup_stale_uploads(
+                root, max_age_seconds=1, now=10_000
+            )
+            self.assertEqual(removed, 0)
+            self.assertTrue(fifo.exists())
+
+    def test_delivered_cleanup_does_not_remove_fifo_named_mp4(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO files are not supported")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "output"
+            root.mkdir()
+            fifo = root / "pipe.mp4"
+            os.mkfifo(fifo)
+            removed = cleanup_delivered_outputs(root, {str(fifo)})
+            self.assertEqual(removed, 0)
+            self.assertTrue(fifo.exists())
+
     def test_cleanup_refuses_symlinked_directory_roots(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
