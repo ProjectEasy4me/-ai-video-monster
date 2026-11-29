@@ -20,6 +20,16 @@ class VideoUploadValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_video_metadata("video/mp4", 2049, 2048)
 
+    def test_rejects_negative_metadata_size(self):
+        with self.assertRaises(ValueError):
+            validate_video_metadata("video/mp4", -1, 2048)
+
+    def test_rejects_invalid_size_limit(self):
+        with self.assertRaises(ValueError):
+            validate_video_metadata("video/mp4", 100, 0)
+        with self.assertRaises(ValueError):
+            validate_downloaded_video("unused.mp4", -1)
+
     def test_rejects_empty_download(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "empty.mp4"
