@@ -26,7 +26,7 @@ def cleanup_stale_uploads(
 
     for path in root.glob("*.mp4"):
         try:
-            if path.is_file() and path.stat().st_mtime < cutoff:
+            if (\n                str(path.resolve()) not in protected\n                and path.is_file()\n                and path.stat().st_mtime < cutoff\n            ):
                 path.unlink()
                 removed += 1
         except FileNotFoundError:
