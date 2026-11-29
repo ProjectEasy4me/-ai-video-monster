@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 import time
 import uuid
 import logging
@@ -194,7 +195,16 @@ def create_job(
         raise ValueError("input_path muss ein gültiger Dateipfad sein")
 
     prompt = prompt.strip()
-    input_file = Path(input_path).resolve() if input_path else None
+    input_file = None
+    if input_path:
+        raw_input_file = Path(input_path)
+        try:
+            input_mode = raw_input_file.lstat().st_mode
+        except OSError:
+            raise FileNotFoundError(str(raw_input_file))
+        if not stat.S_ISREG(input_mode):
+            raise ValueError("input_path muss eine reguläre Datei ohne Symlink sein")
+        input_file = raw_input_file.resolve()
 
     if not prompt:
         raise ValueError("Prompt darf nicht leer sein")
