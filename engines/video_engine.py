@@ -118,6 +118,8 @@ def _build_command(
     remove_audio: bool,
     encoder: str,
     crf: int,
+    trim_start_seconds: float,
+    trim_duration_seconds: float | None,
 ) -> list[str]:
 
     command = [
@@ -126,6 +128,14 @@ def _build_command(
         "-loglevel", "error",
         "-y",
         "-i", str(source),
+    ]
+
+    if trim_start_seconds > 0:
+        command.extend(["-ss", f"{trim_start_seconds:.3f}".rstrip("0").rstrip(".")])
+    if trim_duration_seconds is not None:
+        command.extend(["-t", f"{trim_duration_seconds:.3f}".rstrip("0").rstrip(".")])
+
+    command.extend([
         "-map", "0:v:0",
         "-vf", ",".join(filters),
     ]
@@ -195,6 +205,8 @@ async def render_video(
     audio_filters: list[str] | None = None,
     speed: float = 1.0,
     remove_audio: bool = False,
+    trim_start_seconds: float = 0.0,
+    trim_end_seconds: float | None = None,
 ) -> dict[str, Any]:
 
     source = Path(input_path).resolve()
@@ -214,6 +226,18 @@ async def render_video(
 
     if not 0.1 <= speed <= 4.0:
         raise ValueError("Geschwindigkeit außerhalb des Limits")
+    if (
+        not math.isfinite(trim_start_seconds)
+        or trim_start_seconds < 0
+        or trim_start_seconds > 600
+    ):
+        raise ValueError("Ungültiger Startzeitpunkt für den Schnitt")
+    if trim_end_seconds is not None and (
+        not math.isfinite(trim_end_seconds)
+        or trim_end_seconds <= trim_start_seconds
+        or trim_end_seconds > 600
+    ):
+        raise ValueError("Ungültiger Endzeitpunkt für den Schnitt")
 
     vf = list(video_filters or [])
     af = list(audio_filters or [])
@@ -247,6 +271,11 @@ async def render_video(
     )
     temporary.unlink(missing_ok=True)
 
+    trim_duration = (
+        trim_end_seconds - trim_start_seconds
+        if trim_end_seconds is not None else None
+    )
+
     # Fade-out braucht die tatsächliche Medienlänge. Die Prompt-Engine
     # liefert deshalb nur feste Marker, niemals frei zusammengesetzte Filter.
     if "VIDEO_FADE_OUT_1S" in vf or "AUDIO_FADE_OUT_1S" in af:
@@ -257,7 +286,12 @@ async def render_video(
             raise ValueError("Videodauer für Fade-out nicht ermittelbar") from exc
         if not math.isfinite(source_duration) or source_duration <= 0:
             raise ValueError("Ungültige Videodauer für Fade-out")
-        fade_start = max(0.0, source_duration - 1.0)
+        effective_duration = max(0.0, source_duration - trim_start_seconds)
+        if trim_duration is not None:
+            effective_duration = min(effective_duration, trim_duration)
+        if effective_duration <= 0:
+            raise ValueError("Schnittbereich liegt außerhalb des Videos")
+        fade_start = max(0.0, effective_duration - 1.0)
         fade_start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".")
         vf = [
             f"fade=t=out:st={fade_start_text}:d=1"
@@ -311,6 +345,8 @@ async def render_video(
                 remove_audio=remove_audio,
                 encoder=encoder,
                 crf=crf,
+                trim_start_seconds=trim_start_seconds,
+                trim_duration_seconds=trim_duration,
             )
 
             try:
