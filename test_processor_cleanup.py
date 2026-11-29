@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from engines import processor
 from engines.errors import PermanentJobError
-from engines.errors import PermanentJobError
 
 
 class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
@@ -21,7 +20,10 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 Path(kwargs["output_path"]).write_bytes(b"partial")
                 return {"success": False, "error": "simulated failure"}
 
-            metadata = {"streams": [{"codec_type": "video", "width": 640, "height": 480}]}
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30.0"},
+            }
             with patch.object(
                 processor, "probe_video", return_value=metadata
             ), patch.object(
@@ -45,6 +47,54 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(PermanentJobError):
                     await processor.process_video_job({
                         "id": "corrupt-input",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
+    async def test_oversized_dimensions_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "huge.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 7680, "height": 4320}],
+                "format": {"duration": "30"},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "Dimensionen"):
+                    await processor.process_video_job({
+                        "id": "huge-input",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
+    async def test_video_over_ten_minutes_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "long.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "601"},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "600 Sekunden"):
+                    await processor.process_video_job({
+                        "id": "long-input",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
+    async def test_missing_duration_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "unknown-duration.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "Videodauer"):
+                    await processor.process_video_job({
+                        "id": "unknown-duration",
                         "prompt": "Schwarz-Weiß",
                         "input_path": str(source),
                     })
