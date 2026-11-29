@@ -11,8 +11,9 @@ def cleanup_stale_uploads(
     directory: str | Path,
     max_age_seconds: int = 24 * 60 * 60,
     now: float | None = None,
+    protected_paths: set[str] | None = None,
 ) -> int:
-    """Remove expired top-level uploads without touching rendered output files."""
+    """Remove expired top-level uploads except files used by active jobs."""
     if max_age_seconds <= 0:
         raise ValueError("max_age_seconds muss positiv sein")
 
@@ -22,16 +23,25 @@ def cleanup_stale_uploads(
 
     current_time = time.time() if now is None else float(now)
     cutoff = current_time - max_age_seconds
+    protected = {
+        str(Path(item).resolve()) for item in (protected_paths or set())
+    }
     removed = 0
 
     for path in root.glob("*.mp4"):
         try:
-            if (\n                str(path.resolve()) not in protected\n                and path.is_file()\n                and path.stat().st_mtime < cutoff\n            ):
+            if (
+                str(path.resolve()) not in protected
+                and path.is_file()
+                and path.stat().st_mtime < cutoff
+            ):
                 path.unlink()
                 removed += 1
         except FileNotFoundError:
             continue
         except OSError:
-            logger.warning("Abgelaufener Upload konnte nicht gelöscht werden: %s", path)
+            logger.warning(
+                "Abgelaufener Upload konnte nicht gelöscht werden: %s", path
+            )
 
     return removed
