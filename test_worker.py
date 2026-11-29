@@ -42,6 +42,22 @@ async def main():
             assert permanent_result["attempts"] == 1
             assert "AGNES_API_KEY" in permanent_result["error"]
             print("PERMANENTER FEHLER OHNE RETRY BESTANDEN")
+            transient_id = database.create_job(
+                123456,
+                "Temporary provider error",
+            )
+            transient_job = database.claim_next_job("TEST_WORKER")
+
+            async def temporary_failure(_job):
+                raise RuntimeError("Vorübergehender Providerfehler")
+
+            transient_worker = Worker(temporary_failure, "TEST_WORKER")
+            await transient_worker._process_job(transient_job)
+            transient_result = database.get_job(transient_id)
+            assert transient_result["status"] == "queued"
+            assert transient_result["attempts"] == 1
+            print("VORUEBERGEHENDER FEHLER WIRD ERNEUT VERSUCHT")
+
             print("WORKER-SIMULATION BESTANDEN")
     finally:
         database.DB_PATH = old_db
