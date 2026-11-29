@@ -93,8 +93,8 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             await render_video(self.source, self.output)
             await render_video(self.source, self.output)
 
-        self.assertEqual(len(paths), 4)
-        self.assertNotEqual(paths[0], paths[2])
+        self.assertEqual(len(paths), 2)
+        self.assertNotEqual(paths[0], paths[1])
         self.assertTrue(all(".processing.mp4" in path for path in paths))
 
     async def test_video_filtergraph_injection_is_rejected(self):
