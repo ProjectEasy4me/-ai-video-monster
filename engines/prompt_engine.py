@@ -166,6 +166,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Cinematic-Farblook", "eq=contrast=1.15:saturation=1.12")
 
+    # Sportlicher Fahrzeug-Farblook: lokale Farbkorrektur, keine
+    # KI-Änderung von Karosserie, Felgen oder Fahrzeugteilen.
+    if _matches(text, (
+        r"\baggressiver(?: auto| fahrzeug| wagen| car)? look\b",
+        r"\bsportwagen[- ]?edit\b",
+        r"\bsupercar[- ]?edit\b",
+        r"\bluxury car look\b",
+        r"\bbmw[- ]?edit\b",
+        r"\bcar cinematic look\b",
+    )):
+        add_video(
+            "Sportlicher Fahrzeug-Farblook",
+            "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:gm=0.01:bm=-0.06",
+        )
+        add_video(
+            "Sportlicher Fahrzeug-Kontrast",
+            "eq=contrast=1.18:saturation=1.16",
+        )
+
     # Geschwindigkeit
     speed = 1.0
     speed_match = re.search(r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bauf\s*|\bzeitlupe\s*)(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)", text)
@@ -223,7 +242,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Funktionen, die echte KI oder weitere Module benötigen.
     unsupported_rules = (
-        (r"\baggressiver\s+look\b|\bsportlicher\s+look\b|\bwidebody\b|\bfahrzeug.?styling\b", "Fahrzeug-Look per KI verändern"),
+        (r"\bwidebody\b|\bfahrzeug.?styling\b", "Fahrzeugkarosserie per KI verändern"),
         (r"\bhintergrund\b|\bbackground\b", "Hintergrund entfernen oder ersetzen"),
         (r"\blippen.?sync\b|\blip sync\b|\blippensynchron\b", "Lippensynchronisation"),
         (r"\bstimme klonen\b|\bvoice cloning\b", "Stimmenklonen"),
