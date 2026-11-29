@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,11 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     # Text-zu-Video über Agnes
     if not raw_input_path:
+        if not os.getenv("AGNES_API_KEY"):
+            raise PermanentJobError(
+                "Text-zu-Video ist nicht eingerichtet: AGNES_API_KEY fehlt."
+            )
+
         from engines.agnes_engine import generate_video
 
         output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
