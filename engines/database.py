@@ -685,11 +685,6 @@ def recover_stale_deliveries(timeout_seconds=120):
 
     return recovered
 
-if __name__ == "__main__":
-    initialize()
-    print(f"DATABASE OK: {DB_PATH}")
-0
-
 
 
 def active_input_paths() -> set[str]:
@@ -716,3 +711,6 @@ def delivered_output_paths_older_than(retention_seconds: int = 7 * 24 * 60 * 60)
             (cutoff,),
         ).fetchall()
     return {str(Path(row["output_path"]).resolve()) for row in rows}
+if __name__ == "__main__":
+    initialize()
+    print(f"DATABASE OK: {DB_PATH}")
