@@ -31,11 +31,12 @@ class DeliveryWorker:
         if self.running:
             return
 
+        self._stop_event.clear()
         self.running = True
-        database.recover_stale_deliveries(120)
         logger.info("Versand-Worker gestartet: %s", self.worker_id)
 
         try:
+            database.recover_stale_deliveries(120)
             while not self._stop_event.is_set():
                 # Auch nach dem Start weiter pruefen: ein beim Start noch
                 # frischer Heartbeat kann erst spaeter veralten.
