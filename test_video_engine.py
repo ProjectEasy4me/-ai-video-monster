@@ -2,8 +2,9 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from engines.video_engine import render_video
+from engines.video_engine import render_video, _run
 
 
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
@@ -37,6 +38,37 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 self.output,
                 audio_filters=["volume=1.5,amovie=secret.mp4"],
             )
+
+
+    async def test_cancelled_ffmpeg_process_is_terminated(self):
+        class FakeProcess:
+            def __init__(self):
+                self.terminated = False
+                self.waited = False
+
+            async def communicate(self):
+                await asyncio.Event().wait()
+
+            def terminate(self):
+                self.terminated = True
+
+            async def wait(self):
+                self.waited = True
+                return 0
+
+        process = FakeProcess()
+        with patch(
+            "engines.video_engine.asyncio.create_subprocess_exec",
+            return_value=process,
+        ):
+            task = asyncio.create_task(_run(["ffmpeg", "-version"]))
+            await asyncio.sleep(0)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertTrue(process.terminated)
+        self.assertTrue(process.waited)
 
     async def test_empty_filter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
