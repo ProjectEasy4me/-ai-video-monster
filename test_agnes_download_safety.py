@@ -1,0 +1,92 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from engines import agnes_engine
+
+
+class FakeResponse:
+    def __init__(self, chunks, headers=None):
+        self.chunks = list(chunks)
+        self.headers = headers or {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, size=-1):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class AgnesDownloadSafetyTests(unittest.TestCase):
+    def test_rejects_non_https_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                agnes_engine._download(
+                    "http://cdn.example/video.mp4",
+                    Path(directory) / "video.mp4",
+                )
+
+    def test_rejects_credentials_in_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                agnes_engine._download(
+                    "https://user:pass@cdn.example/video.mp4",
+                    Path(directory) / "video.mp4",
+                )
+
+    def test_rejects_declared_oversized_download_before_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse([], {
+                "Content-Length": str(agnes_engine.MAX_GENERATED_VIDEO_BYTES + 1)
+            })
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "512 MB"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+            self.assertFalse((Path(directory) / "video.mp4.part").exists())
+
+    def test_rejects_stream_that_exceeds_limit_and_cleans_partial_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_limit = agnes_engine.MAX_GENERATED_VIDEO_BYTES
+            agnes_engine.MAX_GENERATED_VIDEO_BYTES = 5
+            response = FakeResponse([b"1234", b"56"])
+            try:
+                with patch.object(agnes_engine, "urlopen", return_value=response):
+                    with self.assertRaisesRegex(ValueError, "512 MB"):
+                        agnes_engine._download(
+                            "https://cdn.example/video.mp4",
+                            Path(directory) / "video.mp4",
+                        )
+                self.assertFalse((Path(directory) / "video.mp4.part").exists())
+                self.assertFalse((Path(directory) / "video.mp4").exists())
+            finally:
+                agnes_engine.MAX_GENERATED_VIDEO_BYTES = old_limit
+
+    def test_downloads_valid_https_video_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([b"video-bytes"])
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                agnes_engine._download("https://cdn.example/video.mp4", destination)
+            self.assertEqual(destination.read_bytes(), b"video-bytes")
+            self.assertFalse(destination.with_suffix(".part").exists())
+
+    def test_rejects_invalid_content_length(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse([], {"Content-Length": "not-a-number"})
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Content-Length"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()
