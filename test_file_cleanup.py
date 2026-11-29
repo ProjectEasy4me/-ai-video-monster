@@ -40,10 +40,11 @@ class StaleUploadCleanupTests(unittest.TestCase):
 
     def test_only_eligible_delivered_outputs_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory) / "output"
+            root.mkdir()
             delivered = root / "delivered.mp4"
             pending = root / "pending.mp4"
-            outside = root.parent / "outside.mp4"
+            outside = Path(directory) / "outside.mp4"
             for path in (delivered, pending, outside):
                 path.write_bytes(b"video")
             removed = cleanup_delivered_outputs(
