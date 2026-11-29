@@ -81,15 +81,16 @@ class DeliveryWorker:
             database.finish_delivery(job_id, self.worker_id)
             logger.info("Video versendet: %s", job_id)
 
-            for file in (original, compressed):
-                if file is not None:
-                    try:
-                        file.unlink(missing_ok=True)
-                    except OSError:
-                        logger.warning(
-                            "Datei konnte nicht gelöscht werden: %s",
-                            file,
-                        )
+            # Das Original bleibt bis zur sieben Tage spaeteren
+            # Retention-Bereinigung erhalten (erneuter Download/Support).
+            if compressed is not None:
+                try:
+                    compressed.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning(
+                        "Komprimierte Versandkopie konnte nicht gelöscht werden: %s",
+                        compressed,
+                    )
 
         except asyncio.CancelledError:
             raise
