@@ -75,6 +75,51 @@ class StaleUploadCleanupTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         cleanup_stale_uploads(directory, now=value)
 
+    def test_stale_cleanup_skips_all_files_if_protected_path_cannot_resolve(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expired = root / "expired.mp4"
+            expired.write_bytes(b"keep")
+            os.utime(expired, (100, 100))
+            original_resolve = Path.resolve
+
+            def fail_protected_path(path, *args, **kwargs):
+                if str(path) == "protected.mp4":
+                    raise PermissionError("blocked")
+                return original_resolve(path, *args, **kwargs)
+
+            with patch.object(Path, "resolve", fail_protected_path):
+                removed = cleanup_stale_uploads(
+                    root, max_age_seconds=10, now=1000,
+                    protected_paths={"protected.mp4"},
+                )
+
+            self.assertEqual(removed, 0)
+            self.assertTrue(expired.exists())
+
+    def test_delivered_cleanup_skips_if_root_cannot_resolve(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "output"
+            root.mkdir()
+            candidate = root / "delivered.mp4"
+            candidate.write_bytes(b"keep")
+            original_resolve = Path.resolve
+
+            def fail_root(path, *args, **kwargs):
+                if path == root:
+                    raise PermissionError("blocked")
+                return original_resolve(path, *args, **kwargs)
+
+            with patch.object(Path, "resolve", fail_root):
+                removed = cleanup_delivered_outputs(root, {str(candidate)})
+
+            self.assertEqual(removed, 0)
+            self.assertTrue(candidate.exists())
+
     def test_stale_upload_cleanup_does_not_follow_symlinks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "uploads"
