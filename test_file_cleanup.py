@@ -108,6 +108,36 @@ class StaleUploadCleanupTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue(outside.exists())
 
+    def test_cleanup_refuses_symlinked_directory_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            real_uploads = base / "real_uploads"
+            real_outputs = base / "real_outputs"
+            real_uploads.mkdir()
+            real_outputs.mkdir()
+            upload = real_uploads / "old.mp4"
+            output = real_outputs / "delivered.mp4"
+            upload.write_bytes(b"keep")
+            output.write_bytes(b"keep")
+            upload_link = base / "uploads_link"
+            output_link = base / "outputs_link"
+            try:
+                upload_link.symlink_to(real_uploads, target_is_directory=True)
+                output_link.symlink_to(real_outputs, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks are not supported")
+
+            self.assertEqual(
+                cleanup_stale_uploads(upload_link, max_age_seconds=1, now=1000),
+                0,
+            )
+            self.assertEqual(
+                cleanup_delivered_outputs(output_link, {str(output)}),
+                0,
+            )
+            self.assertTrue(upload.exists())
+            self.assertTrue(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
