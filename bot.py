@@ -21,6 +21,10 @@ from engines.processor import process_video_job
 from engines.errors import PermanentJobError
 from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker
+from engines.upload_validation import (
+    validate_downloaded_video,
+    validate_video_metadata,
+)
 
 load_dotenv()
 
@@ -64,9 +68,15 @@ async def receive_video(
     message = update.message
     video = message.video or message.document
 
-    if video.file_size and video.file_size > MAX_VIDEO_SIZE:
+    try:
+        validate_video_metadata(
+            getattr(video, "mime_type", None),
+            getattr(video, "file_size", None),
+            MAX_VIDEO_SIZE,
+        )
+    except ValueError:
         await message.reply_text(
-            "❌ Video zu groß. Maximum: 19 MB."
+            "❌ Bitte sende ein gültiges Video mit maximal 19 MB."
         )
         return
 
@@ -80,6 +90,7 @@ async def receive_video(
         await telegram_file.download_to_drive(
             custom_path=str(video_path)
         )
+        validate_downloaded_video(video_path, MAX_VIDEO_SIZE)
 
         context.user_data["video_path"] = str(video_path)
         if old_path and old_path != str(video_path):
