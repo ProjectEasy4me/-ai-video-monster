@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+from engines.errors import PermanentJobError
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +39,17 @@ def _request(method: str, url: str, key: str, payload=None):
         method=method,
     )
 
-    with urlopen(request, timeout=90) as response:
-        return json.loads(response.read())
+    try:
+        with urlopen(request, timeout=90) as response:
+            return json.loads(response.read())
+    except HTTPError as exc:
+        # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
+        if exc.code in (400, 401, 403, 404, 422):
+            raise PermanentJobError(
+                f"Agnes hat den Auftrag abgelehnt (HTTP {exc.code})."
+            ) from exc
+        # 408, 429 und 5xx bleiben vorübergehende Fehler und werden erneut versucht.
+        raise
 
 
 def _download(url: str, destination: Path):
