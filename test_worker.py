@@ -12,7 +12,13 @@ async def main():
             folder = Path(tmp)
             database.DB_PATH = folder / "test.sqlite3"
             database.initialize()
-            job_id = database.create_job(123456, "Worker Simulation")
+            input_video = folder / "input.mp4"
+            input_video.write_bytes(b"SIMULATED_INPUT_MP4")
+            job_id = database.create_job(
+                123456,
+                "Worker Simulation",
+                input_path=str(input_video),
+            )
             job = database.claim_next_job("TEST_WORKER")
             async def fake(job):
                 p = folder / "test.mp4"
@@ -26,6 +32,7 @@ async def main():
             print("DATEI:", Path(result["output_path"]).is_file())
             assert result["status"] == "completed"
             assert result["delivery_status"] == "pending"
+            assert input_video.is_file(), "Input muss bis zur Retention-Bereinigung erhalten bleiben"
             permanent_id = database.create_job(
                 123456,
                 "Permanent configuration error",
