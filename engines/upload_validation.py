@@ -35,3 +35,22 @@ def validate_downloaded_video(path: str | Path, max_bytes: int) -> None:
         raise ValueError("Die Videodatei ist leer.")
     if metadata.st_size > max_bytes:
         raise ValueError("Video überschreitet das Upload-Limit.")
+
+
+
+def remove_temporary_upload(path: str | Path, directory: str | Path) -> bool:
+    """Remove only a regular, non-symlink file directly inside directory."""
+    root_path = Path(directory)
+    candidate = Path(path)
+    try:
+        if root_path.is_symlink() or candidate.parent.resolve() != root_path.resolve():
+            return False
+        metadata = candidate.lstat()
+        if not stat.S_ISREG(metadata.st_mode):
+            return False
+        candidate.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except (OSError, TypeError, ValueError, RuntimeError):
+        return False
