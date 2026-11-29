@@ -176,11 +176,30 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     timeout=3600,
                 )
             except asyncio.TimeoutError:
-                process.kill()
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
                 await process.wait()
                 raise RuntimeError(
                     "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
                 )
+            except asyncio.CancelledError:
+                # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    await process.wait()
+                    raise
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                    await process.wait()
+                raise
 
             if process.returncode != 0:
                 raise RuntimeError(
