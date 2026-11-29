@@ -22,7 +22,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(task, timeout=1)
                 self.assertFalse(worker.running)
 
-            self.assertEqual(recover.call_count, 2)
+            self.assertEqual(recover.call_count, 4)
 
     async def test_startup_recovery_failure_resets_running_state(self):
         worker = DeliveryWorker(sender=unittest.mock.AsyncMock())
