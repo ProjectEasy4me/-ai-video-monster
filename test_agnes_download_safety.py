@@ -10,10 +10,6 @@ from engines import agnes_engine
 
 
 class FakeResponse:
-    def __init__(self, chunks, headers=None):
-        self.chunks = list(chunks)
-        self.headers = headers or {}
-
     def __init__(self, chunks, headers=None, final_url=None):
         self.chunks = list(chunks)
         self.headers = headers or {}
