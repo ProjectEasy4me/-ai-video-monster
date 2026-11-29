@@ -92,14 +92,31 @@ async def process_video_job(job: dict[str, Any]) -> str:
         raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
 
     video_stream = video_streams[0]
+    width = video_stream.get("width")
+    height = video_stream.get("height")
     if not (
-        isinstance(video_stream.get("width"), int)
-        and isinstance(video_stream.get("height"), int)
-        and video_stream["width"] > 0
-        and video_stream["height"] > 0
+        isinstance(width, int)
+        and isinstance(height, int)
+        and width > 0
+        and height > 0
+        and width <= 7680
+        and height <= 7680
+        and width * height <= 33_177_600
     ):
         raise PermanentJobError(
-            "Die Eingabedatei enthält ungültige Videodimensionen."
+            "Die Eingabedatei enthält ungültige oder zu große Videodimensionen."
+        )
+
+    format_info = input_metadata.get("format") or {}
+    try:
+        duration = float(format_info.get("duration"))
+    except (TypeError, ValueError):
+        raise PermanentJobError(
+            "Die Videodauer konnte nicht sicher ermittelt werden."
+        )
+    if not (0 < duration <= 600):
+        raise PermanentJobError(
+            "Das Eingabevideo muss länger als 0 und höchstens 600 Sekunden sein."
         )
 
     options = parse_prompt(prompt)
