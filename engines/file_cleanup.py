@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
+import stat
 import time
 from pathlib import Path
 
@@ -48,11 +49,11 @@ def cleanup_stale_uploads(
 
     for path in root.glob("*.mp4"):
         try:
+            metadata = path.lstat()
             if (
-                not path.is_symlink()
+                stat.S_ISREG(metadata.st_mode)
                 and str(path.resolve()) not in protected
-                and path.is_file()
-                and path.stat().st_mtime < cutoff
+                and metadata.st_mtime < cutoff
             ):
                 path.unlink()
                 removed += 1
@@ -91,16 +92,15 @@ def cleanup_delivered_outputs(
         try:
             if candidate.parent.resolve() != root:
                 continue
-            # Never follow a symlink: cleanup must unlink only a regular file
-            # that is itself a direct child of the configured output directory.
-            if candidate.is_symlink():
+            # lstat inspects the directory entry itself, never a symlink target.
+            metadata = candidate.lstat()
+            if not stat.S_ISREG(metadata.st_mode):
                 continue
             path = candidate.resolve(strict=False)
             if path.parent != root:
                 continue
-            if candidate.is_file():
-                candidate.unlink()
-                removed += 1
+            candidate.unlink()
+            removed += 1
         except FileNotFoundError:
             continue
         except OSError:
