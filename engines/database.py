@@ -658,10 +658,12 @@ def heartbeat_delivery(job_id, worker_id):
             )
 
 
-def recover_stale_deliveries(timeout_seconds=120):
+def recover_stale_deliveries(timeout_seconds: int = 120):
     """Stellt verwaiste Versandauftraege wieder her."""
+    if type(timeout_seconds) is not int or timeout_seconds < 1:
+        raise ValueError("Timeout muss eine positive ganze Zahl sein")
     now = time.time()
-    cutoff = now - max(1, timeout_seconds)
+    cutoff = now - timeout_seconds
     recovered = 0
 
     with transaction() as db:
@@ -703,8 +705,8 @@ def active_input_paths() -> set[str]:
 
 def delivered_output_paths_older_than(retention_seconds: int = 7 * 24 * 60 * 60) -> set[str]:
     """Return output files safe to remove after successful delivery retention."""
-    if retention_seconds <= 0:
-        raise ValueError("retention_seconds muss positiv sein")
+    if type(retention_seconds) is not int or retention_seconds <= 0:
+        raise ValueError("retention_seconds muss eine positive ganze Zahl sein")
     cutoff = time.time() - retention_seconds
     with _connect() as connection:
         rows = connection.execute(
