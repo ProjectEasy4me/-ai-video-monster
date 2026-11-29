@@ -82,6 +82,18 @@ async def generate_video(
     if not prompt.strip():
         raise ValueError("Der Videoprompt ist leer.")
 
+    if len(prompt.strip()) > 4000:
+        raise ValueError("Der Videoprompt darf maximal 4000 Zeichen haben.")
+
+    if aspect_ratio not in ("9:16", "16:9", "1:1"):
+        raise ValueError("Nicht unterstütztes Seitenverhältnis.")
+
+    if size not in ("720P", "1080P"):
+        raise ValueError("Nicht unterstützte Videoauflösung.")
+
+    if timeout < 1:
+        raise ValueError("Das Zeitlimit muss positiv sein.")
+
     if model not in (
         "agnes-video-2.5-flash",
         "agnes-video-2.5",
