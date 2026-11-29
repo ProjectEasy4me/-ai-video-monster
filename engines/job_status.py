@@ -25,9 +25,9 @@ def _format_timestamp(value: Any) -> str:
     """Format a Unix timestamp without letting corrupt DB values break /status."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "Zeit unbekannt"
-    if not math.isfinite(value):
-        return "Zeit unbekannt"
     try:
+        if not math.isfinite(value):
+            return "Zeit unbekannt"
         return datetime.fromtimestamp(value).astimezone().strftime(
             "%d.%m.%Y %H:%M"
         )
