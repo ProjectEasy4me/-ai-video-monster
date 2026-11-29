@@ -70,6 +70,45 @@ class CancelJobTests(unittest.TestCase):
                     database.cancel_job_by_prefix(prefix, 1001)
                 )
 
+    def test_job_lookup_and_render_updates_reject_invalid_inputs(self):
+        for job_id in ("", "   ", None, 123):
+            with self.subTest(job_id=job_id):
+                with self.assertRaises(ValueError):
+                    database.get_job(job_id)
+                with self.assertRaises(ValueError):
+                    database.heartbeat_job(job_id, "worker")
+
+        job_id = database.create_job(1001, "Validate render updates")
+        database.claim_next_job("worker")
+        for retry in (None, 1, "yes"):
+            with self.subTest(retry_on_error=retry):
+                with self.assertRaises(ValueError):
+                    database.update_job(
+                        job_id, "worker", error="temporary",
+                        retry_on_error=retry,
+                    )
+        for error in (123, b"bytes"):
+            with self.subTest(error=error):
+                with self.assertRaises(ValueError):
+                    database.update_job(job_id, "worker", error=error)
+        with self.assertRaises(ValueError):
+            database.update_job(job_id, "worker", output_path=123)
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+
+    def test_complete_job_rejects_invalid_identifiers_and_paths(self):
+        output = Path(self.temp_dir.name) / "complete.mp4"
+        output.write_bytes(b"video")
+        for job_id in ("", " ", None, 123):
+            with self.subTest(job_id=job_id):
+                with self.assertRaises(ValueError):
+                    database.complete_job_and_queue_delivery(
+                        job_id, "worker", str(output)
+                    )
+        with self.assertRaises(ValueError):
+            database.complete_job_and_queue_delivery(
+                "a" * 32, "worker", 123
+            )
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
