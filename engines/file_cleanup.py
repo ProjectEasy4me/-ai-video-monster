@@ -41,7 +41,8 @@ def cleanup_stale_uploads(
     for path in root.glob("*.mp4"):
         try:
             if (
-                str(path.resolve()) not in protected
+                not path.is_symlink()
+                and str(path.resolve()) not in protected
                 and path.is_file()
                 and path.stat().st_mtime < cutoff
             ):
@@ -67,12 +68,19 @@ def cleanup_delivered_outputs(
         return 0
     removed = 0
     for item in eligible_paths:
-        path = Path(item).resolve()
-        if path.parent != root or path.suffix.lower() != ".mp4":
+        candidate = Path(item)
+        if candidate.parent.resolve() != root or candidate.suffix.lower() != ".mp4":
             continue
         try:
-            if path.is_file():
-                path.unlink()
+            # Never follow a symlink: cleanup must unlink only a regular file
+            # that is itself a direct child of the configured output directory.
+            if candidate.is_symlink():
+                continue
+            path = candidate.resolve(strict=False)
+            if path.parent != root:
+                continue
+            if candidate.is_file():
+                candidate.unlink()
                 removed += 1
         except FileNotFoundError:
             continue
