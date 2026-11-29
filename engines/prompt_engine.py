@@ -187,6 +187,28 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if audio_fade_requested:
         add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
 
+    # Fade-out für Bild und Ton separat erkennen.
+    audio_fade_out_requested = _matches(text, (
+        r"\\bton ausblenden\\b",
+        r"\\baudio fade[- ]?out\\b",
+        r"\\bsound fade[- ]?out\\b",
+        r"\\bton fade[- ]?out\\b",
+    ))
+    explicit_video_fade_out = _matches(text, (
+        r"\\bvideo fade[- ]?out\\b",
+        r"\\bvideo ausblenden\\b",
+        r"\\bsanft ausblenden\\b",
+    ))
+    generic_video_fade_out = (
+        _matches(text, (r"\\bfade[- ]?out\\b",))
+        and not audio_fade_out_requested
+    )
+    if explicit_video_fade_out or generic_video_fade_out:
+        add_video("Video-Fade-out", "fade=t=out:st=0:d=1")
+
+    if audio_fade_out_requested:
+        add_audio("Audio-Fade-out", "afade=t=out:st=0:d=1")
+
     # Spiegeln
     if _matches(text, (
         r"\bspiegel(?:n|e|st|t)?\b",
