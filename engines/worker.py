@@ -11,7 +11,6 @@ import time
 import uuid
 
 from typing import Optional, Callable, Awaitable, Any
-from pathlib import Path
 
 from engines import database
 from engines.errors import PermanentJobError
