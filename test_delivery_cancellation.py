@@ -16,6 +16,52 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
         ):
             _cleanup_compressed_copy(Path("temporary.delivery.mp4"), "job-1")
 
+    async def test_compression_rejects_symlinked_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real = root / "real.mp4"
+            link = root / "linked.mp4"
+            real.write_bytes(b"video")
+            try:
+                link.symlink_to(real)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec"
+            ) as spawn:
+                with self.assertRaisesRegex(ValueError, "Symlink"):
+                    await compress_for_delivery(link)
+                spawn.assert_not_awaited()
+
+    async def test_compression_uses_unique_output_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"large video")
+            paths = []
+
+            class FakeProcess:
+                returncode = 0
+
+                async def communicate(self):
+                    output = Path(paths[-1])
+                    output.write_bytes(b"compressed")
+                    return b"", b""
+
+            async def fake_spawn(*args, **kwargs):
+                paths.append(args[-1])
+                return FakeProcess()
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ):
+                result = await compress_for_delivery(source)
+
+            self.assertIsNotNone(result)
+            self.assertNotEqual(result.name, "large.delivery.mp4")
+            self.assertTrue(result.is_file())
+            result.unlink()
+
     async def test_timed_out_compression_kills_ffmpeg(self):
         class FakeProcess:
             def __init__(self):
@@ -49,7 +95,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertTrue(process.killed)
             self.assertTrue(process.waited)
-            self.assertFalse(source.with_name("large.delivery.mp4").exists())
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
 
     async def test_cancelled_compression_terminates_ffmpeg(self):
         class FakeProcess:
