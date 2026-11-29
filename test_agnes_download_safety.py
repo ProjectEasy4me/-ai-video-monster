@@ -14,6 +14,14 @@ class FakeResponse:
         self.chunks = list(chunks)
         self.headers = headers or {}
 
+    def __init__(self, chunks, headers=None, final_url=None):
+        self.chunks = list(chunks)
+        self.headers = headers or {}
+        self.final_url = final_url
+
+    def geturl(self):
+        return self.final_url or "https://cdn.example/video.mp4"
+
     def __enter__(self):
         return self
 
@@ -61,6 +69,30 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     "https://user:pass@cdn.example/video.mp4",
                     Path(directory) / "video.mp4",
                 )
+
+    def test_rejects_redirect_to_insecure_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse(
+                [], final_url="http://internal.example/video.mp4"
+            )
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Weiterleitung"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+
+    def test_rejects_redirect_with_url_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse(
+                [], final_url="https://user:pass@cdn.example/video.mp4"
+            )
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Weiterleitung"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
 
     def test_rejects_declared_oversized_download_before_reading(self):
         with tempfile.TemporaryDirectory() as directory:
