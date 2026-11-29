@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
@@ -20,6 +21,20 @@ DELIVERY_LABELS = {
 }
 
 
+def _format_timestamp(value: Any) -> str:
+    """Format a Unix timestamp without letting corrupt DB values break /status."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "Zeit unbekannt"
+    if not math.isfinite(value):
+        return "Zeit unbekannt"
+    try:
+        return datetime.fromtimestamp(value).astimezone().strftime(
+            "%d.%m.%Y %H:%M"
+        )
+    except (OverflowError, OSError, ValueError):
+        return "Zeit unbekannt"
+
+
 def format_job_status(jobs: list[dict[str, Any]]) -> str:
     """Format the newest jobs for the Telegram /status command."""
     if not jobs:
@@ -33,13 +48,7 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
             str(job.get("delivery_status", "not_ready")),
             "Unbekannt",
         )
-        created_at = job.get("created_at")
-        if isinstance(created_at, (int, float)):
-            created = datetime.fromtimestamp(created_at).astimezone().strftime(
-                "%d.%m.%Y %H:%M"
-            )
-        else:
-            created = "Zeit unbekannt"
+        created = _format_timestamp(job.get("created_at"))
 
         lines.extend([
             "",
