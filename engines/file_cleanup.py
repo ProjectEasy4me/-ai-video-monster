@@ -86,5 +86,5 @@ def cleanup_delivered_outputs(
         except FileNotFoundError:
             continue
         except OSError:
-            logger.warning("Zugestelltes Video konnte nicht gelöscht werden: %s", path)
+            logger.warning("Zugestelltes Video konnte nicht gelöscht werden: %s", candidate)
     return removed
