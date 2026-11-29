@@ -160,6 +160,47 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 video_filters=["VIDEO_FADE_OUT_1S:st=0"],
             )
 
+    async def test_trim_range_is_passed_to_ffmpeg(self):
+        commands = []
+
+        async def fake_run(command, timeout=1800):
+            commands.append(command)
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "30"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(
+                self.source,
+                self.output,
+                trim_start_seconds=5,
+                trim_end_seconds=20,
+            )
+
+        command = commands[-1]
+        self.assertEqual(command[command.index("-ss") + 1], "5")
+        self.assertEqual(command[command.index("-t") + 1], "15")
+
+    async def test_invalid_trim_range_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Endzeitpunkt"):
+            await render_video(
+                self.source,
+                self.output,
+                trim_start_seconds=10,
+                trim_end_seconds=5,
+            )
+
     async def test_empty_filter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(
