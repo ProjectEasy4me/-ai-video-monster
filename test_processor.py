@@ -1,4 +1,5 @@
 import asyncio
+import os
 import tempfile
 from pathlib import Path
 import engines.processor as processor
@@ -17,6 +18,8 @@ async def main():
 
     import engines.agnes_engine as agnes
     old_generate = agnes.generate_video
+    old_api_key = os.environ.get('AGNES_API_KEY')
+    os.environ['AGNES_API_KEY'] = 'test-key-for-mocked-generation'
     agnes.generate_video = fake_generate_video
 
     try:
@@ -36,5 +39,9 @@ async def main():
             print("PROCESSOR-SIMULATION BESTANDEN")
     finally:
         agnes.generate_video = old_generate
+        if old_api_key is None:
+            os.environ.pop('AGNES_API_KEY', None)
+        else:
+            os.environ['AGNES_API_KEY'] = old_api_key
 
 asyncio.run(main())
