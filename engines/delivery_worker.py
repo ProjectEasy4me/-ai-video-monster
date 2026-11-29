@@ -22,7 +22,8 @@ def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         logger.warning(
-            "Komprimierte Versandkopie konnte nicht gelöscht werden: %s",
+            "Komprimierte Versandkopie für Auftrag %s konnte nicht gelöscht werden: %s",
+            job_id,
             path,
             exc_info=True,
         )
