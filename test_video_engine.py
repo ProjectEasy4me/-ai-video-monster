@@ -235,6 +235,26 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 trim_end_seconds=5,
             )
 
+    async def test_unimplemented_high_risk_filters_are_rejected(self):
+        # Nicht implementierte Filter werden nicht freigegeben, solange
+        # ihre Parameter nicht aus festen, sicheren Vorlagen stammen.
+        for value in (
+            "drawtext=text=hello",
+            "overlay=movie=secret.mp4",
+            "lut3d=file.cube",
+            "chromakey=0x00ff00",
+            "curves=preset=strong_contrast",
+            "rotate=PI/2",
+            "delogo=x=1:y=1:w=10:h=10",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
+                    await render_video(
+                        self.source,
+                        self.output,
+                        video_filters=[value],
+                    )
+
     async def test_empty_filter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(
