@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engines.video_engine import render_video, _run
+from engines.video_engine import render_video, probe_video, _run
 
 
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
@@ -57,6 +57,45 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             await render_video(self.source, link)
         self.assertEqual(target.read_bytes(), b"keep")
         self.assertTrue(link.is_symlink())
+
+    async def test_probe_rejects_symlink_media_source(self):
+        link = Path(self.temp_dir.name) / "probe-link.mp4"
+        try:
+            link.symlink_to(self.source)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+        with patch("engines.video_engine._run") as run:
+            with self.assertRaisesRegex(ValueError, "Symbolische Links"):
+                await probe_video(link)
+            run.assert_not_awaited()
+
+    async def test_render_uses_unique_temporary_output_paths(self):
+        paths = []
+
+        async def fake_run(command, timeout=1800):
+            paths.append(command[-1])
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(self.source, self.output)
+            await render_video(self.source, self.output)
+
+        self.assertEqual(len(paths), 4)
+        self.assertNotEqual(paths[0], paths[2])
+        self.assertTrue(all(".processing.mp4" in path for path in paths))
 
     async def test_video_filtergraph_injection_is_rejected(self):
         payloads = (
