@@ -54,14 +54,19 @@ async def process_video_job(job: dict[str, Any]) -> str:
             aspect_ratio,
         )
 
-        return await generate_video(
-            prompt=prompt,
-            output_path=output_path,
-            model="agnes-video-2.5-flash",
-            seconds=12,
-            aspect_ratio=aspect_ratio,
-            size="720P",
-        )
+        try:
+            return await generate_video(
+                prompt=prompt,
+                output_path=output_path,
+                model="agnes-video-2.5-flash",
+                seconds=12,
+                aspect_ratio=aspect_ratio,
+                size="720P",
+            )
+        except BaseException:
+            # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
+            output_path.unlink(missing_ok=True)
+            raise
 
     # Normale Videobearbeitung über FFmpeg
     input_path = Path(raw_input_path).resolve()
@@ -102,22 +107,29 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
 
-    result = await render_video(
-        input_path=input_path,
-        output_path=output_path,
-        width=options["width"],
-        height=options["height"],
-        fps=30,
-        crf=19,
-        video_filters=options["video_filters"],
-        audio_filters=options["audio_filters"],
-        speed=options["speed"],
-        remove_audio=options["remove_audio"],
-    )
-
-    if not result.get("success"):
-        raise RuntimeError(
-            result.get("error", "Videoverarbeitung fehlgeschlagen")
+    try:
+        result = await render_video(
+            input_path=input_path,
+            output_path=output_path,
+            width=options["width"],
+            height=options["height"],
+            fps=30,
+            crf=19,
+            video_filters=options["video_filters"],
+            audio_filters=options["audio_filters"],
+            speed=options["speed"],
+            remove_audio=options["remove_audio"],
         )
 
-    return str(output_path)
+        if not result.get("success"):
+            raise RuntimeError(
+                result.get("error", "Videoverarbeitung fehlgeschlagen")
+            )
+
+        if not output_path.is_file() or output_path.stat().st_size == 0:
+            raise RuntimeError("Rendering lieferte keine gültige Ausgabedatei")
+
+        return str(output_path)
+    except BaseException:
+        output_path.unlink(missing_ok=True)
+        raise
