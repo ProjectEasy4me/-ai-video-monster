@@ -291,7 +291,11 @@ async def render_video(
             effective_duration = min(effective_duration, trim_duration)
         if effective_duration <= 0:
             raise ValueError("Schnittbereich liegt außerhalb des Videos")
-        fade_start = max(0.0, effective_duration - 1.0)
+
+        # Die Fades laufen auf der Ausgab timeline. Bei 2x ist das Video
+        # halb so lang, bei 0.5x doppelt so lang.
+        output_duration = effective_duration / speed
+        fade_start = max(0.0, output_duration - 1.0)
         fade_start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".")
         vf = [
             f"fade=t=out:st={fade_start_text}:d=1"
