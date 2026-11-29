@@ -690,3 +690,14 @@ if __name__ == "__main__":
     print(f"DATABASE OK: {DB_PATH}")
 0
 
+
+
+def active_input_paths() -> set[str]:
+    """Return input paths still needed by queued or processing jobs."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT input_path FROM jobs "
+            "WHERE status IN ('queued', 'processing') "
+            "AND input_path != ''"
+        ).fetchall()
+    return {str(Path(row["input_path"]).resolve()) for row in rows}
