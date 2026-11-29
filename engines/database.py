@@ -506,8 +506,8 @@ def list_jobs(
     status: Optional[str] = None,
     limit: int = 50,
 ) -> list[dict]:
-    if not 1 <= limit <= 500:
-        raise ValueError("limit muss zwischen 1 und 500 liegen")
+    if type(limit) is not int or not 1 <= limit <= 500:
+        raise ValueError("limit muss eine ganze Zahl zwischen 1 und 500 sein")
 
     if status is not None and status not in JOB_STATUSES:
         raise ValueError("Ungültiger Jobstatus")
