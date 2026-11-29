@@ -83,6 +83,26 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_boolean_video_dimensions_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "boolean-dimensions.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{
+                    "codec_type": "video",
+                    "width": True,
+                    "height": 480,
+                }],
+                "format": {"duration": "10"},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "Dimensionen"):
+                    await processor.process_video_job({
+                        "id": "boolean-dimensions",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
     async def test_missing_duration_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "unknown-duration.mp4"
