@@ -85,8 +85,8 @@ async def process_video_job(job: dict[str, Any]) -> str:
     result = await render_video(
         input_path=input_path,
         output_path=output_path,
-        width=1080,
-        height=1920,
+        width=options["width"],
+        height=options["height"],
         fps=30,
         crf=19,
         video_filters=options["video_filters"],
