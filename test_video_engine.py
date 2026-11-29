@@ -70,6 +70,37 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(process.terminated)
         self.assertTrue(process.waited)
 
+    async def test_new_safe_filters_are_accepted(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"simulated rendered video")
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }]
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source,
+                self.output,
+                video_filters=[
+                    "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+                    "fade=t=in:st=0:d=1",
+                    "vflip",
+                ],
+                audio_filters=["afade=t=in:st=0:d=1"],
+            )
+
+        self.assertTrue(result["success"])
+        self.assertTrue(self.output.is_file())
+
     async def test_empty_filter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(
