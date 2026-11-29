@@ -26,6 +26,12 @@ def _validate_worker_id(worker_id: str) -> None:
     if not isinstance(worker_id, str) or not worker_id.strip():
         raise ValueError("worker_id muss eine nichtleere Zeichenkette sein")
 
+
+def _validate_user_id(user_id: int) -> None:
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("user_id muss eine positive ganze Zahl sein")
+
+
 JOB_STATUSES = (
     "queued",
     "processing",
@@ -172,8 +178,7 @@ def create_job(
     priority: int = 0,
     max_attempts: int = 3,
 ) -> str:
-    if type(user_id) is not int or user_id <= 0:
-        raise ValueError("user_id muss eine positive ganze Zahl sein")
+    _validate_user_id(user_id)
     if not isinstance(prompt, str):
         raise ValueError("Prompt muss eine Zeichenkette sein")
     if type(priority) is not int:
@@ -436,6 +441,9 @@ def complete_job_and_queue_delivery(
 
 
 def cancel_job(job_id: str, user_id: int) -> bool:
+    _validate_user_id(user_id)
+    if not isinstance(job_id, str) or not job_id.strip():
+        raise ValueError("job_id muss eine nichtleere Zeichenkette sein")
     now = time.time()
 
     with transaction() as db:
@@ -457,7 +465,10 @@ def cancel_job(job_id: str, user_id: int) -> bool:
 
 def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
     """Cancel one queued job owned by the user using its displayed ID prefix."""
-    prefix = str(job_id_prefix).lower()
+    _validate_user_id(user_id)
+    if not isinstance(job_id_prefix, str):
+        return False
+    prefix = job_id_prefix.lower()
     if not 12 <= len(prefix) <= 32 or any(
         character not in "0123456789abcdef" for character in prefix
     ):
