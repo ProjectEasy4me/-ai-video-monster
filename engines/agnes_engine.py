@@ -57,12 +57,15 @@ def _download(url: str, destination: Path):
             declared_size = response.headers.get("Content-Length")
             if declared_size:
                 try:
-                    if int(declared_size) > MAX_GENERATED_VIDEO_BYTES:
-                        raise ValueError("Generiertes Video überschreitet 512 MB.")
-                except ValueError as exc:
-                    if "überschreitet" in str(exc):
-                        raise
-                    raise ValueError("Ungültige Content-Length der Video-URL.") from exc
+                    declared_bytes = int(declared_size)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        "Ungültige Content-Length der Video-URL."
+                    ) from exc
+                if declared_bytes < 0:
+                    raise ValueError("Ungültige Content-Length der Video-URL.")
+                if declared_bytes > MAX_GENERATED_VIDEO_BYTES:
+                    raise ValueError("Generiertes Video überschreitet 512 MB.")
 
             total = 0
             with temporary.open("wb") as output:
