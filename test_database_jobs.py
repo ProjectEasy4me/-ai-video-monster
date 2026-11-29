@@ -23,6 +23,22 @@ class CancelJobTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     database.list_jobs(limit=limit)
 
+    def test_render_worker_methods_reject_invalid_worker_ids(self):
+        for worker_id in ("", "   ", None, 123):
+            with self.subTest(worker_id=worker_id):
+                with self.assertRaises(ValueError):
+                    database.claim_next_job(worker_id)
+
+        job_id = database.create_job(1001, "Worker identity validation")
+        database.claim_next_job("valid-worker")
+        for worker_id in ("", "   ", None, 123):
+            with self.subTest(worker_id=worker_id):
+                with self.assertRaises(ValueError):
+                    database.heartbeat_job(job_id, worker_id)
+                with self.assertRaises(ValueError):
+                    database.update_job(job_id, worker_id, error="temporary")
+        self.assertEqual(database.get_job(job_id)["status"], "processing")
+
     def test_processing_jobs_count_toward_user_limit(self):
         with patch.object(database, "MAX_OPEN_JOBS_PER_USER", 1):
             job_id = database.create_job(1001, "First active job")
