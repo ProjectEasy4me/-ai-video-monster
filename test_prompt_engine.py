@@ -57,6 +57,15 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
 
+    def test_audio_fade_in_does_not_fade_video(self):
+        result = parse_prompt("Bitte Audio Fade-in")
+        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
+
+    def test_explicit_video_fade_in_is_recognized(self):
+        result = parse_prompt("Video Fade-in")
+        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+
     def test_audio_fade_in_prompt_is_recognized(self):
         result = parse_prompt("Ton einblenden")
         self.assertEqual(result["status"], "ready")
