@@ -28,7 +28,7 @@ def cleanup_stale_uploads(
             raise ValueError("now muss ein endlicher Zeitstempel sein")
 
     root = Path(directory)
-    if not root.is_dir():
+    if root.is_symlink() or not root.is_dir():
         return 0
 
     current_time = time.time() if now is None else float(now)
@@ -63,9 +63,10 @@ def cleanup_delivered_outputs(
     eligible_paths: set[str],
 ) -> int:
     """Delete only explicitly eligible, direct-child rendered output files."""
-    root = Path(directory).resolve()
-    if not root.is_dir():
+    configured_root = Path(directory)
+    if configured_root.is_symlink() or not configured_root.is_dir():
         return 0
+    root = configured_root.resolve()
     removed = 0
     for item in eligible_paths:
         candidate = Path(item)
