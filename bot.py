@@ -152,6 +152,19 @@ async def receive_prompt(
         )
 
 
+async def status(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    jobs = database.list_jobs(
+        user_id=update.effective_user.id,
+        limit=5,
+    )
+    from engines.job_status import format_job_status
+
+    await update.effective_message.reply_text(format_job_status(jobs))
+
+
 async def cancel(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
