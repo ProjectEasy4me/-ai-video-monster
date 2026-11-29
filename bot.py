@@ -273,6 +273,31 @@ async def send_delivery(app: Application, job: dict) -> None:
         )
 
 
+async def maintenance_loop(app: Application):
+    """Periodically remove expired uploads and already-delivered output files."""
+    interval_seconds = 6 * 60 * 60
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            removed_uploads = cleanup_stale_uploads(
+                VIDEO_DIR, protected_paths=database.active_input_paths()
+            )
+            removed_outputs = cleanup_delivered_outputs(
+                VIDEO_DIR / "output",
+                database.delivered_output_paths_older_than(),
+            )
+            if removed_uploads or removed_outputs:
+                logger.info(
+                    "Wartung: %s Uploads und %s zugestellte Videos entfernt",
+                    removed_uploads,
+                    removed_outputs,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Regelmäßige Dateibereinigung fehlgeschlagen")
+
+
 async def post_init(app: Application):
     database.initialize()
     removed_uploads = cleanup_stale_uploads(
@@ -300,8 +325,11 @@ async def post_init(app: Application):
     app.bot_data["delivery_worker_task"] = asyncio.create_task(
         delivery_worker.start()
     )
+    app.bot_data["maintenance_task"] = asyncio.create_task(
+        maintenance_loop(app)
+    )
 
-    logger.info("Video- und Versand-Worker gestartet")
+    logger.info("Video-, Versand- und Wartungs-Worker gestartet")
 
 
 async def post_shutdown(app: Application):
@@ -324,6 +352,11 @@ async def post_shutdown(app: Application):
                 logger.warning("%s wird beendet", worker_key)
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+
+    maintenance_task = app.bot_data.get("maintenance_task")
+    if maintenance_task:
+        maintenance_task.cancel()
+        await asyncio.gather(maintenance_task, return_exceptions=True)
 
 
 def main():
