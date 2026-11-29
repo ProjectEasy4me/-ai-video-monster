@@ -125,6 +125,12 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(database.recover_stale_jobs(3600), 0)
         self.assertEqual(database.get_job(job_id)["status"], "processing")
 
+    def test_stale_job_recovery_rejects_invalid_timeouts(self):
+        for timeout in (0, -1, True, 1.5, "120", None):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    database.recover_stale_jobs(timeout)
+
     def test_owner_can_cancel_queued_job(self):
         job_id = database.create_job(1001, "Testauftrag")
         self.assertTrue(database.cancel_job(job_id, 1001))
