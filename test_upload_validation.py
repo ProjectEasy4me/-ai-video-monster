@@ -44,6 +44,24 @@ class VideoUploadValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_downloaded_video(path, 2048)
 
+    def test_rejects_symlinked_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target.mp4"
+            link = root / "linked.mp4"
+            target.write_bytes(b"video")
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with self.assertRaisesRegex(ValueError, "reguläre"):
+                validate_downloaded_video(link, 2048)
+
+    def test_rejects_directory_as_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "reguläre"):
+                validate_downloaded_video(directory, 2048)
+
     def test_accepts_download_within_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "valid.mp4"
