@@ -66,6 +66,16 @@ def _download(url: str, destination: Path):
 
     try:
         with urlopen(request, timeout=600) as response:
+            # urllib follows redirects automatically; validate the final URL too.
+            final_url = response.geturl() if hasattr(response, "geturl") else url
+            final = urlsplit(final_url)
+            if (
+                final.scheme != "https"
+                or not final.hostname
+                or final.username
+                or final.password
+            ):
+                raise ValueError("Unsichere Weiterleitung bei der Video-URL.")
             declared_size = response.headers.get("Content-Length")
             if declared_size:
                 try:
