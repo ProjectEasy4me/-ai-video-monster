@@ -173,7 +173,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
 
     try:
         for crf in (23, 25, 27):
-            compressed.unlink(missing_ok=True)
+            _cleanup_compressed_copy(compressed, "compression")
 
             process = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-y",
@@ -239,5 +239,5 @@ async def compress_for_delivery(output: Path) -> Path | None:
         )
 
     except BaseException:
-        compressed.unlink(missing_ok=True)
+        _cleanup_compressed_copy(compressed, "compression")
         raise
