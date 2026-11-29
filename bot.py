@@ -50,7 +50,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Schicke mir ein Video und beschreibe deinen gewünschten Edit.\n\n"
         "🤖 KI-Video erstellen:\n"
         "Schicke einfach einen Textprompt ohne Video.\n\n"
-        "Dein Auftrag wird automatisch verarbeitet."
+        "Dein Auftrag wird automatisch verarbeitet.\\n\\n"
+        "Mit /status siehst du deine letzten Aufträge.\\n"
+        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video."
     )
 
 
