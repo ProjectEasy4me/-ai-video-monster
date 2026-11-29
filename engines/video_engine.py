@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ ALLOWED_VIDEO = (
     "vflip",
     "colorchannelmixer=",
     "fade=",
+    "VIDEO_FADE_OUT_1S",
     "unsharp=",
     "gblur=",
     "vignette",
@@ -37,6 +39,7 @@ ALLOWED_VIDEO = (
 ALLOWED_AUDIO = (
     "volume=",
     "afade=",
+    "AUDIO_FADE_OUT_1S",
 )
 
 
@@ -236,6 +239,29 @@ async def render_video(
         output.stem + ".processing" + output.suffix
     )
     temporary.unlink(missing_ok=True)
+
+    # Fade-out braucht die tatsächliche Medienlänge. Die Prompt-Engine
+    # liefert deshalb nur feste Marker, niemals frei zusammengesetzte Filter.
+    if "VIDEO_FADE_OUT_1S" in vf or "AUDIO_FADE_OUT_1S" in af:
+        source_metadata = await probe_video(source)
+        try:
+            source_duration = float(source_metadata["format"]["duration"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Videodauer für Fade-out nicht ermittelbar") from exc
+        if not math.isfinite(source_duration) or source_duration <= 0:
+            raise ValueError("Ungültige Videodauer für Fade-out")
+        fade_start = max(0.0, source_duration - 1.0)
+        fade_start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".")
+        vf = [
+            f"fade=t=out:st={fade_start_text}:d=1"
+            if item == "VIDEO_FADE_OUT_1S" else item
+            for item in vf
+        ]
+        af = [
+            f"afade=t=out:st={fade_start_text}:d=1"
+            if item == "AUDIO_FADE_OUT_1S" else item
+            for item in af
+        ]
 
     filters = [
         f"scale={width}:{height}:force_original_aspect_ratio=increase",
