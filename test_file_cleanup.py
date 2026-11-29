@@ -75,6 +75,39 @@ class StaleUploadCleanupTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         cleanup_stale_uploads(directory, now=value)
 
+    def test_stale_upload_cleanup_does_not_follow_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "uploads"
+            root.mkdir()
+            outside = Path(directory) / "outside.mp4"
+            link = root / "linked.mp4"
+            outside.write_bytes(b"keep")
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            os.utime(link, (100, 100), follow_symlinks=False)
+            removed = cleanup_stale_uploads(root, max_age_seconds=10, now=1000)
+            self.assertEqual(removed, 0)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(outside.exists())
+
+    def test_delivered_cleanup_does_not_follow_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "output"
+            root.mkdir()
+            outside = Path(directory) / "outside.mp4"
+            link = root / "linked.mp4"
+            outside.write_bytes(b"keep")
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            removed = cleanup_delivered_outputs(root, {str(link)})
+            self.assertEqual(removed, 0)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(outside.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
