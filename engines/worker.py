@@ -101,13 +101,14 @@ class Worker:
                     "Processor hat keinen Ausgabepfad zurückgegeben"
                 )
 
-            database.update_job(
+            # Abschluss und Versandfreigabe muessen gemeinsam committen.
+            # So kann ein Shutdown keinen fertigen, aber unverarbeiteten Job
+            # zwischen zwei getrennten Datenbanktransaktionen hinterlassen.
+            database.complete_job_and_queue_delivery(
                 job_id=job_id,
                 worker_id=self.worker_id,
                 output_path=output_path,
             )
-
-            database.queue_delivery(job_id)
 
             input_path = job.get("input_path")
             if input_path:
