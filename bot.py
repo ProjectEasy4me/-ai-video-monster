@@ -226,7 +226,7 @@ async def cancel(
     message = "Vorgang abgebrochen. Du kannst ein neues Video senden."
     if cleanup_failed:
         message += (
-            "\\nDie temporäre Datei konnte nicht sofort gelöscht werden "
+            "\nDie temporäre Datei konnte nicht sofort gelöscht werden "
             "und wird bei der nächsten Bereinigung erneut geprüft."
         )
     await update.message.reply_text(message)
