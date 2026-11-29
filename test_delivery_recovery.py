@@ -26,7 +26,6 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             worker_id="video-worker",
             output_path=str(output),
         )
-        database.queue_delivery(job_id)
         claimed = database.claim_next_delivery("old-delivery-worker")
         self.assertEqual(claimed["delivery_status"], "sending")
         return job_id
@@ -41,7 +40,6 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             worker_id="video-worker",
             output_path=str(output),
         )
-        database.queue_delivery(job_id)
         with database.transaction() as db:
             db.execute(
                 "UPDATE jobs SET delivery_attempts=2 WHERE id=?", (job_id,)
