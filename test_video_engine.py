@@ -134,6 +134,32 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("fade=t=out:st=11.5:d=1", command_text)
         self.assertIn("afade=t=out:st=11.5:d=1", command_text)
 
+    async def test_fade_out_requires_valid_finite_source_duration(self):
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "nan"},
+                "streams": [],
+            }
+
+        with patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ), patch("engines.video_engine._run") as run:
+            with self.assertRaisesRegex(ValueError, "Ungültige Videodauer"):
+                await render_video(
+                    self.source,
+                    self.output,
+                    video_filters=["VIDEO_FADE_OUT_1S"],
+                )
+            run.assert_not_awaited()
+
+    async def test_fade_out_marker_cannot_be_extended(self):
+        with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
+            await render_video(
+                self.source,
+                self.output,
+                video_filters=["VIDEO_FADE_OUT_1S:st=0"],
+            )
+
     async def test_empty_filter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(
