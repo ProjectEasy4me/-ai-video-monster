@@ -1,0 +1,38 @@
+import unittest
+
+from engines.job_status import format_job_status
+
+
+class JobStatusTests(unittest.TestCase):
+    def test_empty_list_has_helpful_message(self):
+        self.assertEqual(
+            format_job_status([]),
+            "Du hast noch keine Videoaufträge.",
+        )
+
+    def test_status_and_delivery_are_translated(self):
+        text = format_job_status([{
+            "id": "1234567890abcdef",
+            "status": "completed",
+            "delivery_status": "sent",
+            "created_at": 0,
+        }])
+        self.assertIn("1234567890ab", text)
+        self.assertIn("Verarbeitung fertig", text)
+        self.assertIn("Zugestellt", text)
+        self.assertNotIn("completed", text)
+        self.assertNotIn("sent", text)
+
+    def test_unknown_values_do_not_crash(self):
+        text = format_job_status([{
+            "id": "abc",
+            "status": "future_state",
+            "delivery_status": "future_state",
+            "created_at": None,
+        }])
+        self.assertIn("Unbekannt", text)
+        self.assertIn("Zeit unbekannt", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
