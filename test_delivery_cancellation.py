@@ -44,7 +44,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
 
                 async def communicate(self):
                     output = Path(paths[-1])
-                    output.write_bytes(b"compressed")
+                    output.write_bytes(b"x")
                     return b"", b""
 
             async def fake_spawn(*args, **kwargs):
