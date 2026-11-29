@@ -38,6 +38,30 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
+    def test_sepia_prompt_adds_color_channel_mixer(self):
+        result = parse_prompt("Bitte Sepia Retro-Look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Sepia-Retro-Look", result["recognized"])
+        self.assertTrue(any(
+            item.startswith("colorchannelmixer=")
+            for item in result["video_filters"]
+        ))
+
+    def test_vertical_flip_prompt_is_recognized(self):
+        result = parse_prompt("Vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("vflip", result["video_filters"])
+
+    def test_video_fade_in_prompt_is_recognized(self):
+        result = parse_prompt("Sanft einblenden mit Fade-in")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+
+    def test_audio_fade_in_prompt_is_recognized(self):
+        result = parse_prompt("Ton einblenden")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
         self.assertEqual(result["status"], "unsupported")
