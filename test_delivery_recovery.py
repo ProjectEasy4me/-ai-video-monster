@@ -48,6 +48,20 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertIsNone(job["delivery_heartbeat_at"])
         self.assertIsNotNone(database.claim_next_delivery("new-worker"))
 
+    def test_delivery_without_heartbeat_is_recovered(self):
+        job_id = self._claim_delivery()
+        with database.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET delivery_heartbeat_at=NULL WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertEqual(database.recover_stale_deliveries(120), 1)
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertIsNone(job["delivery_worker_id"])
+        self.assertIsNone(job["delivery_heartbeat_at"])
+
     def test_fresh_delivery_is_not_recovered(self):
         job_id = self._claim_delivery()
 
