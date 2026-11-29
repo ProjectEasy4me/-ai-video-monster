@@ -35,7 +35,10 @@ jobs:
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py
+          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py
+
+      - name: Run database job tests
+        run: python -m unittest -v test_database_jobs.py
 
       - name: Run job status tests
         run: python -m unittest -v test_job_status.py
