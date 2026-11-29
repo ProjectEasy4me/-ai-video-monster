@@ -14,3 +14,4 @@ backups/
 *.backup*
 *.tar.gz
 incoming.patch
+sync_from_github.py
