@@ -66,7 +66,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     )
 
     def test_api_request_rejects_private_target_before_network_access(self):
-        with patch.object(agnes_engine, "_safe_urlopen") as opener:
+        with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
                 agnes_engine._request(
                     "GET", "https://127.0.0.1/private", "test-key"
