@@ -108,6 +108,14 @@ def _request(method: str, url: str, key: str, payload=None, timeout: float = 90)
 
 
 def _validate_public_https_url(url: str, description: str) -> None:
+    if (
+        not isinstance(url, str)
+        or not url
+        or any(ord(character) <= 32 or ord(character) == 127 for character in url)
+        or "\\\\" in url
+    ):
+        raise ValueError(f"Ungültige {description}.")
+
     try:
         parsed = urlsplit(url)
         hostname = parsed.hostname
@@ -117,10 +125,12 @@ def _validate_public_https_url(url: str, description: str) -> None:
         raise ValueError(f"Ungültige {description}.") from exc
 
     if (
-        parsed.scheme != "https"
+        parsed.scheme.lower() != "https"
+        or not parsed.netloc
         or not hostname
-        or parsed.username
-        or parsed.password
+        or "@" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
         or hostname.rstrip(".").lower() == "localhost"
         or hostname.rstrip(".").lower().endswith((".localhost", ".local", ".internal"))
     ):
