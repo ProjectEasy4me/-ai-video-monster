@@ -696,11 +696,13 @@ def finish_delivery(job_id: str, worker_id: str) -> None:
             )
 
 
-def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
+def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60, retry_on_error=True):
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
     if not isinstance(error, str):
         raise ValueError("error muss eine Zeichenkette sein")
+    if type(retry_on_error) is not bool:
+        raise ValueError("retry_on_error muss boolesch sein")
     if (
         type(retry_delay_seconds) is not int
         or not 0 <= retry_delay_seconds <= 60
@@ -717,7 +719,7 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
         ).fetchone()
         if row is None:
             raise WorkerOwnershipError("Versandauftrag gehoert diesem Worker nicht")
-        retry = row["delivery_attempts"] < row["max_delivery_attempts"]
+        retry = retry_on_error and row["delivery_attempts"] < row["max_delivery_attempts"]
         db.execute(
             "UPDATE jobs SET delivery_status=?, next_delivery_at=?, "
             "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
