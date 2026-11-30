@@ -66,6 +66,11 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         Path(directory) / "video.mp4",
                     )
 
+    async def test_blank_api_key_is_rejected(self):
+        with patch.dict(os.environ, {"AGNES_API_KEY": "   "}):
+            with self.assertRaisesRegex(RuntimeError, "fehlt oder ist ungültig"):
+                await generate_video("Test prompt", "unused.mp4")
+
     async def test_invalid_aspect_ratio_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Seitenverhältnis"):
             await generate_video(
