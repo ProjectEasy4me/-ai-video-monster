@@ -305,15 +305,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_video("180 Grad drehen", "hflip")
         add_video("180 Grad drehen", "vflip")
 
-    # Schwarz-Weiß
-    if _matches(text, (
+    # Schwarz-Weiß: Sättigungswünsche sind damit unvereinbar.
+    grayscale_requested = _matches(text, (
         r"\bschwarz[\s-]?weiß\b",
         r"\bschwarz[\s-]?weiss\b",
         r"\bmonochrom\b",
         r"\bblack and white\b",
         r"\bgrayscale\b",
         r"\bs/w\b",
-    )):
+    ))
+    if grayscale_requested:
         add_video("Schwarz-Weiß", "hue=s=0")
 
     # Gegensätzliche Bildkorrekturen erkennen, statt still eine Richtung zu wählen.
@@ -369,7 +370,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bentsättig(?:e|en|t)\b", r"\bdesaturate\b",
         r"\bless saturation\b",
     ))
-    if more_saturation_requested and less_saturation_requested:
+    if grayscale_requested and (more_saturation_requested or less_saturation_requested):
+        unsupported.append("Schwarz-Weiß und Farbsättigung widersprechen sich")
+        recognized.append("Widersprüchliche Schwarz-Weiß-/Sättigungswünsche erkannt")
+    elif more_saturation_requested and less_saturation_requested:
         unsupported.append("Widersprüchliche Anweisungen zur Farbsättigung")
         recognized.append("Widersprüchliche Sättigungskorrekturen erkannt")
     elif more_saturation_requested:
