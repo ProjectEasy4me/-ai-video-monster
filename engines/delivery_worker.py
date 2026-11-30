@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 Sender = Callable[[dict], Awaitable[None]]
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
+DELIVERY_RETRY_DELAY_SECONDS = 10
 
 
 def _require_regular_file(path: Path, label: str) -> None:
@@ -116,7 +117,7 @@ class DeliveryWorker:
                         job_id,
                         self.worker_id,
                         f"{type(exc).__name__}: {exc}",
-                        60,
+                        DELIVERY_RETRY_DELAY_SECONDS,
                     )
                 except Exception:
                     logger.exception(
