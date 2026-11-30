@@ -218,6 +218,56 @@ class CancelJobTests(unittest.TestCase):
                     database.retry_failed_delivery_by_prefix("a" * 12, user_id)
 
 
+    def test_manual_delivery_retry_rejects_missing_output(self):
+        job_id = database.create_job(1001, "Missing output retry")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "missing-output.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+        database.claim_next_delivery("delivery-worker")
+        database.fail_delivery(
+            job_id, "delivery-worker", "permanent send error",
+            retry_on_error=False,
+        )
+        output.unlink()
+
+        self.assertFalse(
+            database.retry_failed_delivery_by_prefix(job_id[:12], 1001)
+        )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "failed"
+        )
+
+    def test_manual_delivery_retry_rejects_symlink_output(self):
+        job_id = database.create_job(1001, "Symlink output retry")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "retry-symlink.mp4"
+        target = Path(self.temp_dir.name) / "retry-target.mp4"
+        output.write_bytes(b"video")
+        target.write_bytes(b"target")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+        database.claim_next_delivery("delivery-worker")
+        database.fail_delivery(
+            job_id, "delivery-worker", "permanent send error",
+            retry_on_error=False,
+        )
+        output.unlink()
+        try:
+            output.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+
+        self.assertFalse(
+            database.retry_failed_delivery_by_prefix(job_id[:12], 1001)
+        )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "failed"
+        )
+
     def test_completion_clears_stale_delivery_lease(self):
         job_id = database.create_job(1001, "Clear stale delivery lease")
         database.claim_next_job("render-worker")
