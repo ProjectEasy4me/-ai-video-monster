@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
 
 from engines.errors import PermanentJobError
@@ -36,6 +36,20 @@ API_BASE = os.getenv(
 ).rstrip("/")
 
 
+class _SafeRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        _validate_public_https_url(new_url, "Weiterleitungsziel")
+        return super().redirect_request(
+            request, response, code, message, headers, new_url
+        )
+
+
+def _safe_urlopen(request, timeout: int):
+    _validate_public_https_url(request.full_url, "Anfrage-URL")
+    opener = build_opener(_SafeRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 def _request(method: str, url: str, key: str, payload=None):
     headers = {
         "Authorization": f"Bearer {key}",
@@ -54,7 +68,7 @@ def _request(method: str, url: str, key: str, payload=None):
     )
 
     try:
-        with urlopen(request, timeout=90) as response:
+        with _safe_urlopen(request, timeout=90) as response:
             return json.loads(response.read())
     except HTTPError as exc:
         # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
@@ -106,7 +120,7 @@ def _download(url: str, destination: Path):
     )
 
     try:
-        with urlopen(request, timeout=600) as response:
+        with _safe_urlopen(request, timeout=600) as response:
             # urllib follows redirects automatically; validate the final URL too.
             final_url = response.geturl() if hasattr(response, "geturl") else url
             _validate_public_https_url(final_url, "Weiterleitungsziel")
