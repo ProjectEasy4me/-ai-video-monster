@@ -65,6 +65,23 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         request, None, 302, "Found", {}, target
                     )
 
+    def test_api_response_size_is_limited_before_json_parsing(self):
+        oversized = b"{" + (b" " * agnes_engine.MAX_API_RESPONSE_BYTES) + b"}"
+        response = FakeResponse([oversized])
+        with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+            with self.assertRaisesRegex(ValueError, "überschreitet 1 MB"):
+                agnes_engine._request(
+                    "GET", "https://api.example/status", "test-key"
+                )
+
+    def test_api_response_json_is_parsed_within_limit(self):
+        response = FakeResponse([b'{"status":"completed"}'])
+        with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+            result = agnes_engine._request(
+                "GET", "https://api.example/status", "test-key"
+            )
+        self.assertEqual(result, {"status": "completed"})
+
     def test_api_redirect_to_different_host_is_blocked(self):
         handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
         request = Request("https://api.example/start")
