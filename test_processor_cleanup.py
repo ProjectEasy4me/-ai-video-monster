@@ -463,6 +463,69 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     os.environ["AGNES_API_KEY"] = old_key
 
+    async def test_t2v_rejects_local_video_filters_instead_of_ignoring_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
+                        await processor.process_video_job({
+                            "id": "t2v-local-filter",
+                            "prompt": "Erstelle ein Schwarz-Weiß-Video im Format 16:9",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_rejects_explicit_fps_instead_of_ignoring_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
+                        await processor.process_video_job({
+                            "id": "t2v-fps",
+                            "prompt": "Erstelle ein Video in 16:9 mit 60 FPS",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_rejects_speed_edits_instead_of_ignoring_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
+                        await processor.process_video_job({
+                            "id": "t2v-speed",
+                            "prompt": "Erstelle ein Video in 16:9 mit doppelter Geschwindigkeit",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_rejects_conflicting_resolution_requests(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
