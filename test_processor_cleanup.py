@@ -38,6 +38,36 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
 
+    async def test_renderer_requires_exact_success_boolean(self):
+        for render_result in (
+            None,
+            [],
+            {"success": "true", "metadata": {"streams": [{"codec_type": "video"}]}},
+            {"success": 1, "metadata": {"streams": [{"codec_type": "video"}]}},
+        ):
+            with self.subTest(render_result=render_result):
+                with tempfile.TemporaryDirectory() as directory:
+                    source = Path(directory) / "input.mp4"
+                    source.write_bytes(b"input")
+                    processor.OUTPUT_DIR = Path(directory) / "out"
+                    metadata = {
+                        "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                        "format": {"duration": "30.0"},
+                    }
+                    async def fake_render(**kwargs):
+                        Path(kwargs["output_path"]).write_bytes(b"partial")
+                        return render_result
+                    with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                        processor, "render_video", side_effect=fake_render
+                    ):
+                        with self.assertRaises(RuntimeError):
+                            await processor.process_video_job({
+                                "id": "invalid-render-result",
+                                "prompt": "Schwarz-Weiß",
+                                "input_path": str(source),
+                            })
+                    self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
+
     async def test_symlink_input_is_rejected_before_probe(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
