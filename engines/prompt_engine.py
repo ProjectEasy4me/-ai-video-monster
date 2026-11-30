@@ -28,6 +28,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "width": 1080,
         "height": 1920,
         "fit_mode": "crop",
+        "pad_color": "black",
         "fps": 30,
         "recognized": [],
         "unsupported": [],
@@ -88,6 +89,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         result["fit_mode"] = "fit"
         recognized.append("Video vollständig einpassen (ohne Beschnitt)")
+
+    # Farbe der Letterbox-Balken: ausschließlich feste, sichere Presets.
+    pad_color_patterns = (
+        ("white", (r"\\bwei(?:ß|ss)e? balken\\b", r"\\bweißer hintergrund\\b", r"\\bwhite bars?\\b")),
+        ("gray", (r"\\bgraue? balken\\b", r"\\bgrauer hintergrund\\b", r"\\bgray bars?\\b", r"\\bgrey bars?\\b")),
+        ("black", (r"\\bschwarze? balken\\b", r"\\bschwarzer hintergrund\\b", r"\\bblack bars?\\b")),
+    )
+    for color, patterns in pad_color_patterns:
+        if _matches(text, patterns):
+            result["pad_color"] = color
+            result["fit_mode"] = "fit"
+            recognized.append(f"Einpassung mit {color}nen Balken")
+            break
 
     # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
     fps_match = re.search(
