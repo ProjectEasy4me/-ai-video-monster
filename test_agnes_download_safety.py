@@ -29,6 +29,13 @@ class FakeResponse:
         return self.chunks.pop(0) if self.chunks else b""
 
 
+class DuplicateContentLengthHeaders(dict):
+    def get_all(self, name):
+        if name.lower() == "content-length":
+            return ["8", "9"]
+        return None
+
+
 class AgnesDownloadSafetyTests(unittest.TestCase):
 
     def test_permanent_api_error_is_not_retryable(self):
@@ -287,6 +294,20 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertEqual(len(opened), 2)
             self.assertNotEqual(opened[0], opened[1])
             self.assertTrue(all(name.endswith(".part") for name in opened))
+
+    def test_rejects_duplicate_content_length_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse(
+                [b"12345678"],
+                DuplicateContentLengthHeaders({"Content-Length": "8"}),
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Mehrfache Content-Length"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+            self.assertFalse((Path(directory) / "video.mp4").exists())
 
     def test_rejects_invalid_content_length(self):
         for invalid in ("", "not-a-number", "+12", " 12", "１２"):
