@@ -154,6 +154,21 @@ class PromptEngineTests(unittest.TestCase):
         self.assertTrue(result["remove_audio"])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
+    def test_muting_and_louder_request_are_reported_as_conflicting(self):
+        result = parse_prompt("Ton entfernen und Ton lauter machen")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertTrue(result["remove_audio"])
+        self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_muting_and_quieter_request_are_reported_as_conflicting(self):
+        result = parse_prompt("Mute and volume down")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertTrue(result["remove_audio"])
+        self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_unrelated_percentage_does_not_create_audio_conflict(self):
+        result = parse_prompt("Mute and export in 9:16 for a 100 percent cinematic look")
+        self.assertFalse(any("gleichzeitig" in item for item in result["unsupported"]))
     def test_audio_loudness_normalization_is_recognized_in_german(self):
         result = parse_prompt("Bitte Ton normalisieren")
         self.assertEqual(result["status"], "ready")
