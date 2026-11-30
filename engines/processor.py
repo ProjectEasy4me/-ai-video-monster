@@ -214,6 +214,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             trim_start_seconds=trim_start,
             trim_end_seconds=trim_end,
             fit_mode=options["fit_mode"],
+            pad_color=options["pad_color"],
         )
 
         if not result.get("success"):
