@@ -588,7 +588,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bzeitlupe\s*)"
         r"(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)"
     )
-    speed_matches = list(re.finditer(speed_pattern, text))
+    dimension_spans = [
+        match.span()
+        for match in re.finditer(r"\\b\\d{3,5}\\s*[x×]\\s*\\d{3,5}\\b", text)
+    ]
+    speed_matches = [
+        match for match in re.finditer(speed_pattern, text)
+        if not any(
+            match.start() < end and match.end() > start
+            for start, end in dimension_spans
+        )
+    ]
     speed_match = speed_matches[0] if speed_matches else None
     requested_speeds = {
         round(float(match.group(1) or match.group(2).replace(",", ".")), 3)
