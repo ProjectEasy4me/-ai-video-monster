@@ -319,9 +319,31 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list((Path(directory) / "out").glob("*.mp4")), [])
 
     async def test_processor_passes_quality_crf_to_renderer(self):
-        # The quality option must reach FFmpeg instead of being silently ignored.
-        await self._run_processor_with_options({"crf": 28})
-        self.assertEqual(self.render_kwargs["crf"], 28)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30"},
+            }
+            captured = {}
+
+            async def fake_render(**kwargs):
+                captured.update(kwargs)
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [{"codec_type": "video"}]}}
+
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=fake_render
+            ):
+                output = await processor.process_video_job({
+                    "id": "quality-profile",
+                    "prompt": "Bitte kleinere Datei erstellen",
+                    "input_path": str(source),
+                })
+            self.assertEqual(captured["crf"], 28)
+            self.assertTrue(Path(output).is_file())
 
     async def test_processor_passes_no_crop_fit_mode_to_renderer(self):
         with tempfile.TemporaryDirectory() as directory:
