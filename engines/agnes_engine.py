@@ -112,7 +112,7 @@ def _validate_public_https_url(url: str, description: str) -> None:
         not isinstance(url, str)
         or not url
         or any(ord(character) <= 32 or ord(character) == 127 for character in url)
-        or "\\\\" in url
+        or "\\" in url
     ):
         raise ValueError(f"Ungültige {description}.")
 
