@@ -118,7 +118,8 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     "engines.agnes_engine.asyncio.to_thread",
                     new_callable=AsyncMock,
                 ) as to_thread:
-                    with self.assertRaises(AssertionError):
+                    to_thread.side_effect = AssertionError("Stop after validation")
+                    with self.assertRaisesRegex(AssertionError, "Stop after validation"):
                         await generate_video(
                             "Test prompt",
                             "unused.mp4",
