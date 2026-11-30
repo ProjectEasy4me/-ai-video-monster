@@ -213,6 +213,12 @@ class CancelJobTests(unittest.TestCase):
 
         self.assertEqual(database.get_job(job_id)["status"], "processing")
 
+    def test_list_jobs_rejects_non_string_status_values(self):
+        for status in ([], {}, 1, True):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(ValueError, "Jobstatus"):
+                    database.list_jobs(status=status)
+
     def test_list_jobs_rejects_invalid_limits(self):
         for limit in (0, -1, 501, True, 1.5, "10", None):
             with self.subTest(limit=limit):
