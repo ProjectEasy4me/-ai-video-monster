@@ -44,8 +44,7 @@ class VideoUploadValidationTests(unittest.TestCase):
             "video/mp4; codecs=",
             'video/mp4; codecs="unterminated',
             "video/mp4; codecs=avc1 extra",
-            "video/mp4; codecs=avc1\\r\\nX-Injected: yes",
-            "video/mp4; codecs=avc1\\r\\nX-Injected: yes",
+            "video/mp4; codecs=avc1\r\nX-Injected: yes",
             "video/mp4;\n codecs=avc1",
             "video/mp4; codecs=avc1; codecs=vp9; bad parameter",
         ):
