@@ -121,6 +121,13 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("720p-Ausgabe", result["recognized"])
 
+    def test_unsupported_high_output_resolutions_are_reported(self):
+        for prompt in ("Exportiere in 1440p", "Exportiere in 2K", "Exportiere in 4K", "Exportiere in 8K"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertTrue(any("Ausgabe in" in item for item in result["unsupported"]))
+
     def test_requested_60_fps_is_parsed(self):
         result = parse_prompt("Bitte mit 60 FPS exportieren")
         self.assertEqual(result["status"], "ready")
