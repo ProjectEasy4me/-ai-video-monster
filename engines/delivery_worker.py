@@ -156,6 +156,24 @@ class DeliveryWorker:
                         "Versandstatus konnte nicht aktualisiert werden"
                     )
             else:
+                try:
+                    database.fail_delivery(
+                        job_id,
+                        self.worker_id,
+                        (
+                            "Telegram-Versand wurde gestartet und war "
+                            "erfolgreich, aber der Abschluss konnte nicht "
+                            "gespeichert werden; manuelle Prüfung erforderlich"
+                        ),
+                        retry_delay_seconds=0,
+                        retry_on_error=False,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Erfolgreicher Telegram-Versand konnte nicht als "
+                        "manuell zu prüfen markiert werden: %s",
+                        job_id,
+                    )
                 logger.error(
                     "Telegram-Versand war erfolgreich, "
                     "aber Abschluss konnte nicht gespeichert werden. "
