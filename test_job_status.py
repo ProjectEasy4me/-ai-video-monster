@@ -57,6 +57,31 @@ class JobStatusTests(unittest.TestCase):
         self.assertIn("Fehler: " + ("x" * 180), text)
         self.assertNotIn("SHOULD_NOT_APPEAR", text)
 
+    def test_delivery_error_hides_provider_details(self):
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "completed",
+            "delivery_status": "failed",
+            "delivery_error": (
+                "BadRequest: token=secret-value "
+                "https://private.example/internal"
+            ),
+        }])
+        self.assertIn("Versandfehler: BadRequest", text)
+        self.assertNotIn("secret-value", text)
+        self.assertNotIn("private.example", text)
+        self.assertNotIn("internal", text)
+
+    def test_unstructured_delivery_error_is_hidden(self):
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "completed",
+            "delivery_status": "failed",
+            "delivery_error": "sensitive provider response body",
+        }])
+        self.assertIn("Versandfehler: Details ausgeblendet", text)
+        self.assertNotIn("sensitive provider response body", text)
+
     def test_invalid_timestamps_do_not_break_status_command(self):
         for timestamp in (True, float("nan"), float("inf"), float("-inf"),
                           10**100, -10**100, "123", object()):
