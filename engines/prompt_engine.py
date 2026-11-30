@@ -254,6 +254,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     rotate_180 = _matches(text, (
         r"\b180\s*(?:grad|°)? drehen\b",
+        r"\bum 180\s*(?:grad|°)\b",
         r"\bum 180 grad drehen\b",
         r"\brotate 180\b",
     ))
