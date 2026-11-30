@@ -214,18 +214,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Qualitätsprofile nutzen ausschließlich feste, geprüfte CRF-Werte.
     quality_profiles = (
         (16, (
-            r"\\b(?:höchste|maximale) qualität\\b",
-            r"\\bbest quality\\b",
-            r"\\bmax(?:imum)? quality\\b",
-            r"\\bsehr hohe qualität\\b",
+            r"\b(?:höchste|maximale) qualität\b",
+            r"\bbest quality\b",
+            r"\bmax(?:imum)? quality\b",
+            r"\bsehr hohe qualität\b",
         )),
         (22, (
-            r"\\bausgewogene qualität\\b",
-            r"\\bbalanced quality\\b",
+            r"\bausgewogene qualität\b",
+            r"\bbalanced quality\b",
         )),
         (28, (
-            r"\\b(?:kleinere datei|dateigröße reduzieren|dateigroesse reduzieren)\\b",
-            r"\\b(?:small(?:er)? file|reduce file size|compress video)\\b",
+            r"\b(?:kleinere datei|dateigröße reduzieren|dateigroesse reduzieren)\b",
+            r"\b(?:small(?:er)? file|reduce file size|compress video)\b",
         )),
     )
     requested_quality = [
