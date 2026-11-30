@@ -184,7 +184,15 @@ async def compress_for_delivery(output: Path) -> Path | None:
     )
 
     try:
-        for crf in (23, 25, 27):
+        compression_profiles = (
+            (23, "128k"),
+            (25, "128k"),
+            (27, "96k"),
+            (30, "64k"),
+            (33, "64k"),
+            (36, "48k"),
+        )
+        for crf, audio_bitrate in compression_profiles:
             _cleanup_compressed_copy(compressed, "compression")
 
             process = await asyncio.create_subprocess_exec(
@@ -196,7 +204,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 "-preset", "veryfast",
                 "-crf", str(crf),
                 "-c:a", "aac",
-                "-b:a", "128k",
+                "-b:a", audio_bitrate,
                 "-movflags", "+faststart",
                 str(compressed),
                 stdout=asyncio.subprocess.DEVNULL,
@@ -246,8 +254,8 @@ async def compress_for_delivery(output: Path) -> Path | None:
             if compressed.stat().st_size <= MAX_UPLOAD_BYTES:
                 return compressed
 
-        raise RuntimeError(
-            "Video konnte nicht unter das Upload-Limit komprimiert werden"
+        raise PermanentDeliveryError(
+            "Video bleibt auch nach sechs Komprimierungsstufen größer als das Telegram-Upload-Limit"
         )
 
     except BaseException:
