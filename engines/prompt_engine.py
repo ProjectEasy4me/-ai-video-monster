@@ -415,17 +415,22 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Horizontal spiegeln
     if _matches(text, (
         r"\bhorizontal spiegeln\b",
+        r"\bspiegle? (?:das )?(?:video )?horizontal\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\b",
         r"\bspiegeln (?:von )?links nach rechts\b",
-        r"\bflip horizontally\b",
-        r"\bmirror horizontally\b",
+        r"\bflip (?:the )?(?:video )?horizontally\b",
+        r"\bmirror (?:the )?(?:video )?horizontally\b",
     )):
         add_video("Horizontal spiegeln", "hflip")
 
     # Vertikal spiegeln
     if _matches(text, (
         r"\bvertikal spiegeln\b",
+        r"\bspiegle? (?:das )?(?:video )?vertikal\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\b",
         r"\bauf den kopf stellen\b",
-        r"\bflip vertically\b",
+        r"\bflip (?:the )?(?:video )?vertically\b",
+        r"\bmirror (?:the )?(?:video )?vertically\b",
     )):
         add_video("Vertikal spiegeln", "vflip")
 
