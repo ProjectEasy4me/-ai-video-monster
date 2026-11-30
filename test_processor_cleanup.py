@@ -106,6 +106,32 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
                 render.assert_not_awaited()
+    async def test_reverse_playback_accepts_silent_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "silent-reverse.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30"},
+            }
+
+            async def render_silent(**kwargs):
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                self.assertIn("reverse", kwargs["video_filters"])
+                self.assertEqual(kwargs["audio_filters"], [])
+                return {"success": True, "metadata": {"streams": [{"codec_type": "video"}]}}
+
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=render_silent
+            ):
+                output = await processor.process_video_job({
+                    "id": "silent-reverse",
+                    "prompt": "Video rückwärts abspielen",
+                    "input_path": str(source),
+                })
+            self.assertTrue(Path(output).is_file())
+
     def test_output_audio_is_required_when_source_audio_should_be_kept(self):
         metadata = {"streams": [{"codec_type": "video"}, {"codec_type": "audio"}]}
         processor._validate_output_audio(metadata, expected_audio=True)
