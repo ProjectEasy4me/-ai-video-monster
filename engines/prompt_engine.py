@@ -462,7 +462,20 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Geschwindigkeit
     speed = 1.0
-    speed_match = re.search(r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bzeitlupe\s*)(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)", text)
+    speed_pattern = (
+        r"(?:\bx\s*|\bgeschwindigkeit\s*(?:auf\s*)?|\btempo\s*(?:auf\s*)?|\bzeitlupe\s*)"
+        r"(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*-?\s*(?:x\b|fach\b)"
+    )
+    speed_matches = list(re.finditer(speed_pattern, text))
+    speed_match = speed_matches[0] if speed_matches else None
+    requested_speeds = {
+        round(float(match.group(1) or match.group(2).replace(",", ".")), 3)
+        for match in speed_matches
+    }
+    if len(requested_speeds) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich"
+        )
 
     if speed_match:
         raw_speed = speed_match.group(1) or speed_match.group(2)
