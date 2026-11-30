@@ -239,6 +239,33 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaisesRegex(RuntimeError, "Statusantwort|Auftragsstatus"):
                             await generate_video("Test prompt", "unused.mp4")
 
+    async def test_polling_does_not_make_request_after_deadline(self):
+        async def fake_to_thread(function, *args):
+            self.assertEqual(args[0], "POST")
+            return {"video_id": "valid-id"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "engines.agnes_engine.asyncio.to_thread",
+                side_effect=fake_to_thread,
+            ) as to_thread:
+                with patch(
+                    "engines.agnes_engine.asyncio.sleep",
+                    new_callable=AsyncMock,
+                ) as sleep:
+                    with patch(
+                        "engines.agnes_engine.time.monotonic",
+                        side_effect=[0.0, 0.0, 1.0],
+                    ):
+                        with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                            await generate_video(
+                                "Test prompt",
+                                Path(directory) / "video.mp4",
+                                timeout=1,
+                            )
+            to_thread.assert_awaited_once()
+            sleep.assert_awaited_once_with(1)
+
     async def test_completed_response_requires_string_video_url(self):
         for value in (None, 123, [], "  "):
             with self.subTest(value=value):
