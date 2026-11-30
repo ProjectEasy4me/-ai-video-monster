@@ -130,7 +130,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 aspect_ratio=aspect_ratio,
                 size=(
                     "1080P"
-                    if options["width"] >= 1920 or options["height"] >= 1920
+                    if "1080p-Ausgabe" in options["recognized"]
                     else "720P"
                 ),
             )
