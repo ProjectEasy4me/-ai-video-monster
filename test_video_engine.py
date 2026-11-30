@@ -555,6 +555,27 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         graph = captured["command"][captured["command"].index("-vf") + 1]
         self.assertIn("color=white", graph)
 
+    async def test_hardware_encoder_bitrate_tracks_quality_profile(self):
+        for crf, expected_bitrate in ((16, "14M"), (19, "10M"), (22, "7M"), (28, "4M")):
+            with self.subTest(crf=crf):
+                command = _build_command(
+                    self.source,
+                    self.output,
+                    [],
+                    [],
+                    1080,
+                    1920,
+                    30,
+                    1.0,
+                    False,
+                    "h264_mediacodec",
+                    crf,
+                    0.0,
+                    None,
+                )
+                bitrate_index = command.index("-b:v") + 1
+                self.assertEqual(command[bitrate_index], expected_bitrate)
+
     async def test_reverse_filters_are_allowlisted(self):
         command = _build_command(
             self.source,
