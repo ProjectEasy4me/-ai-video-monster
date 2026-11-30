@@ -503,23 +503,26 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Horizontal spiegeln", "hflip")
 
-    # Schärfen
-    if _matches(text, (
+    # Schärfen und Weichzeichnen sind gegensätzliche Bearbeitungen.
+    sharpen_requested = _matches(text, (
         r"\bschärfer\b",
         r"\bschaerfer\b",
         r"\bschärfen\b",
         r"\bschärfe\b",
         r"\bsharpen\b",
-    )):
-        add_video("Schärfen", "unsharp=5:5:0.8:3:3:0")
-
-    # Weichzeichnen
-    if _matches(text, (
+    ))
+    blur_requested = _matches(text, (
         r"\bweichzeichnen\b",
         r"\bunscharf\b",
         r"\bblur\b",
         r"\bsoft focus\b",
-    )):
+    ))
+    if sharpen_requested and blur_requested:
+        unsupported.append("Schärfen und Weichzeichnen widersprechen sich")
+        recognized.append("Widersprüchliche Schärfeeffekte erkannt")
+    elif sharpen_requested:
+        add_video("Schärfen", "unsharp=5:5:0.8:3:3:0")
+    elif blur_requested:
         add_video("Weichzeichnen", "gblur=sigma=2")
 
     # Vignette
