@@ -123,6 +123,59 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
     def test_silent_output_is_valid_when_no_audio_is_expected(self):
         metadata = {"streams": [{"codec_type": "video"}]}
         processor._validate_output_audio(metadata, expected_audio=False)
+    async def test_processor_rejects_output_when_source_audio_was_lost(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "audio.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            input_metadata = {
+                "streams": [
+                    {"codec_type": "video", "width": 640, "height": 480},
+                    {"codec_type": "audio"},
+                ],
+                "format": {"duration": "30"},
+            }
+            async def render_without_audio(**kwargs):
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [{"codec_type": "video"}]}}
+            with patch.object(processor, "probe_video", return_value=input_metadata), patch.object(
+                processor, "render_video", side_effect=render_without_audio
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Audiospur fehlt"):
+                    await processor.process_video_job({
+                        "id": "lost-audio",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+            self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
+
+    async def test_processor_rejects_audio_that_should_have_been_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "audio.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            input_metadata = {
+                "streams": [
+                    {"codec_type": "video", "width": 640, "height": 480},
+                    {"codec_type": "audio"},
+                ],
+                "format": {"duration": "30"},
+            }
+            async def render_with_audio(**kwargs):
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [
+                    {"codec_type": "video"}, {"codec_type": "audio"}
+                ]}}
+            with patch.object(processor, "probe_video", return_value=input_metadata), patch.object(
+                processor, "render_video", side_effect=render_with_audio
+            ):
+                with self.assertRaisesRegex(RuntimeError, "unerwartet eine Audiospur"):
+                    await processor.process_video_job({
+                        "id": "audio-not-removed",
+                        "prompt": "Ton entfernen",
+                        "input_path": str(source),
+                    })
+            self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
     async def test_video_over_ten_minutes_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "long.mp4"
