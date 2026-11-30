@@ -93,6 +93,24 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_generic_landscape_conflicts_with_portrait_aspect_ratio(self):
+        for prompt in (
+            "Bitte im Querformat exportieren, Seitenverhältnis 4:5",
+            "Landscape video mit 9:16",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn(
+                    "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
+                    result["unsupported"],
+                )
+
+    def test_generic_landscape_still_accepts_classic_4_by_3(self):
+        result = parse_prompt("Klassisches Querformat 4:3")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1440, 1080))
+
     def test_repeated_identical_output_aspect_ratio_is_accepted(self):
         result = parse_prompt("Exportiere 9:16 und im Hochformat 9:16")
         self.assertEqual(result["status"], "ready")
