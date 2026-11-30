@@ -404,6 +404,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["speed"], 2.0)
 
+    def test_output_dimensions_are_not_misread_as_speed(self):
+        for prompt in ("Exportiere in 1080x1920", "Exportiere in 1920×1080"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["speed"], 1.0)
+                self.assertNotIn(
+                    "Geschwindigkeit muss zwischen 0,1 und 4,0 liegen",
+                    result["unsupported"],
+                )
+
     def test_conflicting_speed_requests_are_rejected(self):
         result = parse_prompt("Video auf 2x und danach auf 0,5x Geschwindigkeit")
         self.assertEqual(result["status"], "partial")
