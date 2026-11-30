@@ -31,6 +31,25 @@ class VideoUploadValidationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_video_metadata(mime_type, 100, 2048)
 
+    def test_accepts_valid_mime_parameters(self):
+        validate_video_metadata('video/mp4; codecs="avc1.640028"; profile=main', 100, 2048)
+        validate_video_metadata("video/webm; charset=utf-8", 100, 2048)
+
+    def test_rejects_malformed_mime_parameters(self):
+        for mime_type in (
+            "video/mp4;",
+            "video/mp4; codecs",
+            "video/mp4; =avc1",
+            "video/mp4; codecs=",
+            'video/mp4; codecs="unterminated',
+            "video/mp4; codecs=avc1 extra",
+            "video/mp4; codecs=avc1\\r\\nX-Injected: yes",
+            "video/mp4; codecs=avc1; codecs=vp9; bad parameter",
+        ):
+            with self.subTest(mime_type=mime_type):
+                with self.assertRaises(ValueError):
+                    validate_video_metadata(mime_type, 100, 2048)
+
     def test_rejects_non_video_metadata(self):
         with self.assertRaises(ValueError):
             validate_video_metadata("application/pdf", 1024, 2048)
