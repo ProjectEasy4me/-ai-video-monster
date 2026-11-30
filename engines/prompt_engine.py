@@ -314,8 +314,6 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bgrayscale\b",
         r"\bs/w\b",
     ))
-    if grayscale_requested:
-        add_video("Schwarz-Weiß", "hue=s=0")
 
     # Gegensätzliche Bildkorrekturen erkennen, statt still eine Richtung zu wählen.
     brighter_requested = _matches(text, (
@@ -407,8 +405,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bkühles licht\b", r"\bkuehles licht\b",
         r"\bcool color(?:s)?\b", r"\bbläulicher look\b",
     ))
-    if warm_requested and cool_requested:
-        unsupported.append("Widersprüchliche warme und kühle Farbtemperatur")
+    # Farblooks sind alternative Grundstile und dürfen nicht gestapelt werden.
+    sepia_requested = _matches(text, (
+        r"\bsepia\b",
+        r"\bsepiaton\b",
+        r"\bretro[- ]?look\b",
+    ))
+    requested_color_looks = sum((grayscale_requested, warm_requested, cool_requested, sepia_requested))
+    if requested_color_looks > 1:
+        unsupported.append("Mehrere unterschiedliche Farblooks im selben Auftrag widersprechen sich")
+        recognized.append("Widersprüchliche Farblooks erkannt")
+    elif grayscale_requested:
+        add_video("Schwarz-Weiß", "hue=s=0")
     elif warm_requested:
         add_video(
             "Warmer Farbton",
@@ -419,13 +427,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Kühler Farbton",
             "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
         )
-
-    # Sepia / Retro-Farbton
-    if _matches(text, (
-        r"\bsepia\b",
-        r"\bsepiaton\b",
-        r"\bretro[- ]?look\b",
-    )):
+    elif sepia_requested:
         add_video(
             "Sepia-Retro-Look",
             "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
