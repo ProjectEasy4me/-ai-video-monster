@@ -892,5 +892,27 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
 
 
+
+    def test_natural_brightness_verbs_are_supported(self):
+        cases = (
+            ("Video aufhellen", "eq=brightness=0.08"),
+            ("Bitte die Aufnahme abdunkeln", "eq=brightness=-0.08"),
+            ("Make the footage brighter", "eq=brightness=0.08"),
+            ("Dim the video", "eq=brightness=-0.08"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+
+    def test_opposing_natural_brightness_verbs_conflict(self):
+        result = parse_prompt("Video aufhellen und anschließend abdunkeln")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("Widersprüchliche Anweisungen zur Helligkeit", result["unsupported"])
+        self.assertNotIn("eq=brightness=0.08", result["video_filters"])
+        self.assertNotIn("eq=brightness=-0.08", result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
