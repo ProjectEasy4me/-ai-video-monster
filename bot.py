@@ -227,7 +227,7 @@ async def retry_delivery_command(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    if not context.args:
+    if len(context.args) != 1:
         await update.effective_message.reply_text(
             "Nutzung: /retrydelivery AUFTRAGSNUMMER"
         )
