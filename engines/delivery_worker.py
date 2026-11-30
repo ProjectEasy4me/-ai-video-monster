@@ -118,6 +118,20 @@ class DeliveryWorker:
             # Retention-Bereinigung erhalten (erneuter Download/Support).
 
         except asyncio.CancelledError:
+            if not sent:
+                try:
+                    database.fail_delivery(
+                        job_id,
+                        self.worker_id,
+                        "Versand durch Worker-Stopp unterbrochen",
+                        retry_delay_seconds=0,
+                        retry_on_error=True,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Versandauftrag konnte beim Abbruch nicht freigegeben werden: %s",
+                        job_id,
+                    )
             raise
         except Exception as exc:
             logger.exception("Versand fehlgeschlagen: %s", job_id)
