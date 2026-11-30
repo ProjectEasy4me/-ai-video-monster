@@ -59,7 +59,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 return "https://127.0.0.1/redirected.mp4"
 
         with tempfile.TemporaryDirectory() as directory:
-            with patch("engines.agnes_engine.urlopen", return_value=FakeResponse()):
+            with patch("engines.agnes_engine._safe_urlopen", return_value=FakeResponse()):
                 with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
