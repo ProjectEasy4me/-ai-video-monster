@@ -379,5 +379,23 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["pad_color"], "white")
 
 
+    def test_instagram_feed_prompt_selects_four_by_five(self):
+        for prompt in (
+            "Bitte im 4:5 Format exportieren",
+            "Instagram Feed Format",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), (1080, 1350))
+                self.assertIn("Instagram-Feed 4:5", result["recognized"])
+
+    def test_classic_landscape_prompt_selects_four_by_three(self):
+        result = parse_prompt("Bitte im klassischen Querformat 4:3 exportieren")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1440, 1080))
+        self.assertIn("Querformat 4:3", result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
