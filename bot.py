@@ -50,18 +50,22 @@ MAX_PROMPT_LENGTH = 4000
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    ai_video_help = (
+        "🤖 KI-Video erstellen:\\n"
+        "Schicke einen Textprompt ohne Video.\\n\\n"
+        if os.getenv("AGNES_API_KEY")
+        else "🤖 KI-Videoerstellung ist aktuell nicht eingerichtet.\\n\\n"
+    )
     await update.message.reply_text(
-        "🔥 AI VIDEO MONSTER\n\n"
-        "🎬 Videobearbeitung:\n"
-        "Schicke mir ein Video und beschreibe deinen gewünschten Edit.\n\n"
-        "🤖 KI-Video erstellen:\n"
-        "Schicke einfach einen Textprompt ohne Video.\n\n"
-        "Dein Auftrag wird automatisch verarbeitet.\n\n"
-        "Mit /status siehst du deine letzten Aufträge.\n"
-        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
+        "🔥 AI VIDEO MONSTER\\n\\n"
+        "🎬 Videobearbeitung:\\n"
+        "Schicke mir ein Video und beschreibe deinen gewünschten Edit.\\n\\n"
+        + ai_video_help
+        + "Dein Auftrag wird automatisch verarbeitet.\\n\\n"
+        "Mit /status siehst du deine letzten Aufträge.\\n"
+        "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab."
     )
-
 
 async def receive_video(
     update: Update,
