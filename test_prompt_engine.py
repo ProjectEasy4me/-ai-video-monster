@@ -254,6 +254,20 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "unsupported")
         self.assertTrue(any("Schnittbereich" in item for item in result["unsupported"]))
 
+    def test_conflicting_trim_ranges_are_reported(self):
+        result = parse_prompt("Schneide von 5 bis 20 Sekunden und von 30 bis 40 Sekunden")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Schnittbereiche im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_identical_trim_ranges_are_accepted(self):
+        result = parse_prompt("Schneide von 5 bis 20 Sekunden und von 5 bis 20 Sekunden")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_start_seconds"], 5.0)
+        self.assertEqual(result["trim_end_seconds"], 20.0)
+
     def test_explicit_speed_multiplier_still_works(self):
         result = parse_prompt("Bitte 2x schneller")
         self.assertEqual(result["status"], "ready")
