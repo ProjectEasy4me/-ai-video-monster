@@ -415,7 +415,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             destination = Path(directory) / "video.mp4"
             response = FakeResponse(
                 [b"chunked", b"-video"],
-                {"Transfer-Encoding": "chunked"},
+                {"Transfer-Encoding": " CHUNKED "},
             )
             with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 agnes_engine._download(
@@ -442,6 +442,21 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     )
             self.assertTrue(response.closed)
             self.assertEqual(destination.read_bytes(), b"previous-valid-video")
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+
+    def test_rejects_empty_video_and_removes_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "leere Videodatei"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        destination,
+                    )
+            self.assertTrue(response.closed)
+            self.assertFalse(destination.exists())
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
 
