@@ -64,7 +64,7 @@ def _safe_urlopen(request, timeout: int, *, allow_cross_host: bool = True):
     return opener.open(request, timeout=timeout)
 
 
-def _request(method: str, url: str, key: str, payload=None):
+def _request(method: str, url: str, key: str, payload=None, timeout: float = 90):
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -82,7 +82,7 @@ def _request(method: str, url: str, key: str, payload=None):
     )
 
     try:
-        with _safe_urlopen(request, timeout=90, allow_cross_host=False) as response:
+        with _safe_urlopen(request, timeout=timeout, allow_cross_host=False) as response:
             body = response.read(MAX_API_RESPONSE_BYTES + 1)
             if len(body) > MAX_API_RESPONSE_BYTES:
                 raise ValueError("Agnes-API-Antwort überschreitet 1 MB.")
@@ -285,11 +285,15 @@ async def generate_video(
         if time.monotonic() - started >= timeout:
             break
 
+        # Keep each network poll bounded by the remaining overall generation time.
+        request_timeout = min(90.0, remaining)
         result = await asyncio.to_thread(
             _request,
             "GET",
             poll_url,
             key,
+            None,
+            request_timeout,
         )
 
         if not isinstance(result, dict):
