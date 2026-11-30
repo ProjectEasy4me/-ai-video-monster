@@ -359,5 +359,25 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["fit_mode"], "crop")
 
 
+    def test_letterbox_color_prompts_select_safe_presets(self):
+        cases = (
+            ("Vollständig einpassen mit weißen Balken", "white"),
+            ("Vollständig einpassen mit grauen Balken", "gray"),
+            ("Vollständig einpassen mit schwarzen Balken", "black"),
+            ("Fit video with white bars", "white"),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["fit_mode"], "fit")
+                self.assertEqual(result["pad_color"], expected)
+
+    def test_letterbox_color_alone_enables_fit_mode(self):
+        result = parse_prompt("Bitte mit weißen Balken exportieren")
+        self.assertEqual(result["fit_mode"], "fit")
+        self.assertEqual(result["pad_color"], "white")
+
+
 if __name__ == "__main__":
     unittest.main()
