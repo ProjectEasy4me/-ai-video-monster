@@ -703,10 +703,10 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60):
         raise ValueError("error muss eine Zeichenkette sein")
     if (
         type(retry_delay_seconds) is not int
-        or not 0 <= retry_delay_seconds <= 3_600
+        or not 0 <= retry_delay_seconds <= 60
     ):
         raise ValueError(
-            "retry_delay_seconds muss eine ganze Zahl zwischen 0 und 3600 Sekunden sein"
+            "retry_delay_seconds muss eine ganze Zahl zwischen 0 und 60 Sekunden sein"
         )
     now = time.time()
     with transaction() as db:
