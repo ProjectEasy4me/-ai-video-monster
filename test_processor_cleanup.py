@@ -541,6 +541,27 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         else:
                             os.environ["AGNES_API_KEY"] = old_key
 
+    async def test_t2v_rejects_extremely_large_duration_without_overflow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "4 bis 12 ganzen Sekunden"):
+                        await processor.process_video_job({
+                            "id": "t2v-duration-huge",
+                            "prompt": f"Create a {'9' * 1000}-second video in 16:9",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_rejects_fractional_second_duration(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
