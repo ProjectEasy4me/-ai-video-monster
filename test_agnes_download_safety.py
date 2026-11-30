@@ -410,5 +410,40 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                             )
 
 
+    def test_accepts_valid_chunked_transfer_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"chunked", b"-video"],
+                {"Transfer-Encoding": "chunked"},
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4",
+                    destination,
+                )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"chunked-video")
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_failed_download_preserves_existing_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-valid-video")
+            response = FakeResponse(
+                [b"truncated"],
+                {"Content-Length": "100"},
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "unvollständig"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        destination,
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"previous-valid-video")
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+
 if __name__ == "__main__":
     unittest.main()
