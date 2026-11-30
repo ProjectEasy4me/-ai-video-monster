@@ -393,7 +393,7 @@ async def render_video(
     ]
     filters = [
         *rotation_filters,
-        f"scale={width}:{height}:force_original_aspect_ratio=increase",
+        f"scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=increase",
         f"crop={width}:{height}",
         "setsar=1",
         *remaining_filters,
