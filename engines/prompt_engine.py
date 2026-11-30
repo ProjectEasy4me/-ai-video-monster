@@ -302,6 +302,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
         )
 
+    # Horizontal spiegeln
+    if _matches(text, (
+        r"\\bhorizontal spiegeln\\b",
+        r"\\bspiegeln (?:von )?links nach rechts\\b",
+        r"\\bflip horizontally\\b",
+        r"\\bmirror horizontally\\b",
+    )):
+        add_video("Horizontal spiegeln", "hflip")
+
     # Vertikal spiegeln
     if _matches(text, (
         r"\bvertikal spiegeln\b",
