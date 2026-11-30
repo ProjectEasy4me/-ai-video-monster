@@ -24,6 +24,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "speed": 1.0,
         "trim_start_seconds": 0.0,
         "trim_end_seconds": None,
+        "trim_last_seconds": None,
         "remove_audio": False,
         "width": 1080,
         "height": 1920,
@@ -435,18 +436,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:erste[nr]?|first)\s*(\d+(?:[.,]\d+)?)\s*"
         r"(?:sekunden?|seconds?|s)\b"
     )
+    last_pattern = (
+        r"\b(?:letzten?|last)\s*(\d+(?:[.,]\d+)?)\s*"
+        r"(?:sekunden?|seconds?|s)\b"
+    )
     range_matches = list(re.finditer(range_pattern, text))
     first_matches = list(re.finditer(first_pattern, text))
+    last_matches = list(re.finditer(last_pattern, text))
     trim_requests = {
-        (
-            round(float(match.group(1).replace(",", ".")), 3),
-            round(float(match.group(2).replace(",", ".")), 3),
-        )
+        ("range", round(float(match.group(1).replace(",", ".")), 3),
+         round(float(match.group(2).replace(",", ".")), 3))
         for match in range_matches
     }
     trim_requests.update(
-        (0.0, round(float(match.group(1).replace(",", ".")), 3))
+        ("first", 0.0, round(float(match.group(1).replace(",", ".")), 3))
         for match in first_matches
+    )
+    trim_requests.update(
+        ("last", round(float(match.group(1).replace(",", ".")), 3))
+        for match in last_matches
     )
     if len(trim_requests) > 1:
         unsupported.append(
@@ -454,6 +462,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
     range_match = range_matches[0] if range_matches else None
     first_match = first_matches[0] if first_matches else None
+    last_match = last_matches[0] if last_matches else None
     if range_match:
         trim_start = float(range_match.group(1).replace(",", "."))
         trim_end = float(range_match.group(2).replace(",", "."))
@@ -472,6 +481,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if 0 < trim_end <= 600:
             result["trim_end_seconds"] = trim_end
             recognized.append(f"Erste {trim_end:g} Sekunden behalten")
+        else:
+            unsupported.append(
+                "Die Schnittdauer muss zwischen 0 und 600 Sekunden liegen"
+            )
+    elif last_match:
+        trim_last = float(last_match.group(1).replace(",", "."))
+        if 0 < trim_last <= 600:
+            result["trim_last_seconds"] = trim_last
+            recognized.append(f"Letzte {trim_last:g} Sekunden behalten")
         else:
             unsupported.append(
                 "Die Schnittdauer muss zwischen 0 und 600 Sekunden liegen"
