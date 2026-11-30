@@ -71,6 +71,11 @@ async def process_video_job(job: dict[str, Any]) -> str:
         # Text-zu-Video nutzt dieselbe Format-Erkennung wie die lokale
         # Bearbeitung. Das Flash-Modell akzeptiert maximal 12 Sekunden.
         options = parse_prompt(prompt)
+        if options["unsupported"]:
+            raise PermanentJobError(
+                "Text-zu-Video kann diese Vorgaben aktuell nicht zuverlässig umsetzen: "
+                + "; ".join(options["unsupported"])
+            )
 
         # Explizite Seitenverhältnisse müssen vor der Parser-Standardauswahl
         # geprüft werden. Unbekannte Formate dürfen nicht versehentlich als
@@ -123,7 +128,11 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 model="agnes-video-2.5-flash",
                 seconds=12,
                 aspect_ratio=aspect_ratio,
-                size="720P",
+                size=(
+                    "1080P"
+                    if options["width"] >= 1920 or options["height"] >= 1920
+                    else "720P"
+                ),
             )
         except BaseException:
             # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
