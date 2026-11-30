@@ -513,25 +513,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
     # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
     horizontal_mirror_requested = _matches(text, (
-        r"\\bhorizontal spiegeln\\b",
-        r"\\bspiegle? (?:das )?(?:video )?horizontal\\b",
-        r"\\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\\b",
-        r"\\bspiegeln (?:von )?links nach rechts\\b",
-        r"\\bflip (?:the )?(?:video )?horizontally\\b",
-        r"\\bmirror (?:the )?(?:video )?horizontally\\b",
+        r"\bhorizontal spiegeln\b",
+        r"\bspiegle? (?:das )?(?:video )?horizontal\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\b",
+        r"\bspiegeln (?:von )?links nach rechts\b",
+        r"\bflip (?:the )?(?:video )?horizontally\b",
+        r"\bmirror (?:the )?(?:video )?horizontally\b",
     ))
     vertical_mirror_requested = _matches(text, (
-        r"\\bvertikal spiegeln\\b",
-        r"\\bspiegle? (?:das )?(?:video )?vertikal\\b",
-        r"\\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\\b",
-        r"\\bauf den kopf stellen\\b",
-        r"\\bflip (?:the )?(?:video )?vertically\\b",
-        r"\\bmirror (?:the )?(?:video )?vertically\\b",
+        r"\bvertikal spiegeln\b",
+        r"\bspiegle? (?:das )?(?:video )?vertikal\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\b",
+        r"\bauf den kopf stellen\b",
+        r"\bflip (?:the )?(?:video )?vertically\b",
+        r"\bmirror (?:the )?(?:video )?vertically\b",
     ))
     generic_mirror_requested = _matches(text, (
-        r"\\bspiegel(?:n|e|st|t)?\\b",
-        r"\\bmirror\\b",
-        r"\\bflip horizontally\\b",
+        r"\bspiegel(?:n|e|st|t)?\b",
+        r"\bmirror\b",
+        r"\bflip horizontally\b",
     ))
     if horizontal_mirror_requested or (
         generic_mirror_requested and not vertical_mirror_requested
