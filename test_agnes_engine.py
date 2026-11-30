@@ -316,7 +316,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 ) as sleep:
                     with patch(
                         "engines.agnes_engine.time.monotonic",
-                        side_effect=[0.0, 0.0, 1.0],
+                        side_effect=[0.0, 1.0],
                     ):
                         with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
                             await generate_video(
