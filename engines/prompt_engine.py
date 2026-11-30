@@ -31,6 +31,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "fit_mode": "crop",
         "pad_color": "black",
         "fps": 30,
+        "crf": 19,
         "recognized": [],
         "unsupported": [],
     }
@@ -209,6 +210,36 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "gray": "Einpassung mit grauen Balken",
             "black": "Einpassung mit schwarzen Balken",
         }[color])
+
+    # Qualitätsprofile nutzen ausschließlich feste, geprüfte CRF-Werte.
+    quality_profiles = (
+        (16, (
+            r"\\b(?:höchste|maximale) qualität\\b",
+            r"\\bbest quality\\b",
+            r"\\bmax(?:imum)? quality\\b",
+            r"\\bsehr hohe qualität\\b",
+        )),
+        (22, (
+            r"\\bausgewogene qualität\\b",
+            r"\\bbalanced quality\\b",
+        )),
+        (28, (
+            r"\\b(?:kleinere datei|dateigröße reduzieren|dateigroesse reduzieren)\\b",
+            r"\\b(?:small(?:er)? file|reduce file size|compress video)\\b",
+        )),
+    )
+    requested_quality = [
+        crf for crf, patterns in quality_profiles
+        if _matches(text, patterns)
+    ]
+    if len(set(requested_quality)) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Qualitätsprofile im selben Auftrag sind widersprüchlich"
+        )
+        recognized.append("Widersprüchliche Qualitätsprofile erkannt")
+    elif requested_quality:
+        result["crf"] = requested_quality[0]
+        recognized.append(f"Qualitätsprofil CRF {result['crf']}")
 
     # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
     fps_matches = list(re.finditer(
