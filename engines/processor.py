@@ -77,6 +77,27 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 + "; ".join(options["unsupported"])
             )
 
+        # Agnes übernimmt nur Prompt, Seitenverhältnis und die Modellauflösung.
+        # Lokale FFmpeg-Bearbeitungen dürfen bei Text-zu-Video nicht unbemerkt
+        # als ausgeführt gelten.
+        local_only_requested = (
+            bool(options["video_filters"])
+            or bool(options["audio_filters"])
+            or options["speed"] != 1.0
+            or options["remove_audio"]
+            or options["trim_start_seconds"] != 0
+            or options["trim_end_seconds"] is not None
+            or options.get("trim_last_seconds") is not None
+            or any(item.endswith("FPS") for item in options["recognized"])
+            or options["fit_mode"] != "crop"
+            or options["pad_color"] != "black"
+        )
+        if local_only_requested:
+            raise PermanentJobError(
+                "Diese Bearbeitung wird bei Text-zu-Video noch nicht unterstützt. "
+                "Agnes kann hier nur den Textprompt, das Seitenverhältnis und 720p/1080p umsetzen."
+            )
+
         # Explizite Seitenverhältnisse müssen vor der Parser-Standardauswahl
         # geprüft werden. Unbekannte Formate dürfen nicht versehentlich als
         # Hochformat interpretiert werden.
