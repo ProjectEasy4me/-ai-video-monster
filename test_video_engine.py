@@ -2,9 +2,9 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
-from engines.video_engine import render_video, probe_video, _run
+from engines.video_engine import render_video, probe_video, _run, _build_command
 
 
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
@@ -556,19 +556,26 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("color=white", graph)
 
     async def test_reverse_filters_are_allowlisted(self):
-        with patch("engines.video_engine._run", new=AsyncMock()) as run:
-            await render_video(
-                self.source,
-                self.output,
-                video_filters=["reverse"],
-                audio_filters=["areverse"],
-            )
-        command = run.await_args.args[0]
+        command = _build_command(
+            self.source,
+            self.output,
+            ["reverse"],
+            ["areverse"],
+            1080,
+            1920,
+            30,
+            1.0,
+            False,
+            "libx264",
+            19,
+            0.0,
+            None,
+        )
         self.assertIn("reverse", command)
         self.assertIn("areverse", command)
 
     async def test_reverse_filter_injection_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "Nicht erlaubter Video-Filter"):
+        with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(self.source, self.output, video_filters=["reverse=bad"])
 
     async def test_invalid_pad_color_is_rejected(self):
