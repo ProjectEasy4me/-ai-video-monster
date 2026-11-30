@@ -29,6 +29,14 @@ def validate_video_metadata(
     header = mime_type.strip() if isinstance(mime_type, str) else ""
     if not header or not _VIDEO_MIME.fullmatch(header):
         raise ValueError("Die Datei muss ein Video sein.")
+    parameter_names = re.findall(
+        rf";[ \\t]*({_TOKEN})[ \\t]*=",
+        header[len("video/"):],
+        flags=re.ASCII | re.IGNORECASE,
+    )
+    normalized_names = [name.casefold() for name in parameter_names]
+    if len(normalized_names) != len(set(normalized_names)):
+        raise ValueError("Doppelte MIME-Parameter sind nicht zulässig.")
     if file_size is not None:
         if not isinstance(file_size, int) or isinstance(file_size, bool) or file_size < 0:
             raise ValueError("Ungültige Videogröße.")
