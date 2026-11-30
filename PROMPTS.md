@@ -12,6 +12,8 @@ Diese Anleitung beschreibt die aktuell lokal unterstützten Bearbeitungen. Schre
 | Instagram-Feed 4:5 | `Bitte im Instagram Feed 4:5 exportieren` |
 | Hochformat 3:4 | `Bitte im 3:4 Format exportieren` |
 | Querformat 4:3 | `Bitte im klassischen Querformat 4:3 exportieren` |
+| Querformat 3:2 | `Bitte im 3:2 Format exportieren` |
+| Hochformat 2:3 | `Bitte im 2:3 Format exportieren` |
 | 720p | `Bitte in 720p exportieren` |
 | 1080p | `Bitte in 1080p Full HD exportieren` |
 
