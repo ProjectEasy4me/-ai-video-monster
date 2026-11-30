@@ -63,9 +63,34 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         + ai_video_help
         + "Dein Auftrag wird automatisch verarbeitet.\\n\\n"
         "Mit /status siehst du deine letzten Aufträge.\\n"
+        "Mit /capabilities siehst du alle verfügbaren Funktionen.\\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab."
     )
+
+async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🧰 AI VIDEO MONSTER – Funktionen\\n\\n"
+        "✅ Aktuell verfügbar (lokale Videobearbeitung):\\n"
+        "• Zuschneiden und vollständiges Einpassen mit Balken\\n"
+        "• Auflösung: 720p und 1080p; Hochkant, Querformat und Quadrat\\n"
+        "• Geschwindigkeit, Rückwärtswiedergabe und Drehen\\n"
+        "• Horizontal spiegeln und Video trimmen\\n"
+        "• Helligkeit, Kontrast, Sättigung und Farbtemperatur\\n"
+        "• Sepia/Retro, Ein- und Ausblenden\\n"
+        "• Ton stummschalten, Lautstärke und Normalisierung\\n"
+        "• Qualitätsprofile und Dateigrößen-Optimierung\\n\\n"
+        "🛠️ Noch nicht als echte KI-Funktion verfügbar:\\n"
+        "• Objekte/Fahrzeuge umbauen oder Personen verfolgen\\n"
+        "• Hintergrund per KI austauschen oder entfernen\\n"
+        "• Musik, Soundeffekte und KI-Sprecher erzeugen\\n"
+        "• Untertitel automatisch erstellen/übersetzen\\n"
+        "• KI-Video verlängern, Szenen generieren oder Lip-Sync\\n"
+        "• KI-Upscaling, Stabilisierung und Zwischenbilder\\n\\n"
+        "Text-zu-Video benötigt zusätzlich einen eingerichteten "
+        "AGNES_API_KEY. Mit /status siehst du deine Aufträge."
+    )
+
 
 async def receive_video(
     update: Update,
@@ -381,6 +406,7 @@ def main():
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CommandHandler("canceljob", cancel_job_command))
     app.add_handler(CommandHandler("status", status))
+    app.add_handler(CommandHandler("capabilities", capabilities))
 
     app.add_handler(
         MessageHandler(
