@@ -88,8 +88,11 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Untertitel automatisch erstellen/übersetzen\n"
         "• KI-Video verlängern, Szenen generieren oder Lip-Sync\n"
         "• KI-Upscaling, Stabilisierung und Zwischenbilder\n\n"
-        "Text-zu-Video benötigt zusätzlich einen eingerichteten "
-        "AGNES_API_KEY. Mit /status siehst du deine Aufträge."
+        "Text-zu-Video (mit AGNES_API_KEY): 4–12 Sekunden, 720p/1080p "
+        "und 9:16, 16:9 oder 1:1. Ausdrücklich angeforderte Dauer und "
+        "Auflösung werden übernommen; nicht unterstützte lokale Filter/FPS "
+        "werden nicht stillschweigend ignoriert.\n"
+        "Mit /status siehst du deine Aufträge."
     )
 
 
