@@ -456,6 +456,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": "",
                     })
                 self.assertEqual(generate.await_args.kwargs["size"], "1080P")
+                self.assertEqual(generate.await_args.kwargs["model"], "agnes-video-2.5")
             finally:
                 if old_key is None:
                     os.environ.pop("AGNES_API_KEY", None)
