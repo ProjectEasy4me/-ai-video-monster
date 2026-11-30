@@ -88,6 +88,24 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_audio_edit_is_rejected_when_source_has_no_audio_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "silent.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30"},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video"
+            ) as render:
+                with self.assertRaisesRegex(PermanentJobError, "keine Audiospur"):
+                    await processor.process_video_job({
+                        "id": "silent-audio-edit",
+                        "prompt": "Ton normalisieren",
+                        "input_path": str(source),
+                    })
+                render.assert_not_awaited()
     async def test_video_over_ten_minutes_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "long.mp4"
