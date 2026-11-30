@@ -238,6 +238,14 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     trim_start = options["trim_start_seconds"]
     trim_end = options["trim_end_seconds"]
+    trim_last = options.get("trim_last_seconds")
+    if trim_last is not None:
+        if trim_last > duration:
+            raise PermanentJobError(
+                "Der gewünschte letzte Schnittbereich ist länger als das Eingabevideo."
+            )
+        trim_start = duration - trim_last
+        trim_end = duration
     if trim_start >= duration or (
         trim_end is not None and (trim_end > duration or trim_end <= trim_start)
     ):
