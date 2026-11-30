@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ipaddress
 import logging
 import os
 import time
@@ -65,10 +66,35 @@ def _request(method: str, url: str, key: str, payload=None):
         raise
 
 
+def _validate_public_https_url(url: str, description: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        # Accessing .port also validates malformed port syntax.
+        parsed.port
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Ungültige {description}.") from exc
+
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or parsed.username
+        or parsed.password
+        or hostname.rstrip(".").lower() == "localhost"
+        or hostname.rstrip(".").lower().endswith((".localhost", ".local", ".internal"))
+    ):
+        raise ValueError(f"Agnes lieferte keine sichere öffentliche HTTPS-Adresse ({description}).")
+
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        return
+    if not address.is_global:
+        raise ValueError(f"Agnes lieferte eine nicht öffentliche IP-Adresse ({description}).")
+
+
 def _download(url: str, destination: Path):
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("Agnes lieferte keine sichere HTTPS-Video-URL.")
+    _validate_public_https_url(url, "Video-URL")
 
     request = Request(
         url,
@@ -83,14 +109,7 @@ def _download(url: str, destination: Path):
         with urlopen(request, timeout=600) as response:
             # urllib follows redirects automatically; validate the final URL too.
             final_url = response.geturl() if hasattr(response, "geturl") else url
-            final = urlsplit(final_url)
-            if (
-                final.scheme != "https"
-                or not final.hostname
-                or final.username
-                or final.password
-            ):
-                raise ValueError("Unsichere Weiterleitung bei der Video-URL.")
+            _validate_public_https_url(final_url, "Weiterleitungsziel")
             declared_size = response.headers.get("Content-Length")
             if declared_size:
                 try:
@@ -166,14 +185,7 @@ async def generate_video(
     if type(seconds) is not int:
         raise ValueError("Die Videodauer muss eine ganze Zahl sein.")
 
-    api_base = urlsplit(API_BASE)
-    if (
-        api_base.scheme != "https"
-        or not api_base.hostname
-        or api_base.username
-        or api_base.password
-    ):
-        raise ValueError("AGNES_API_BASE muss eine sichere HTTPS-Adresse sein.")
+    _validate_public_https_url(API_BASE, "AGNES_API_BASE")
 
     if model not in (
         "agnes-video-2.5-flash",
