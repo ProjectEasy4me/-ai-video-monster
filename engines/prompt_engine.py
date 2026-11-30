@@ -159,6 +159,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif unsupported_fps:
         unsupported.append("Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt")
 
+    # Rückwärtswiedergabe mit den festen FFmpeg-Filtern für Bild und Ton.
+    if _matches(text, (
+        r"\b(?:rückwärts|rueckwärts|rueckwaerts|reverse)\b.*\b(?:video|clip|abspielen)\b",
+        r"\b(?:video|clip)\b.*\b(?:rückwärts|rueckwärts|rueckwaerts|reverse)\b",
+        r"\breverse video\b",
+    )):
+        add_video("Video rückwärts abspielen", "reverse")
+        add_audio("Ton rückwärts abspielen", "areverse")
+
     # Bilddrehung: vor Skalierung und Zuschnitt anwenden.
     if _matches(text, (
         r"\b90\s*(?:grad|°)?\s*(?:rechts|im uhrzeigersinn) drehen\b",
@@ -576,7 +585,6 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         (r"\b(?:hochskalieren|upscalen|upscale|super resolution)\b|\b(?:4k|8k)\b.*\b(?:verbessern|hochskalieren|upscale)\b|\b(?:skaliere|skaliert|scale|upscale)\b.*\b(?:video|clip)\b.*\b(?:4k|8k)\b", "KI-Auflösungsverbesserung"),
         (r"\b(?:objekt|person|auto|fahrzeug)\b.*\b(?:verfolgen|tracken|tracking)\b|\b(?:verfolge|verfolgen|tracke|track)\b.*\b(?:objekt|person|auto|fahrzeug)\b|\bobject tracking\b", "Objekt- und Personen-Tracking"),
         (r"\b(?:zeitlupe|slow motion)\b.*\b(?:flüssiger|fluessiger|interpolieren|smooth)\b|\b(?:flüssige|fluessige|smooth)\b.*\b(?:zeitlupe|slow motion)\b|\b(?:frame interpolation|zwischenbilder berechnen)\b", "KI-Zwischenbildberechnung für Zeitlupe"),
-        (r"\b(?:rückwärts|rueckwärts|rueckwaerts|reverse)\b.*\b(?:video|clip|abspielen)\b|\b(?:video|clip)\b.*\b(?:rückwärts|rueckwärts|rueckwaerts|reverse)\b|\breverse video\b", "Video rückwärts abspielen"),
         (r"\b(?:greenscreen|green screen|chroma key|chromakey)\b|\b(?:grünen|gruenen) hintergrund\b.*\b(?:transparent|entfernen|ersetzen)\b", "Greenscreen- und Chroma-Key-Compositing"),
         (r"\b(?:wasserzeichen|watermark)\b.*\b(?:entfernen|löschen|loeschen|remove)\b|\b(?:entferne|entfern|lösche|loesche|remove)\b.*\b(?:wasserzeichen|watermark)\b", "Wasserzeichen entfernen"),
         (r"\b(?:kennzeichen|nummernschild|license plate)\b.*\b(?:verpixeln|unkenntlich|blur|blurren|verdecken)\b|\b(?:verpixele|verpixel|verberge|blur)\b.*\b(?:kennzeichen|nummernschild|license plate)\b", "Kennzeichen unkenntlich machen"),
