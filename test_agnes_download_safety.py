@@ -352,6 +352,21 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertFalse((Path(directory) / "video.mp4").exists())
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
+    def test_rejects_unsupported_transfer_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse(
+                [b"12345678"], {"Transfer-Encoding": "gzip"}
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Nicht unterstützte Transfer-Encoding"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+            self.assertTrue(response.closed)
+            self.assertFalse((Path(directory) / "video.mp4").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
     def test_rejects_duplicate_transfer_encoding_headers(self):
         with tempfile.TemporaryDirectory() as directory:
             response = FakeResponse(
