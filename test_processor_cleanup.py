@@ -318,6 +318,11 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     })
             self.assertEqual(list((Path(directory) / "out").glob("*.mp4")), [])
 
+    async def test_processor_passes_quality_crf_to_renderer(self):
+        # The quality option must reach FFmpeg instead of being silently ignored.
+        await self._run_processor_with_options({"crf": 28})
+        self.assertEqual(self.render_kwargs["crf"], 28)
+
     async def test_processor_passes_no_crop_fit_mode_to_renderer(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.mp4"
