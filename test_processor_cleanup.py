@@ -422,6 +422,68 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_t2v_honors_explicit_generation_duration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                    await processor.process_video_job({
+                        "id": "t2v-duration-8",
+                        "prompt": "Erstelle ein Video mit einer Dauer von 8 Sekunden im Format 16:9",
+                        "input_path": "",
+                    })
+                self.assertEqual(generate.await_args.kwargs["seconds"], 8)
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_rejects_duration_outside_provider_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "4 bis 12 Sekunden"):
+                        await processor.process_video_job({
+                            "id": "t2v-duration-15",
+                            "prompt": "Erstelle ein 15 Sekunden langes Video im Format 16:9",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_rejects_conflicting_generation_durations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "widersprüchlich"):
+                        await processor.process_video_job({
+                            "id": "t2v-duration-conflict",
+                            "prompt": "Erstelle ein Video mit Dauer 6 Sekunden und Länge 8 Sekunden im Format 16:9",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_defaults_to_720p_for_vertical_video(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
