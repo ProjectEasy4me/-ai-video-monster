@@ -429,5 +429,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("1080p-Ausgabe", result["recognized"])
 
 
+    def test_additional_photo_aspect_ratios(self):
+        cases = (
+            ("Bitte im 3:2 Format exportieren", (1620, 1080), "Querformat 3:2"),
+            ("Bitte im 2:3 Format exportieren", (1080, 1620), "Hochformat 2:3"),
+            ("Bitte im 2:3 Format in 720p exportieren", (720, 1080), "Hochformat 2:3"),
+        )
+        for prompt, expected_size, expected_label in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), expected_size)
+                self.assertIn(expected_label, result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
