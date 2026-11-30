@@ -37,16 +37,29 @@ API_BASE = os.getenv(
 
 
 class _SafeRedirectHandler(HTTPRedirectHandler):
+    def __init__(self, *, allow_cross_host: bool = True):
+        super().__init__()
+        self.allow_cross_host = allow_cross_host
+
     def redirect_request(self, request, response, code, message, headers, new_url):
         _validate_public_https_url(new_url, "Weiterleitungsziel")
+        if not self.allow_cross_host:
+            original_host = urlsplit(request.full_url).hostname
+            redirected_host = urlsplit(new_url).hostname
+            if original_host != redirected_host:
+                raise ValueError(
+                    "Agnes-API-Weiterleitung auf einen anderen Host wurde blockiert."
+                )
         return super().redirect_request(
             request, response, code, message, headers, new_url
         )
 
 
-def _safe_urlopen(request, timeout: int):
+def _safe_urlopen(request, timeout: int, *, allow_cross_host: bool = True):
     _validate_public_https_url(request.full_url, "Anfrage-URL")
-    opener = build_opener(_SafeRedirectHandler())
+    opener = build_opener(
+        _SafeRedirectHandler(allow_cross_host=allow_cross_host)
+    )
     return opener.open(request, timeout=timeout)
 
 
@@ -68,7 +81,7 @@ def _request(method: str, url: str, key: str, payload=None):
     )
 
     try:
-        with _safe_urlopen(request, timeout=90) as response:
+        with _safe_urlopen(request, timeout=90, allow_cross_host=False) as response:
             return json.loads(response.read())
     except HTTPError as exc:
         # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
