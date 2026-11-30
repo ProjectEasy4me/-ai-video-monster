@@ -28,6 +28,18 @@ def _remove_partial_output(path: Path) -> None:
         )
 
 
+def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
+    streams = metadata.get("streams", [])
+    has_audio = any(
+        stream.get("codec_type") == "audio"
+        for stream in streams
+    )
+    if expected_audio and not has_audio:
+        raise RuntimeError("Die Audiospur fehlt in der fertigen Ausgabe.")
+    if not expected_audio and has_audio:
+        raise RuntimeError("Die Ausgabe enthält unerwartet eine Audiospur.")
+
+
 async def process_video_job(job: dict[str, Any]) -> str:
     job_id = str(job["id"])
     prompt = str(job.get("prompt", "")).strip()
@@ -210,6 +222,13 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise RuntimeError("Rendering lieferte keine gültige Ausgabedatei")
+
+
+        output_metadata = result.get("metadata") or {}
+        _validate_output_audio(
+            output_metadata,
+            expected_audio=has_audio_stream and not options["remove_audio"],
+        )
 
         return str(output_path)
     except BaseException:
