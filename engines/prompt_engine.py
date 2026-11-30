@@ -150,6 +150,28 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 f"Ausgabe in {resolution} wird derzeit nicht unterstützt; verfügbar sind 720p und 1080p"
             )
 
+    # Bildrate: nur explizite FPS-Angaben ändern die Standardausgabe.
+    fps_matches = list(re.finditer(
+        r"\\b(\\d{1,3})\\s*(?:fps|bilder pro sekunde|frames per second)\\b"
+        r"|\\bfps\\s*(?:auf\\s*)?(\\d{1,3})\\b",
+        text,
+    ))
+    requested_fps = {
+        int(match.group(1) or match.group(2))
+        for match in fps_matches
+    }
+    if len(requested_fps) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich"
+        )
+    elif requested_fps:
+        requested_rate = next(iter(requested_fps))
+        if not 1 <= requested_rate <= 60:
+            unsupported.append("Die Bildrate muss zwischen 1 und 60 FPS liegen")
+        else:
+            result["fps"] = requested_rate
+            recognized.append(f"{requested_rate} FPS-Ausgabe")
+
     # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
     if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
         result["width"] = result["width"] * 2 // 3
