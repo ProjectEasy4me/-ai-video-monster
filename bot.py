@@ -67,7 +67,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /status siehst du deine letzten Aufträge.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
-        "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab."
+        "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
+        "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut."
     )
 
 async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
