@@ -523,6 +523,13 @@ def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
         if len(rows) != 1:
             return False
 
+        output_path = Path(rows[0]["output_path"])
+        try:
+            if not stat.S_ISREG(output_path.lstat().st_mode):
+                return False
+        except OSError:
+            return False
+
         now = time.time()
         result = db.execute(
             "UPDATE jobs SET status='cancelled', worker_id=NULL, "
@@ -547,7 +554,7 @@ def retry_failed_delivery_by_prefix(job_id_prefix: str, user_id: int) -> bool:
 
     with transaction() as db:
         rows = db.execute(
-            "SELECT id FROM jobs WHERE user_id = ? AND status = 'completed' "
+            "SELECT id, output_path FROM jobs WHERE user_id = ? AND status = 'completed' "
             "AND delivery_status = 'failed' AND output_path IS NOT NULL "
             "AND output_path != '' AND id LIKE ? LIMIT 2",
             (user_id, prefix + "%"),
