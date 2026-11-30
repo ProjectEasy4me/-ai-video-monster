@@ -60,12 +60,24 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
 
         attempts = job.get("attempts")
         max_attempts = job.get("max_attempts")
-        if type(attempts) is int and type(max_attempts) is int:
+        if (
+            type(attempts) is int
+            and attempts >= 0
+            and type(max_attempts) is int
+            and max_attempts > 0
+            and attempts <= max_attempts
+        ):
             lines.append(f"Verarbeitungsversuche: {attempts}/{max_attempts}")
 
         delivery_attempts = job.get("delivery_attempts")
         max_delivery_attempts = job.get("max_delivery_attempts")
-        if type(delivery_attempts) is int and type(max_delivery_attempts) is int:
+        if (
+            type(delivery_attempts) is int
+            and delivery_attempts >= 0
+            and type(max_delivery_attempts) is int
+            and max_delivery_attempts > 0
+            and delivery_attempts <= max_delivery_attempts
+        ):
             lines.append(
                 f"Versandversuche: {delivery_attempts}/{max_delivery_attempts}"
             )
@@ -77,7 +89,7 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
         for label, key in (("Fehler", "error"), ("Versandfehler", "delivery_error")):
             detail = job.get(key)
             if isinstance(detail, str) and detail.strip():
-                safe_detail = " ".join(detail.split())[:180]
+                safe_detail = " ".join(detail[:1000].split())[:180]
                 lines.append(f"{label}: {safe_detail}")
 
     return "\n".join(lines)
