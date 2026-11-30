@@ -164,10 +164,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         unsupported.append(
             "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich"
         )
+        recognized.append("Widersprüchliche Bildraten erkannt")
     elif requested_fps:
         requested_rate = next(iter(requested_fps))
         if not 1 <= requested_rate <= 60:
             unsupported.append("Die Bildrate muss zwischen 1 und 60 FPS liegen")
+            recognized.append(f"Nicht unterstützte Bildrate: {requested_rate} FPS")
         else:
             result["fps"] = requested_rate
             recognized.append(f"{requested_rate} FPS-Ausgabe")
