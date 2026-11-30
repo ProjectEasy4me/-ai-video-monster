@@ -10,27 +10,20 @@ def _validate_limit(max_bytes: int) -> None:
         raise ValueError("max_bytes muss eine positive Ganzzahl sein")
 
 
-def validate_video_metadata(mime_type: str | None, file_size: int | None, max_bytes: int) -> None:
+def validate_video_metadata(
+    mime_type: str | None,
+    file_size: int | None,
+    max_bytes: int,
+) -> None:
     _validate_limit(max_bytes)
 
-    # Accept a syntactically valid video media type, optionally followed by
-    # parameters (for example: video/mp4; codecs="avc1"). A bare "video/",
-    # control characters, and malformed values must not pass the gate.
+    # Accept a valid video media type, optionally followed by parameters.
     media_type = (
         mime_type.split(";", 1)[0].strip().lower()
         if isinstance(mime_type, str)
         else ""
     )
-    if not re.fullmatch(r"video/[a-z0-9][a-z0-9!#def validate_video_metadata(mime_type: str | None, file_size: int | None, max_bytes: int) -> None:
-    _validate_limit(max_bytes)
-    if type(mime_type) is not str or not mime_type.strip().lower().startswith("video/"):
-        raise ValueError("Die Datei muss ein Video sein.")
-    if file_size is not None:
-        if not isinstance(file_size, int) or isinstance(file_size, bool) or file_size < 0:
-            raise ValueError("Ungültige Videogröße.")
-        if file_size > max_bytes:
-            raise ValueError("Video zu groß.")
-^_.+-]*", media_type):
+    if not re.fullmatch(r"video/[a-z0-9][a-z0-9!#$&^_.+-]*", media_type):
         raise ValueError("Die Datei muss ein Video sein.")
 
     if file_size is not None:
@@ -57,7 +50,6 @@ def validate_downloaded_video(path: str | Path, max_bytes: int) -> None:
         raise ValueError("Die Videodatei ist leer.")
     if metadata.st_size > max_bytes:
         raise ValueError("Video überschreitet das Upload-Limit.")
-
 
 
 def remove_temporary_upload(path: str | Path, directory: str | Path) -> bool:
