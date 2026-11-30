@@ -326,6 +326,24 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertNotEqual(opened[0], opened[1])
             self.assertTrue(all(name.endswith(".part") for name in opened))
 
+    def test_rejects_content_length_combined_with_transfer_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = FakeResponse(
+                [b"12345678"],
+                {
+                    "Content-Length": "8",
+                    "Transfer-Encoding": "chunked",
+                },
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "dürfen nicht gemeinsam"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+            self.assertFalse((Path(directory) / "video.mp4").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
     def test_rejects_duplicate_content_length_headers(self):
         with tempfile.TemporaryDirectory() as directory:
             response = FakeResponse(
