@@ -290,7 +290,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
                     with patch(
                         "engines.agnes_engine.time.monotonic",
-                        side_effect=[0.0, 0.0, 3.0],
+                        side_effect=[0.0, 3.0],
                     ):
                         with self.assertRaisesRegex(RuntimeError, "stop"):
                             await generate_video(
