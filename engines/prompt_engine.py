@@ -27,6 +27,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         "remove_audio": False,
         "width": 1080,
         "height": 1920,
+        "fit_mode": "crop",
         "fps": 30,
         "recognized": [],
         "unsupported": [],
@@ -72,6 +73,20 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         result["width"], result["height"] = 1080, 1920
         recognized.append("Hochformat 9:16")
+
+    # Bild vollständig einpassen statt Seiten abschneiden.
+    if _matches(text, (
+        r"\\bnicht abschneiden\\b",
+        r"\\bvollständig sichtbar\\b",
+        r"\\bvollstaendig sichtbar\\b",
+        r"\\bmit schwarzen balken\\b",
+        r"\\bmit balken einpassen\\b",
+        r"\\bfit (?:the )?entire video\\b",
+        r"\\bno cropping\\b",
+        r"\\bletterbox\\b",
+    )):
+        result["fit_mode"] = "fit"
+        recognized.append("Video vollständig einpassen (ohne Beschnitt)")
 
     # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
     fps_match = re.search(
