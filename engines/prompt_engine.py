@@ -559,11 +559,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno audio\b",
     ))
 
-    volume_match = re.search(
+    volume_matches = list(re.finditer(
         r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(\d{1,3})\s*(?:%|prozent|percent)",
         text,
-    )
+    ))
+    volume_values = {
+        int(match.group(1)) for match in volume_matches
+    }
+    volume_conflict = len(volume_values) > 1
+    volume_match = volume_matches[0] if volume_matches else None
 
     if remove_audio:
         recognized.append("Ton entfernen")
@@ -576,6 +581,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             unsupported.append(
                 "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden"
             )
+
+    elif volume_conflict:
+        unsupported.append(
+            "Mehrere unterschiedliche Lautstärkewerte im selben Auftrag sind widersprüchlich"
+        )
 
     elif volume_match:
         percentage = int(volume_match.group(1))
