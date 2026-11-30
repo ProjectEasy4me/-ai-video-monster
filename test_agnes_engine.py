@@ -114,14 +114,17 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_minimum_and_maximum_seconds_are_accepted_by_validation(self):
         for seconds in (4, 12):
             with self.subTest(seconds=seconds):
-                with patch("engines.agnes_engine._request") as request:
+                with patch(
+                    "engines.agnes_engine.asyncio.to_thread",
+                    new_callable=AsyncMock,
+                ) as to_thread:
                     with self.assertRaises(AssertionError):
                         await generate_video(
                             "Test prompt",
                             "unused.mp4",
                             seconds=seconds,
                         )
-                    request.assert_called_once()
+                    to_thread.assert_awaited_once()
 
     async def test_seconds_must_be_exact_integer(self):
         with self.assertRaisesRegex(ValueError, "ganze Zahl"):
