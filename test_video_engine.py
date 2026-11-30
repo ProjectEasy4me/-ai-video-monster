@@ -98,7 +98,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(".processing.mp4" in path for path in paths))
 
     async def test_probe_rejects_malformed_ffprobe_json(self):
-        for payload in ("not-json", "[]", '{"streams": null}', '{"streams": [], "format": null}'):
+        for payload in ("not-json", "[]", '{"streams": null}', '{"streams": [], "format": null}', '{"streams": [null]}', '{"streams": ["video"]}', '{"streams": [{"codec_type": 7}]}'):
             with self.subTest(payload=payload):
                 with patch("engines.video_engine._run", return_value=payload):
                     with self.assertRaises(RuntimeError):
