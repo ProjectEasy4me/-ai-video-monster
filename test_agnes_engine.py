@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import engines.agnes_engine as agnes_engine
 from engines.agnes_engine import generate_video
@@ -64,7 +64,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 raise AssertionError(f"Unexpected thread function: {function}")
 
             with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
-                with patch("engines.agnes_engine.asyncio.sleep", return_value=None):
+                with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
                     result = await generate_video(
                         "A cinematic sports car",
                         destination,
