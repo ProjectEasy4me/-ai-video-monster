@@ -10,10 +10,10 @@ def _validate_limit(max_bytes: int) -> None:
         raise ValueError("max_bytes muss eine positive Ganzzahl sein")
 
 
-# RFC-style media type token and parameter parsing. Quoted values may contain
-# escaped characters, but raw control characters and malformed parameters fail.
-_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_`|~-]+"
-_QUOTED = r'"(?:[	 !#-[]-~]|\\[	 -~])*"'
+# Strict MIME media type and parameter syntax; malformed parameters and
+# control characters are rejected rather than silently ignored.
+_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_|~-]+"
+_QUOTED = r'"(?:[^"\\\x00-\x1F\x7F]|\\[\t -~])*"'
 _VIDEO_MIME = re.compile(
     rf"video/{_TOKEN}(?:\s*;\s*{_TOKEN}\s*=\s*(?:{_TOKEN}|{_QUOTED}))*",
     re.ASCII,
@@ -26,11 +26,9 @@ def validate_video_metadata(
     max_bytes: int,
 ) -> None:
     _validate_limit(max_bytes)
-
     header = mime_type.strip() if isinstance(mime_type, str) else ""
     if not header or not _VIDEO_MIME.fullmatch(header):
         raise ValueError("Die Datei muss ein Video sein.")
-
     if file_size is not None:
         if not isinstance(file_size, int) or isinstance(file_size, bool) or file_size < 0:
             raise ValueError("Ungültige Videogröße.")
@@ -46,9 +44,7 @@ def validate_downloaded_video(path: str | Path, max_bytes: int) -> None:
     try:
         metadata = file.lstat()
     except OSError as exc:
-        raise ValueError(
-            "Videodatei fehlt oder kann nicht geprüft werden."
-        ) from exc
+        raise ValueError("Videodatei fehlt oder kann nicht geprüft werden.") from exc
     if not stat.S_ISREG(metadata.st_mode):
         raise ValueError("Der Upload muss eine reguläre Videodatei sein.")
     if metadata.st_size <= 0:
