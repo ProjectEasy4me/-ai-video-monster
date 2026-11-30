@@ -83,6 +83,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bmit balken einpassen\b",
         r"\bfit (?:the )?entire video\b",
         r"\bno cropping\b",
+        r"\bohne cropping\b",
         r"\bletterbox\b",
     )):
         result["fit_mode"] = "fit"
