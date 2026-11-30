@@ -70,7 +70,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
         # geprüft werden. Unbekannte Formate dürfen nicht versehentlich als
         # Hochformat interpretiert werden.
         explicit_ratio = re.search(
-            r"(?<!\\d)(\\d{1,2})\\s*:\\s*(\\d{1,2})(?!\\d)",
+            r"(?<!\d)(\d{1,2})\s*:\s*(\d{1,2})(?!\d)",
             prompt,
         )
         if explicit_ratio:
