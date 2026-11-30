@@ -501,7 +501,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             try:
                 import engines.agnes_engine as agnes
                 with patch.object(agnes, "generate_video") as generate:
-                    with self.assertRaisesRegex(PermanentJobError, "4 bis 12 Sekunden"):
+                    with self.assertRaisesRegex(PermanentJobError, "4 bis 12 ganzen Sekunden"):
                         await processor.process_video_job({
                             "id": "t2v-duration-15",
                             "prompt": "Erstelle ein 15 Sekunden langes Video im Format 16:9",
