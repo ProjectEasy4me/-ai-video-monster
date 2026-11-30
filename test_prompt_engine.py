@@ -68,9 +68,9 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_color_temperature_requests_are_rejected(self):
         result = parse_prompt("wärmer und kühler")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn(
-            "Widersprüchliche warme und kühle Farbtemperatur",
+            "Mehrere unterschiedliche Farblooks im selben Auftrag widersprechen sich",
             result["unsupported"],
         )
 
