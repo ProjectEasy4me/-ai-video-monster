@@ -155,5 +155,49 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_invalid_create_response_is_rejected_cleanly(self):
+        for response in (None, [], "invalid", {"video_id": 123}, {"video_id": "  "}):
+            with self.subTest(response=response):
+                with patch(
+                    "engines.agnes_engine.asyncio.to_thread",
+                    new_callable=AsyncMock,
+                    return_value=response,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "videoauftrag|video_id"):
+                        await generate_video("Test prompt", "unused.mp4")
+
+    async def test_invalid_status_response_is_rejected_cleanly(self):
+        for response in (None, [], "invalid", {}, {"status": 123}):
+            with self.subTest(response=response):
+                async def fake_to_thread(function, *args):
+                    if args[0] == "POST":
+                        return {"video_id": "valid-id"}
+                    return response
+
+                with patch(
+                    "engines.agnes_engine.asyncio.to_thread",
+                    side_effect=fake_to_thread,
+                ):
+                    with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                        with self.assertRaisesRegex(RuntimeError, "Statusantwort|Auftragsstatus"):
+                            await generate_video("Test prompt", "unused.mp4")
+
+    async def test_completed_response_requires_string_video_url(self):
+        for value in (None, 123, [], "  "):
+            with self.subTest(value=value):
+                async def fake_to_thread(function, *args):
+                    if args[0] == "POST":
+                        return {"video_id": "valid-id"}
+                    return {"status": "completed", "url": value}
+
+                with patch(
+                    "engines.agnes_engine.asyncio.to_thread",
+                    side_effect=fake_to_thread,
+                ):
+                    with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                        with self.assertRaisesRegex(RuntimeError, "gültige Video-URL"):
+                            await generate_video("Test prompt", "unused.mp4")
+
+
 if __name__ == "__main__":
     unittest.main()
