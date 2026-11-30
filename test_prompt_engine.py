@@ -259,6 +259,18 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("vflip", result["video_filters"])
         self.assertNotIn("hflip", result["video_filters"])
 
+    def test_both_mirror_axes_can_be_requested_together(self):
+        result = parse_prompt("Video horizontal und vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hflip", result["video_filters"])
+        self.assertIn("vflip", result["video_filters"])
+
+    def test_horizontal_mirror_is_still_supported(self):
+        result = parse_prompt("Video horizontal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hflip", result["video_filters"])
+        self.assertNotIn("vflip", result["video_filters"])
+
     def test_vertical_flip_prompt_is_recognized(self):
         result = parse_prompt("Vertikal spiegeln")
         self.assertEqual(result["status"], "ready")
