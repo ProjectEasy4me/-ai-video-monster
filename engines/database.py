@@ -533,6 +533,41 @@ def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
         return result.rowcount == 1
 
 
+
+def retry_failed_delivery_by_prefix(job_id_prefix: str, user_id: int) -> bool:
+    """Requeue one failed delivery owned by the user, resetting its retry budget."""
+    _validate_user_id(user_id)
+    if not isinstance(job_id_prefix, str):
+        return False
+    prefix = job_id_prefix.lower()
+    if not 12 <= len(prefix) <= 32 or any(
+        character not in "0123456789abcdef" for character in prefix
+    ):
+        return False
+
+    with transaction() as db:
+        rows = db.execute(
+            "SELECT id FROM jobs WHERE user_id = ? AND status = 'completed' "
+            "AND delivery_status = 'failed' AND output_path IS NOT NULL "
+            "AND output_path != '' AND id LIKE ? LIMIT 2",
+            (user_id, prefix + "%"),
+        ).fetchall()
+        if len(rows) != 1:
+            return False
+
+        now = time.time()
+        result = db.execute(
+            "UPDATE jobs SET delivery_status='pending', "
+            "delivery_attempts=0, next_delivery_at=?, "
+            "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
+            "delivery_error=NULL, updated_at=? "
+            "WHERE id=? AND user_id=? AND status='completed' "
+            "AND delivery_status='failed' AND output_path IS NOT NULL",
+            (now, now, rows[0]["id"], user_id),
+        )
+        return result.rowcount == 1
+
+
 def recover_stale_jobs(timeout_seconds: int = 120) -> int:
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise ValueError("Timeout muss eine positive ganze Zahl sein")
