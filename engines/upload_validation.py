@@ -30,7 +30,7 @@ def validate_video_metadata(
     header = mime_type if isinstance(mime_type, str) else ""
     # Reject line breaks and DEL before trimming optional surrounding whitespace;
     # str.strip() alone would otherwise hide CR/LF injection at the edges.
-    if any(char in header for char in "\\r\\n\\x7f"):
+    if any(char in header for char in ("\r", "\n", "\x7f")):
         raise ValueError("Die Datei muss ein Video sein.")
     header = header.strip()
     if not header or not _VIDEO_MIME.fullmatch(header):
