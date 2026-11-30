@@ -339,5 +339,25 @@ class PromptEngineTests(unittest.TestCase):
         )
 
 
+    def test_no_crop_prompt_selects_fit_mode(self):
+        for prompt in (
+            "Bitte das ganze Video vollständig sichtbar einpassen",
+            "Video ohne cropping exportieren",
+            "Nicht abschneiden und mit schwarzen Balken einpassen",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["fit_mode"], "fit")
+                self.assertIn(
+                    "Video vollständig einpassen (ohne Beschnitt)",
+                    result["recognized"],
+                )
+
+    def test_default_framing_keeps_existing_crop_behavior(self):
+        result = parse_prompt("Bitte im Hochformat 9:16 exportieren")
+        self.assertEqual(result["fit_mode"], "crop")
+
+
 if __name__ == "__main__":
     unittest.main()
