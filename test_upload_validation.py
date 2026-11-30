@@ -147,6 +147,16 @@ class VideoUploadValidationTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue(outside.exists())
 
+    def test_safe_cleanup_refuses_nested_or_parent_path_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "uploads"
+            nested = root / "nested"
+            nested.mkdir(parents=True)
+            path = nested / "upload.mp4"
+            path.write_bytes(b"keep")
+            self.assertFalse(remove_temporary_upload(path, root))
+            self.assertTrue(path.exists())
+
     def test_safe_cleanup_refuses_symlinked_upload_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
