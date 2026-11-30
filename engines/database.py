@@ -523,13 +523,6 @@ def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
         if len(rows) != 1:
             return False
 
-        output_path = Path(rows[0]["output_path"])
-        try:
-            if not stat.S_ISREG(output_path.lstat().st_mode):
-                return False
-        except OSError:
-            return False
-
         now = time.time()
         result = db.execute(
             "UPDATE jobs SET status='cancelled', worker_id=NULL, "
@@ -560,6 +553,13 @@ def retry_failed_delivery_by_prefix(job_id_prefix: str, user_id: int) -> bool:
             (user_id, prefix + "%"),
         ).fetchall()
         if len(rows) != 1:
+            return False
+
+        output_path = Path(rows[0]["output_path"])
+        try:
+            if not stat.S_ISREG(output_path.lstat().st_mode):
+                return False
+        except OSError:
             return False
 
         now = time.time()
