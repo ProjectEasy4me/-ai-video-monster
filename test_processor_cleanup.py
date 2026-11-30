@@ -176,6 +176,56 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
             self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
+    async def test_processor_rejects_malformed_output_stream_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "10"},
+            }
+
+            async def malformed_render(**kwargs):
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [None]}}
+
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=malformed_render
+            ):
+                with self.assertRaisesRegex(RuntimeError, "ungültige Audio-/Videostreams"):
+                    await processor.process_video_job({
+                        "id": "malformed-output-streams",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+            self.assertEqual(list((Path(directory) / "out").glob("*.mp4")), [])
+
+    async def test_processor_rejects_missing_output_stream_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "10"},
+            }
+
+            async def missing_streams_render(**kwargs):
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {}}
+
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=missing_streams_render
+            ):
+                with self.assertRaisesRegex(RuntimeError, "ungültige Audio-/Videostreams"):
+                    await processor.process_video_job({
+                        "id": "missing-output-streams",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+            self.assertEqual(list((Path(directory) / "out").glob("*.mp4")), [])
+
     async def test_processor_passes_no_crop_fit_mode_to_renderer(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.mp4"
