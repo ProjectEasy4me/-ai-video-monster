@@ -169,6 +169,13 @@ async def receive_prompt(
     if not video_path or not Path(video_path).is_file():
         video_path = None
 
+    if video_path is None and not os.getenv("AGNES_API_KEY"):
+        await message.reply_text(
+            "❌ Text-zu-Video ist aktuell nicht eingerichtet. "
+            "Sende zuerst ein Video, wenn du eine vorhandene Aufnahme bearbeiten möchtest."
+        )
+        return
+
     try:
         job_id = database.create_job(
             user_id=message.from_user.id,
