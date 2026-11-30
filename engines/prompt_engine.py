@@ -510,23 +510,35 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if video_fade_out_requested:
             add_video("Video-Fade-out", "VIDEO_FADE_OUT_1S")
 
-    # Horizontal spiegeln. Vertikales Spiegeln darf nicht zusätzlich
-    # hflip auslösen, sonst entsteht unbeabsichtigt eine 180-Grad-Drehung.
-    vertical_mirror_requested = _matches(text, (
-        r"\bvertikal spiegeln\b",
-        r"\bspiegle? (?:das )?(?:video )?vertikal\b",
-        r"\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\b",
-        r"\bauf den kopf stellen\b",
-        r"\bflip (?:the )?(?:video )?vertically\b",
-        r"\bmirror (?:the )?(?:video )?vertically\b",
+    # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
+    # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
+    horizontal_mirror_requested = _matches(text, (
+        r"\\bhorizontal spiegeln\\b",
+        r"\\bspiegle? (?:das )?(?:video )?horizontal\\b",
+        r"\\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\\b",
+        r"\\bspiegeln (?:von )?links nach rechts\\b",
+        r"\\bflip (?:the )?(?:video )?horizontally\\b",
+        r"\\bmirror (?:the )?(?:video )?horizontally\\b",
     ))
-    if not vertical_mirror_requested and _matches(text, (
-        r"\bspiegel(?:n|e|st|t)?\b",
-        r"\bhorizontal spiegeln\b",
-        r"\bmirror\b",
-        r"\bflip horizontally\b",
-    )):
+    vertical_mirror_requested = _matches(text, (
+        r"\\bvertikal spiegeln\\b",
+        r"\\bspiegle? (?:das )?(?:video )?vertikal\\b",
+        r"\\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\\b",
+        r"\\bauf den kopf stellen\\b",
+        r"\\bflip (?:the )?(?:video )?vertically\\b",
+        r"\\bmirror (?:the )?(?:video )?vertically\\b",
+    ))
+    generic_mirror_requested = _matches(text, (
+        r"\\bspiegel(?:n|e|st|t)?\\b",
+        r"\\bmirror\\b",
+        r"\\bflip horizontally\\b",
+    ))
+    if horizontal_mirror_requested or (
+        generic_mirror_requested and not vertical_mirror_requested
+    ):
         add_video("Horizontal spiegeln", "hflip")
+    if vertical_mirror_requested:
+        add_video("Vertikal spiegeln", "vflip")
 
     # Schärfen und Weichzeichnen sind gegensätzliche Bearbeitungen.
     sharpen_requested = _matches(text, (
