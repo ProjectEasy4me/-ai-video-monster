@@ -22,9 +22,22 @@ class VideoUploadValidationTests(unittest.TestCase):
     def test_accepts_mime_type_with_surrounding_whitespace(self):
         validate_video_metadata("  VIDEO/MP4  ", 100, 2048)
 
+    def test_accepts_video_mime_type_with_parameters(self):
+        validate_video_metadata('video/mp4; codecs="avc1"', 100, 2048)
+
+    def test_rejects_malformed_video_mime_types(self):
+        for mime_type in ("video/", "video/mp4 extra", "video/mp4\\n", "video/ mp4"):
+            with self.subTest(mime_type=mime_type):
+                with self.assertRaises(ValueError):
+                    validate_video_metadata(mime_type, 100, 2048)
+
     def test_rejects_non_video_metadata(self):
         with self.assertRaises(ValueError):
             validate_video_metadata("application/pdf", 1024, 2048)
+
+    def test_rejects_zero_metadata_size(self):
+        with self.assertRaisesRegex(ValueError, "leer"):
+            validate_video_metadata("video/mp4", 0, 2048)
 
     def test_rejects_oversized_metadata(self):
         with self.assertRaises(ValueError):
