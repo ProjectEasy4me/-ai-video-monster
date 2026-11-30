@@ -20,6 +20,7 @@ from telegram.ext import (
 from engines import database
 from engines.processor import process_video_job
 from engines.errors import PermanentJobError
+from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
 from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
@@ -292,10 +293,7 @@ async def process_video_and_notify(app: Application, job: dict) -> str:
             try:
                 await app.bot.send_message(
                     chat_id=job["user_id"],
-                    text=(
-                        "❌ Dein Video konnte leider nicht verarbeitet werden.\n"
-                        + f"Fehlerart: {type(exc).__name__}"
-                    ),
+                    text=format_processing_failure(exc),
                 )
             except Exception:
                 logger.exception("Fehlernachricht konnte nicht gesendet werden")
