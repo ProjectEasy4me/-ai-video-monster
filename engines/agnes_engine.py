@@ -162,7 +162,7 @@ def _download(url: str, destination: Path):
             final_url = response.geturl() if hasattr(response, "geturl") else url
             _validate_public_https_url(final_url, "Weiterleitungsziel")
             declared_size = response.headers.get("Content-Length")
-            if declared_size:
+            if declared_size is not None:
                 if (
                     not isinstance(declared_size, str)
                     or not declared_size.isascii()
@@ -195,7 +195,7 @@ def _download(url: str, destination: Path):
             raise RuntimeError("Agnes lieferte eine leere Videodatei.")
 
         actual_size = temporary.stat().st_size
-        if declared_size and actual_size != declared_bytes:
+        if declared_size is not None and actual_size != declared_bytes:
             raise RuntimeError(
                 "Der Video-Download ist unvollständig: Content-Length stimmt nicht."
             )
