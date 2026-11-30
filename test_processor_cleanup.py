@@ -516,7 +516,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
                         await processor.process_video_job({
                             "id": "t2v-speed",
-                            "prompt": "Erstelle ein Video in 16:9 mit doppelter Geschwindigkeit",
+                            "prompt": "Erstelle ein Video in 16:9 mit 2x Geschwindigkeit",
                             "input_path": "",
                         })
                     generate.assert_not_awaited()
