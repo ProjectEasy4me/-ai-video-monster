@@ -139,6 +139,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Mehrere unterschiedliche Ausgabeauflösungen im selben Auftrag sind widersprüchlich"
         )
 
+    unsupported_resolutions = (
+        ("1440p", (r"\b1440\s*p\b", r"\b2k\b", r"\bqhd\b")),
+        ("4K", (r"\b4\s*k\b", r"\buhd\b", r"\b4k\b")),
+        ("8K", (r"\b8\s*k\b", r"\b8k\b")),
+    )
+    for resolution, patterns in unsupported_resolutions:
+        if _matches(text, patterns):
+            unsupported.append(
+                f"Ausgabe in {resolution} wird derzeit nicht unterstützt; verfügbar sind 720p und 1080p"
+            )
+
     # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
     if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
         result["width"] = result["width"] * 2 // 3
