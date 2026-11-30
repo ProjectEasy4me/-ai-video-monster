@@ -163,6 +163,18 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             database.get_job(job_id)["delivery_status"], "sending"
         )
 
+    def test_fail_delivery_rejects_extreme_retry_delays(self):
+        job_id = self._claim_delivery()
+        for delay in (2_147_483_648, 10 ** 10000):
+            with self.subTest(delay_digits=len(str(delay))):
+                with self.assertRaises(ValueError):
+                    database.fail_delivery(
+                        job_id, "old-delivery-worker", "temporary", delay
+                    )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "sending"
+        )
+
     def test_exhausted_delivery_attempts_are_failed(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
