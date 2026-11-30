@@ -163,6 +163,12 @@ def _download(url: str, destination: Path):
             _validate_public_https_url(final_url, "Weiterleitungsziel")
             declared_size = response.headers.get("Content-Length")
             if declared_size:
+                if (
+                    not isinstance(declared_size, str)
+                    or not declared_size.isascii()
+                    or not declared_size.isdecimal()
+                ):
+                    raise ValueError("Ungültige Content-Length der Video-URL.")
                 try:
                     declared_bytes = int(declared_size)
                 except (TypeError, ValueError) as exc:
