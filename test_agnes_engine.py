@@ -163,7 +163,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     new_callable=AsyncMock,
                     return_value=response,
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "videoauftrag|video_id"):
+                    with self.assertRaisesRegex(RuntimeError, "(?i)videoauftrag|video_id"):
                         await generate_video("Test prompt", "unused.mp4")
 
     async def test_invalid_status_response_is_rejected_cleanly(self):
