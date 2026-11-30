@@ -476,6 +476,23 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["fit_mode"], "fit")
                 self.assertEqual(result["pad_color"], expected)
 
+    def test_conflicting_letterbox_colors_are_rejected(self):
+        result = parse_prompt(
+            "Video vollständig einpassen mit weißen und schwarzen Balken"
+        )
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Widersprüchliche Farben für die Einpassungsbalken",
+            result["unsupported"],
+        )
+
+    def test_repeated_same_letterbox_color_is_accepted(self):
+        result = parse_prompt(
+            "Mit weißen Balken einpassen und weiße Balken verwenden"
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["pad_color"], "white")
+
     def test_letterbox_color_alone_enables_fit_mode(self):
         result = parse_prompt("Bitte mit weißen Balken exportieren")
         self.assertEqual(result["fit_mode"], "fit")
