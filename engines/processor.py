@@ -31,11 +31,17 @@ def _remove_partial_output(path: Path) -> None:
 
 
 def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
-    streams = metadata.get("streams", [])
-    has_audio = any(
-        stream.get("codec_type") == "audio"
+    if not isinstance(metadata, dict):
+        raise RuntimeError("FFprobe lieferte ungültige Ausgabemetadaten.")
+    streams = metadata.get("streams")
+    if not isinstance(streams, list) or any(
+        not isinstance(stream, dict)
+        or ("codec_type" in stream and not isinstance(stream["codec_type"], str))
         for stream in streams
-    )
+    ):
+        raise RuntimeError("FFprobe lieferte ungültige Audio-/Videostreams.")
+
+    has_audio = any(stream.get("codec_type") == "audio" for stream in streams)
     if expected_audio and not has_audio:
         raise RuntimeError("Die Audiospur fehlt in der fertigen Ausgabe.")
     if not expected_audio and has_audio:
