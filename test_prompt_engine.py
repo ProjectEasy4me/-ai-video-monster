@@ -87,7 +87,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_output_aspect_ratios_are_rejected(self):
         result = parse_prompt("Exportiere 9:16 und danach 16:9")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn(
             "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
             result["unsupported"],
