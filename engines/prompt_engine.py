@@ -152,8 +152,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Bildrate: nur explizite FPS-Angaben ändern die Standardausgabe.
     fps_matches = list(re.finditer(
-        r"\\b(\\d{1,3})\\s*(?:fps|bilder pro sekunde|frames per second)\\b"
-        r"|\\bfps\\s*(?:auf\\s*)?(\\d{1,3})\\b",
+        r"\b(\d{1,3})\s*(?:fps|bilder pro sekunde|frames per second)\b"
+        r"|\bfps\s*(?:auf\s*)?(\d{1,3})\b",
         text,
     ))
     requested_fps = {
