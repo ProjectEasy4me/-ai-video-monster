@@ -179,9 +179,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     if no_crop_requested and crop_requested:
         unsupported.append("Widersprüchliche Anweisungen: Video gleichzeitig vollständig einpassen und zuschneiden")
+        recognized.append("Widersprüchliche Bildanpassung erkannt")
     elif no_crop_requested:
         result["fit_mode"] = "fit"
         recognized.append("Video vollständig einpassen (ohne Beschnitt)")
+    elif crop_requested:
+        recognized.append("Video zuschneiden")
 
     # Farbe der Letterbox-Balken: ausschließlich feste, sichere Presets.
     pad_color_patterns = (
