@@ -4,12 +4,14 @@ from engines.prompt_engine import parse_prompt
 
 
 class PromptEngineTests(unittest.TestCase):
-    def test_unavailable_reverse_playback_is_reported(self):
+    def test_reverse_playback_adds_safe_video_and_audio_filters(self):
         for prompt in ("Video rückwärts abspielen", "Reverse video clip"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertEqual(result["status"], "unsupported")
-                self.assertIn("Video rückwärts abspielen", result["unsupported"])
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("reverse", result["video_filters"])
+                self.assertIn("areverse", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
 
     def test_unavailable_greenscreen_compositing_is_reported(self):
         for prompt in ("Greenscreen entfernen", "Chroma key einsetzen"):
