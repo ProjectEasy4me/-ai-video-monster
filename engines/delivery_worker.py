@@ -14,6 +14,10 @@ from engines import database
 logger = logging.getLogger(__name__)
 
 Sender = Callable[[dict], Awaitable[None]]
+
+
+class PermanentDeliveryError(Exception):
+    """A delivery failure that cannot succeed by retrying unchanged."""
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
 
@@ -124,6 +128,7 @@ class DeliveryWorker:
                         self.worker_id,
                         f"{type(exc).__name__}: {exc}",
                         _delivery_retry_delay(job.get("delivery_attempts", 1)),
+                        retry_on_error=not isinstance(exc, PermanentDeliveryError),
                     )
                 except Exception:
                     logger.exception(
