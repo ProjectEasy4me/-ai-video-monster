@@ -244,13 +244,13 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b90\s*(?:grad|°)?\s*(?:(?:nach )?rechts|im uhrzeigersinn)(?: drehen\b)?",
         r"\bim uhrzeigersinn drehen\b",
         r"\bdrehe? (?:das )?video nach rechts\b",
-        r"\brotate 90 clockwise\b",
+        r"\brotate (?:the )?video? ?90(?:\s*(?:degrees?|°))? clockwise\b",
     ))
     rotate_left = _matches(text, (
         r"\b90\s*(?:grad|°)?\s*(?:(?:nach )?links|gegen den uhrzeigersinn)(?: drehen\b)?",
         r"\bgegen den uhrzeigersinn drehen\b",
         r"\bdrehe? (?:das )?video nach links\b",
-        r"\brotate 90 counterclockwise\b",
+        r"\brotate (?:the )?video? ?90(?:\s*(?:degrees?|°))? counterclockwise\b",
     ))
     rotate_180 = _matches(text, (
         r"\b180\s*(?:grad|°)? drehen\b",
