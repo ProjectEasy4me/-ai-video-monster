@@ -439,7 +439,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     if remove_audio:
         recognized.append("Ton entfernen")
-        if audio_filters or volume_match or re.search(r"\\b\\d{1,3}\\s*(?:%|prozent|percent)\\b", text) or _matches(text, (
+        if audio_filters or volume_match or any(token in text for token in ("%", "prozent", "percent")) or _matches(text, (
             r"\\bton lauter\\b", r"\\blauter machen\\b",
             r"\\bton leiser\\b", r"\\bleiser machen\\b",
             r"\\bvolume up\\b", r"\\bvolume down\\b",
