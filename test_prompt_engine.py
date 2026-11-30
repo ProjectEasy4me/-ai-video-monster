@@ -409,5 +409,25 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("Hochformat 3:4", result["recognized"])
 
 
+    def test_720p_scales_selected_aspect_ratio_proportionally(self):
+        cases = (
+            ("Querformat 16:9 in 720p", (1280, 720)),
+            ("Hochformat 9:16 in 720p", (720, 1280)),
+            ("Instagram Feed 4:5 in 720p", (720, 900)),
+            ("klassisches Querformat 4:3 in 720p", (960, 720)),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), expected)
+                self.assertIn("720p-Ausgabe", result["recognized"])
+
+    def test_full_hd_keeps_full_resolution(self):
+        result = parse_prompt("Querformat 16:9 in 1080p Full HD")
+        self.assertEqual((result["width"], result["height"]), (1920, 1080))
+        self.assertIn("1080p-Ausgabe", result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
