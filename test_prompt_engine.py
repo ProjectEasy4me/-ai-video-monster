@@ -161,6 +161,21 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("transpose=2", result["video_filters"])
 
+    def test_conflicting_rotation_directions_are_reported(self):
+        result = parse_prompt("Video 90 Grad nach rechts und 90 Grad nach links drehen")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Bilddrehungen im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+        self.assertNotIn("transpose=1", result["video_filters"])
+        self.assertNotIn("transpose=2", result["video_filters"])
+
+    def test_repeated_identical_rotation_is_accepted(self):
+        result = parse_prompt("Video 90 Grad nach rechts drehen und erneut 90 Grad nach rechts drehen")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["video_filters"].count("transpose=1"), 1)
+
     def test_rotate_180_uses_two_safe_flip_filters(self):
         result = parse_prompt("Video um 180 Grad drehen")
         self.assertEqual(result["status"], "ready")
