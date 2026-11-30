@@ -118,6 +118,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             or any(item.endswith("FPS") for item in options["recognized"])
             or options["fit_mode"] != "crop"
             or options["pad_color"] != "black"
+            or options["crf"] != 19
         )
         if local_only_requested:
             raise PermanentJobError(
