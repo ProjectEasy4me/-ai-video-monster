@@ -195,10 +195,11 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             ):
                 output = await processor.process_video_job({
                     "id": "fit-mode",
-                    "prompt": "Schwarz-Weiß und vollständig sichtbar einpassen",
+                    "prompt": "Schwarz-Weiß und vollständig sichtbar mit weißen Balken einpassen",
                     "input_path": str(source),
                 })
             self.assertEqual(captured["fit_mode"], "fit")
+            self.assertEqual(captured["pad_color"], "white")
             self.assertTrue(Path(output).is_file())
     async def test_video_over_ten_minutes_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
