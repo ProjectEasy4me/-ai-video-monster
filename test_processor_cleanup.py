@@ -408,6 +408,38 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_boolean_duration_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "boolean-duration.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": True},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "Videodauer"):
+                    await processor.process_video_job({
+                        "id": "boolean-duration",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
+    async def test_overflowing_duration_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "overflow-duration.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": 10 ** 10000},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata):
+                with self.assertRaisesRegex(PermanentJobError, "Videodauer"):
+                    await processor.process_video_job({
+                        "id": "overflow-duration",
+                        "prompt": "Schwarz-Weiß",
+                        "input_path": str(source),
+                    })
+
     async def test_boolean_video_dimensions_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "boolean-dimensions.mp4"
