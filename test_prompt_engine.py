@@ -524,6 +524,19 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_conflicting_fit_and_crop_requests_are_reported(self):
+        result = parse_prompt("Video nicht abschneiden, aber auf das Format zuschneiden")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Widersprüchliche Anweisungen: Video gleichzeitig vollständig einpassen und zuschneiden",
+            result["unsupported"],
+        )
+
+    def test_explicit_crop_request_keeps_crop_mode(self):
+        result = parse_prompt("Video auf das Format zuschneiden")
+        self.assertEqual(result["fit_mode"], "crop")
+        self.assertEqual(result["status"], "ready")
+
     def test_default_framing_keeps_existing_crop_behavior(self):
         result = parse_prompt("Bitte im Hochformat 9:16 exportieren")
         self.assertEqual(result["fit_mode"], "crop")
