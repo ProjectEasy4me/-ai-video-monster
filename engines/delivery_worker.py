@@ -97,6 +97,7 @@ class DeliveryWorker:
             self._heartbeat_loop(job_id)
         )
         sent = False
+        send_started = False
         original = Path(job["output_path"])
         compressed = None
 
@@ -108,6 +109,7 @@ class DeliveryWorker:
                 job["output_path"] = str(compressed)
                 logger.info("Video komprimiert: %s", job_id)
 
+            send_started = True
             await self.sender(job)
             sent = True
 
@@ -123,9 +125,14 @@ class DeliveryWorker:
                     database.fail_delivery(
                         job_id,
                         self.worker_id,
-                        "Versand durch Worker-Stopp unterbrochen",
+                        (
+                            "Versandstatus nach Abbruch unklar; "
+                            "manuelle Prüfung vor erneutem Senden erforderlich"
+                            if send_started
+                            else "Versand vor dem Senden durch Worker-Stopp unterbrochen"
+                        ),
                         retry_delay_seconds=0,
-                        retry_on_error=True,
+                        retry_on_error=not send_started,
                     )
                 except Exception:
                     logger.exception(
