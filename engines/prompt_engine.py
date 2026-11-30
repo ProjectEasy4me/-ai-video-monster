@@ -340,9 +340,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\blower contrast\b",
     ))
     higher_contrast_requested = _matches(text, (
-        r"\bkontrast\b", r"\bmehr kontrast\b",
-        r"\bstarker kontrast\b", r"\bhigh contrast\b",
-    )) and not lower_contrast_requested
+        r"\bmehr kontrast\b", r"\bstarker kontrast\b",
+        r"\bhigh contrast\b",
+    ))
     if lower_contrast_requested and higher_contrast_requested:
         unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
         recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
