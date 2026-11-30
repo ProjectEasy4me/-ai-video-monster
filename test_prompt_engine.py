@@ -821,5 +821,22 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
 
 
+
+    def test_mirror_commands_accept_verb_first_wording(self):
+        cases = (
+            ("Spiegle das Video horizontal", "hflip"),
+            ("Spiegele das Video horizontal", "hflip"),
+            ("Flip the video horizontally", "hflip"),
+            ("Spiegle das Video vertikal", "vflip"),
+            ("Spiegele das Video vertikal", "vflip"),
+            ("Mirror the video vertically", "vflip"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
