@@ -195,9 +195,19 @@ async def process_video_job(job: dict[str, Any]) -> str:
         for stream in input_metadata.get("streams", [])
     )
     if options["audio_filters"] and not has_audio_stream:
-        raise PermanentJobError(
-            "Der Auftrag benötigt eine Audiospur, aber das Eingabevideo enthält keine."
-        )
+        # Rückwärtswiedergabe funktioniert auch bei stummen Clips. Nur der
+        # optionale Audio-Reverse-Filter entfällt; echte Audio-Bearbeitungen
+        # bleiben bei fehlender Tonspur ein klarer Eingabefehler.
+        if options["audio_filters"] == ["areverse"] and "reverse" in options["video_filters"]:
+            options["audio_filters"] = []
+            options["recognized"] = [
+                item for item in options["recognized"]
+                if item != "Ton rückwärts abspielen"
+            ]
+        else:
+            raise PermanentJobError(
+                "Der Auftrag benötigt eine Audiospur, aber das Eingabevideo enthält keine."
+            )
 
     logger.info(
         "Prompt %s: Status=%s erkannt=%s nicht_verfügbar=%s",
