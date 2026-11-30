@@ -154,6 +154,31 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_quality_profiles_select_fixed_crf_values(self):
+        cases = (
+            ("Exportiere in höchster Qualität", 16),
+            ("Use balanced quality", 22),
+            ("Bitte kleinere Datei erstellen", 28),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["crf"], expected)
+
+    def test_conflicting_quality_profiles_are_reported(self):
+        result = parse_prompt("Höchste Qualität und kleinere Datei")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Qualitätsprofile im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_same_quality_profile_is_accepted(self):
+        result = parse_prompt("Höchste Qualität, bitte best quality")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["crf"], 16)
+
     def test_requested_60_fps_is_parsed(self):
         result = parse_prompt("Bitte mit 60 FPS exportieren")
         self.assertEqual(result["status"], "ready")
