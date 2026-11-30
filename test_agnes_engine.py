@@ -1,7 +1,10 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import engines.agnes_engine as agnes_engine
 from engines.agnes_engine import generate_video
 
 
@@ -39,6 +42,42 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 "unused.mp4",
                 size="1080P",
             )
+
+    async def test_standard_model_submits_1080p_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "generated.mp4"
+            captured_payload = {}
+
+            async def fake_to_thread(function, *args):
+                if function is agnes_engine._request:
+                    method, _url, _key, *payload = args
+                    if method == "POST":
+                        captured_payload.update(payload[0])
+                        return {"video_id": "test-video-id"}
+                    return {
+                        "status": "completed",
+                        "url": "https://cdn.example/video.mp4",
+                    }
+                if function is agnes_engine._download:
+                    args[1].write_bytes(b"generated-video")
+                    return None
+                raise AssertionError(f"Unexpected thread function: {function}")
+
+            with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
+                with patch("engines.agnes_engine.asyncio.sleep", return_value=None):
+                    result = await generate_video(
+                        "A cinematic sports car",
+                        destination,
+                        model="agnes-video-2.5",
+                        seconds=12,
+                        aspect_ratio="16:9",
+                        size="1080P",
+                    )
+
+            self.assertEqual(captured_payload["model"], "agnes-video-2.5")
+            self.assertEqual(captured_payload["size"], "1080P")
+            self.assertEqual(result, str(destination))
+            self.assertEqual(destination.read_bytes(), b"generated-video")
 
     async def test_empty_prompt_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "leer"):
