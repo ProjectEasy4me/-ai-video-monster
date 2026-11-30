@@ -514,8 +514,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # hflip auslösen, sonst entsteht unbeabsichtigt eine 180-Grad-Drehung.
     vertical_mirror_requested = _matches(text, (
         r"\bvertikal spiegeln\b",
+        r"\bspiegle? (?:das )?(?:video )?vertikal\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?vertikal\b",
         r"\bauf den kopf stellen\b",
-        r"\bflip vertically\b",
+        r"\bflip (?:the )?(?:video )?vertically\b",
+        r"\bmirror (?:the )?(?:video )?vertically\b",
     ))
     if not vertical_mirror_requested and _matches(text, (
         r"\bspiegel(?:n|e|st|t)?\b",
