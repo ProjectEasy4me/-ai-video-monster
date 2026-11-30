@@ -161,6 +161,11 @@ def _download(url: str, destination: Path):
             # urllib follows redirects automatically; validate the final URL too.
             final_url = response.geturl() if hasattr(response, "geturl") else url
             _validate_public_https_url(final_url, "Weiterleitungsziel")
+            header_values = getattr(response.headers, "get_all", None)
+            if callable(header_values):
+                content_lengths = header_values("Content-Length") or []
+                if len(content_lengths) > 1:
+                    raise ValueError("Mehrfache Content-Length-Angaben der Video-URL.")
             declared_size = response.headers.get("Content-Length")
             if declared_size is not None:
                 if (
