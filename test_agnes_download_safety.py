@@ -47,6 +47,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 agnes_engine._request(
                     "POST", "https://api.example/v1/videos", "bad-key", {}
                 )
+        self.assertTrue(error.closed)
 
     def test_server_error_remains_retryable(self):
         error = HTTPError(
@@ -57,6 +58,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 agnes_engine._request(
                     "POST", "https://api.example/v1/videos", "test-key", {}
                 )
+        self.assertTrue(error.closed)
 
     def test_redirect_handler_blocks_private_network_targets(self):
         handler = agnes_engine._SafeRedirectHandler()
