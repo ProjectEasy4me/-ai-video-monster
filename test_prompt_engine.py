@@ -259,6 +259,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["speed"], 2.0)
 
+    def test_conflicting_speed_requests_are_rejected(self):
+        result = parse_prompt("Video auf 2x und danach auf 0,5x Geschwindigkeit")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_identical_speed_requests_are_accepted(self):
+        result = parse_prompt("Video auf 2x und mit 2x Geschwindigkeit")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["speed"], 2.0)
+
     def test_real_body_modification_remains_unsupported(self):
         result = parse_prompt("Widebody und Spoiler hinzufügen")
         self.assertEqual(result["status"], "unsupported")
