@@ -50,28 +50,32 @@ def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> No
 
 def _text_to_video_duration(prompt: str) -> int:
     """Liest ausdrücklich angegebene Generierungsdauer (4–12 Sekunden)."""
-    patterns = (
-        r"\b(?:dauer|länge|laenge|duration|length)\s*(?:von|:)?\s*(\d{1,2})\s*(?:sekunden?|seconds?|s)\b",
-        r"\b(\d{1,2})\s*(?:sekunden?|seconds?)\s*(?:lang(?:e|es|er|em|en)?|long)\b",
-        r"\b(\d{1,2})\s*[- ]?(?:sekunden?|seconds?|sek\.?|sec\.?)\s*(?:[- ]?video)?\b",
+    duration_pattern = (
+        r"(?<![\\d.,])(\\d+(?:[.,]\\d+)?)\\s*[- ]?"
+        r"(sekunden?|sek\\.?|seconds?|sec\\.?|s|"
+        r"minuten?|min\\.?|minutes?|min)\\b"
     )
-    requested = {
-        int(match.group(1))
-        for pattern in patterns
-        for match in re.finditer(pattern, prompt.lower())
-    }
+    requested = set()
+    for match in re.finditer(duration_pattern, prompt.lower()):
+        amount = float(match.group(1).replace(",", "."))
+        unit = match.group(2)
+        seconds = amount * 60 if unit.startswith(("min",)) else amount
+        requested.add(seconds)
+
     if len(requested) > 1:
         raise PermanentJobError(
             "Mehrere unterschiedliche Videodauern im selben Auftrag sind widersprüchlich."
         )
     if not requested:
         return 12
+
     duration = next(iter(requested))
-    if not 4 <= duration <= 12:
+    if not duration.is_integer() or not 4 <= duration <= 12:
         raise PermanentJobError(
-            "Text-zu-Video unterstützt aktuell ausdrücklich angeforderte Dauern von 4 bis 12 Sekunden."
+            "Text-zu-Video unterstützt aktuell ausdrücklich angeforderte Dauern "
+            "von 4 bis 12 ganzen Sekunden."
         )
-    return duration
+    return int(duration)
 
 
 async def process_video_job(job: dict[str, Any]) -> str:
