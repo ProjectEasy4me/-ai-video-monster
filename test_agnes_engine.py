@@ -19,6 +19,53 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.environment.stop()
 
+    def test_private_and_local_download_hosts_are_rejected(self):
+        for url in (
+            "https://127.0.0.1/video.mp4",
+            "https://10.0.0.8/video.mp4",
+            "https://192.168.1.2/video.mp4",
+            "https://[::1]/video.mp4",
+            "https://localhost/video.mp4",
+            "https://printer.local/video.mp4",
+            "https://service.internal/video.mp4",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    agnes_engine._validate_public_https_url(url, "Video-URL")
+
+    def test_public_https_hosts_are_accepted(self):
+        for url in (
+            "https://cdn.example/video.mp4",
+            "https://8.8.8.8/video.mp4",
+            "https://[2606:4700:4700::1111]/video.mp4",
+        ):
+            with self.subTest(url=url):
+                agnes_engine._validate_public_https_url(url, "Video-URL")
+
+    def test_malformed_url_is_rejected(self):
+        for url in ("https://example.com:bad/video.mp4", "https:///video.mp4"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    agnes_engine._validate_public_https_url(url, "Video-URL")
+
+    def test_redirect_to_private_host_is_rejected_before_download(self):
+        class FakeResponse:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return "https://127.0.0.1/redirected.mp4"
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("engines.agnes_engine.urlopen", return_value=FakeResponse()):
+                with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        Path(directory) / "video.mp4",
+                    )
+
     async def test_invalid_aspect_ratio_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Seitenverhältnis"):
             await generate_video(
