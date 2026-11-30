@@ -404,6 +404,30 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["speed"], 2.0)
 
+    def test_explicit_frame_rate_is_parsed(self):
+        for prompt, expected in (
+            ("Exportiere mit 60 fps", 60),
+            ("25 Bilder pro Sekunde", 25),
+            ("fps auf 24", 24),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["fps"], expected)
+                self.assertIn(f"{expected} FPS-Ausgabe", result["recognized"])
+
+    def test_conflicting_frame_rates_are_reported(self):
+        result = parse_prompt("Exportiere mit 24 fps und 60 fps")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_unsupported_frame_rate_is_reported(self):
+        result = parse_prompt("Exportiere mit 120 fps")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Die Bildrate muss zwischen 1 und 60 FPS liegen", result["unsupported"])
+
     def test_output_dimensions_are_not_misread_as_speed(self):
         for prompt in ("Exportiere in 1080x1920", "Exportiere in 1920×1080"):
             with self.subTest(prompt=prompt):
