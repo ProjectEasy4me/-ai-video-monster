@@ -215,6 +215,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         "https://cdn.example/video.mp4",
                         Path(directory) / "video.mp4",
                     )
+            self.assertTrue(response.closed)
 
     def test_rejects_redirect_with_url_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -253,6 +254,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                             "https://cdn.example/video.mp4",
                             Path(directory) / "video.mp4",
                         )
+                self.assertTrue(response.closed)
                 self.assertFalse((Path(directory) / "video.mp4.part").exists())
                 self.assertFalse((Path(directory) / "video.mp4").exists())
             finally:
