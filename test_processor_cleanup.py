@@ -176,6 +176,30 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
             self.assertEqual(list(processor.OUTPUT_DIR.glob("*.mp4")), [])
+    async def test_processor_passes_no_crop_fit_mode_to_renderer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30"},
+            }
+            captured = {}
+            async def fake_render(**kwargs):
+                captured.update(kwargs)
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [{"codec_type": "video"}]}}
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=fake_render
+            ):
+                output = await processor.process_video_job({
+                    "id": "fit-mode",
+                    "prompt": "Schwarz-Weiß und vollständig sichtbar einpassen",
+                    "input_path": str(source),
+                })
+            self.assertEqual(captured["fit_mode"], "fit")
+            self.assertTrue(Path(output).is_file())
     async def test_video_over_ten_minutes_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "long.mp4"
