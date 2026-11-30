@@ -436,7 +436,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Horizontal spiegeln
     if _matches(text, (
-        r"\bhorizontal spiegeln\b",
+        r"\bhorizontal\b.*\bspiegeln\b",
         r"\bspiegle? (?:das )?(?:video )?horizontal\b",
         r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\b",
         r"\bspiegeln (?:von )?links nach rechts\b",
