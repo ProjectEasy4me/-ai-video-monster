@@ -222,6 +222,40 @@ async def status(
     await update.effective_message.reply_text(format_job_status(jobs))
 
 
+async def retry_delivery_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    if not context.args:
+        await update.effective_message.reply_text(
+            "Nutzung: /retrydelivery AUFTRAGSNUMMER"
+        )
+        return
+
+    job_id = context.args[0].strip()
+    if not 12 <= len(job_id) <= 32 or any(
+        character not in "0123456789abcdef"
+        for character in job_id.lower()
+    ):
+        await update.effective_message.reply_text(
+            "Bitte gib eine gültige Auftragsnummer an."
+        )
+        return
+
+    retried = database.retry_failed_delivery_by_prefix(
+        job_id_prefix=job_id,
+        user_id=update.effective_user.id,
+    )
+    if retried:
+        await update.effective_message.reply_text(
+            "✅ Der Versand wurde erneut eingereiht. Das Video wird erneut zugestellt."
+        )
+    else:
+        await update.effective_message.reply_text(
+            "Kein fehlgeschlagener Versand mit dieser Auftragsnummer gefunden."
+        )
+
+
 async def cancel_job_command(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -416,6 +450,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CommandHandler("canceljob", cancel_job_command))
+    app.add_handler(CommandHandler("retrydelivery", retry_delivery_command))
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("capabilities", capabilities))
 
