@@ -27,7 +27,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
 - **Fahrzeug-Look:** „BMW M4 GTS cinematic edit“ oder „aggressiver Supercar-Look“. Das ist eine Farb-/Kontrastabstimmung, keine echte Karosserieänderung.
 - **Drehen/Spiegeln:** Beschreibe die gewünschte Drehung oder horizontale/vertikale Spiegelung ausdrücklich.
 - **Ein-/Ausblenden:** „Video langsam einblenden“ oder „Video ausblenden“.
-- **Bildrate:** Eine unterstützte FPS-Zahl zwischen 1 und 60 angeben.
+- **Bildrate:** Unterstützt werden 24, 30 oder 60 FPS.
 
 ## Schnitt und Audio
 
