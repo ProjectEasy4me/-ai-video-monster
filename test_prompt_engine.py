@@ -877,5 +877,20 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("hue=s=0", result["video_filters"])
 
 
+
+    def test_alternative_contrast_and_saturation_wording(self):
+        cases = (
+            ("Kontrast runterdrehen", "eq=contrast=0.85"),
+            ("Kontrast hochdrehen", "eq=contrast=1.20"),
+            ("Bitte Farbe rausnehmen", "eq=saturation=0.75"),
+            ("Saturation down", "eq=saturation=0.75"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
