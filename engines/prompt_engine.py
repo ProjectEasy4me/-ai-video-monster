@@ -116,7 +116,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         ("3:2", (r"(?:^|\D)3\s*:\s*2(?:\D|$)", r"\b3 zu 2\b")),
         ("2:3", (r"(?:^|\D)2\s*:\s*3(?:\D|$)", r"\b2 zu 3\b")),
         ("4:3", (r"(?:^|\D)4\s*:\s*3(?:\D|$)", r"\b4 zu 3\b", r"\bklassisch(?:es|en) querformat\b")),
-        ("16:9", (r"\bquerformat\b", r"\blandschaftsformat\b", r"\bhorizontal(?:es)? video\b", r"\b16\s*:\s*9\b")),
+        ("16:9", (r"\b16\s*:\s*9\b",)),
         ("1:1", (r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b", r"\b1\s*:\s*1\b")),
         ("9:16", (r"\bhochformat\b", r"\bvertikal(?:es)? video\b", r"\b9\s*:\s*16\b")),
     )
