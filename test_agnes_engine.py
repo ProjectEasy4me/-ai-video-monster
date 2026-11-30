@@ -193,6 +193,16 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "HTTPS"):
                 await generate_video("Test prompt", "unused.mp4")
 
+    async def test_api_base_rejects_query_and_fragment(self):
+        for api_base in (
+            "https://api.example?redirect=https://other.example",
+            "https://api.example#fragment",
+        ):
+            with self.subTest(api_base=api_base):
+                with patch("engines.agnes_engine.API_BASE", api_base):
+                    with self.assertRaisesRegex(ValueError, "Query oder Fragment"):
+                        await generate_video("Test prompt", "unused.mp4")
+
     async def test_nonpositive_timeout_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Zeitlimit"):
             await generate_video(
