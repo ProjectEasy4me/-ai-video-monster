@@ -217,6 +217,23 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
         self.assertIn("volume=0.8", result["audio_filters"])
 
+    def test_conflicting_audio_volume_values_are_rejected(self):
+        result = parse_prompt(
+            "Lautstärke auf 50 Prozent und Volume auf 120 Prozent"
+        )
+        self.assertEqual(result["status"], "unsupported")
+        self.assertTrue(any(
+            "Lautstärkewerte" in item for item in result["unsupported"]
+        ))
+        self.assertEqual(result["audio_filters"], [])
+
+    def test_repeated_identical_audio_volume_values_are_accepted(self):
+        result = parse_prompt(
+            "Ton auf 80 Prozent und Lautstärke auf 80 Prozent"
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["audio_filters"].count("volume=0.8"), 1)
+
     def test_explicit_audio_volume_percentage(self):
         result = parse_prompt("Ton auf 50 Prozent")
         self.assertEqual(result["status"], "ready")
