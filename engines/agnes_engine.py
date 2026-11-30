@@ -298,14 +298,7 @@ async def generate_video(
         if not isinstance(raw_status, str) or not raw_status.strip():
             raise RuntimeError("Agnes lieferte keinen gültigen Auftragsstatus.")
         status = raw_status.strip().lower()
-        progress = result.get("progress", 0)
-
-        logger.info(
-            "Agnes-Video %s: %s (%s%%)",
-            video_id,
-            status,
-            progress,
-        )
+        logger.info("Agnes-Video %s: %s", video_id, status)
 
         if status == "completed":
             video_url = result.get("url") or result.get("video_url")
@@ -324,9 +317,13 @@ async def generate_video(
             return str(destination)
 
         if status in ("failed", "error", "cancelled"):
+            provider_error = result.get("error")
+            if isinstance(provider_error, str) and provider_error.strip():
+                detail = provider_error.strip()[:500]
+            else:
+                detail = "Keine Fehlerdetails vom Anbieter."
             raise RuntimeError(
-                f"Agnes-Videogenerierung fehlgeschlagen: "
-                f"{result.get('error')}"
+                f"Agnes-Videogenerierung fehlgeschlagen: {detail}"
             )
 
     raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")
