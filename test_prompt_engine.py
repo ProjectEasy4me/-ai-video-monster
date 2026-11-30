@@ -452,6 +452,29 @@ class PromptEngineTests(unittest.TestCase):
                     result["unsupported"],
                 )
 
+    def test_normal_speed_is_explicitly_supported(self):
+        for prompt in ("Normale Geschwindigkeit", "Use normal speed"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["speed"], 1.0)
+
+    def test_normal_speed_conflicts_with_fast_speed_request(self):
+        result = parse_prompt("Normale Geschwindigkeit und 2x schneller")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_faster_and_slower_requests_conflict(self):
+        result = parse_prompt("Video schneller und danach langsamer machen")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
     def test_conflicting_speed_requests_are_rejected(self):
         result = parse_prompt("Video auf 2x und danach auf 0,5x Geschwindigkeit")
         self.assertEqual(result["status"], "partial")
