@@ -472,5 +472,34 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_render_uses_lanczos_scaling(self):
+        captured = {}
+
+        async def fake_run(command, timeout=1800):
+            captured["command"] = command
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(self.source, self.output)
+
+        self.assertTrue(result["success"])
+        scale_filter = captured["command"][captured["command"].index("-vf") + 1]
+        self.assertIn("flags=lanczos", scale_filter)
+        self.assertIn("force_original_aspect_ratio=increase", scale_filter)
+
+
 if __name__ == "__main__":
     unittest.main()
