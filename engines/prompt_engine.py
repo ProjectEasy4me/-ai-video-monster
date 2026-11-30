@@ -138,12 +138,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         ("gray", (r"\bgrau(?:e|en) balken\b", r"\bgrauer hintergrund\b", r"\bgray bars?\b", r"\bgrey bars?\b")),
         ("black", (r"\bschwarz(?:e|en) balken\b", r"\bschwarzer hintergrund\b", r"\bblack bars?\b")),
     )
-    for color, patterns in pad_color_patterns:
-        if _matches(text, patterns):
-            result["pad_color"] = color
-            result["fit_mode"] = "fit"
-            recognized.append({"white": "Einpassung mit weißen Balken", "gray": "Einpassung mit grauen Balken", "black": "Einpassung mit schwarzen Balken"}[color])
-            break
+    requested_pad_colors = [
+        color for color, patterns in pad_color_patterns
+        if _matches(text, patterns)
+    ]
+    if len(requested_pad_colors) > 1:
+        unsupported.append(
+            "Widersprüchliche Farben für die Einpassungsbalken"
+        )
+    elif requested_pad_colors:
+        color = requested_pad_colors[0]
+        result["pad_color"] = color
+        result["fit_mode"] = "fit"
+        recognized.append({
+            "white": "Einpassung mit weißen Balken",
+            "gray": "Einpassung mit grauen Balken",
+            "black": "Einpassung mit schwarzen Balken",
+        }[color])
 
     # Ausgabe-Bildrate: nur getestete Standardwerte zulassen.
     fps_match = re.search(
