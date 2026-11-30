@@ -31,6 +31,30 @@ def _remove_partial_output(path: Path) -> None:
         )
 
 
+def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
+    """Reject malformed ffprobe results as permanent input errors."""
+    if not isinstance(metadata, dict):
+        raise PermanentJobError("FFprobe lieferte ungültige Eingabemetadaten.")
+    streams = metadata.get("streams")
+    format_info = metadata.get("format")
+    if (
+        not isinstance(streams, list)
+        or any(
+            not isinstance(stream, dict)
+            or (
+                "codec_type" in stream
+                and not isinstance(stream["codec_type"], str)
+            )
+            for stream in streams
+        )
+        or not isinstance(format_info, dict)
+    ):
+        raise PermanentJobError(
+            "FFprobe lieferte ungültige Eingabe- oder Stream-Metadaten."
+        )
+    return metadata
+
+
 def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
     if not isinstance(metadata, dict):
         raise RuntimeError("FFprobe lieferte ungültige Ausgabemetadaten.")
@@ -222,6 +246,8 @@ async def process_video_job(job: dict[str, Any]) -> str:
         raise PermanentJobError(
             "Die Eingabedatei ist kein lesbares Video oder beschädigt."
         ) from exc
+
+    input_metadata = _validate_input_metadata(input_metadata)
 
     video_streams = [
         stream
