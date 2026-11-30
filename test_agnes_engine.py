@@ -327,6 +327,32 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             to_thread.assert_awaited_once()
             sleep.assert_awaited_once_with(1)
 
+    async def test_completed_response_uses_video_url_when_primary_url_is_blank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "generated.mp4"
+
+            async def fake_to_thread(function, *args):
+                if function is agnes_engine._request:
+                    if args[0] == "POST":
+                        return {"video_id": "valid-id"}
+                    return {
+                        "status": "completed",
+                        "url": "   ",
+                        "video_url": "https://cdn.example/video.mp4",
+                    }
+                if function is agnes_engine._download:
+                    self.assertEqual(args[0], "https://cdn.example/video.mp4")
+                    args[1].write_bytes(b"video")
+                    return None
+                raise AssertionError(f"Unexpected thread function: {function}")
+
+            with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
+                with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                    result = await generate_video("Test prompt", destination)
+
+            self.assertEqual(result, str(destination))
+            self.assertEqual(destination.read_bytes(), b"video")
+
     async def test_completed_response_requires_string_video_url(self):
         for value in (None, 123, [], "  "):
             with self.subTest(value=value):
