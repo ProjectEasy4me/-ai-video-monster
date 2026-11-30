@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,29 @@ async def process_video_job(job: dict[str, Any]) -> str:
         # Text-zu-Video nutzt dieselbe Format-Erkennung wie die lokale
         # Bearbeitung. Das Flash-Modell akzeptiert maximal 12 Sekunden.
         options = parse_prompt(prompt)
+
+        # Explizite Seitenverhältnisse müssen vor der Parser-Standardauswahl
+        # geprüft werden. Unbekannte Formate dürfen nicht versehentlich als
+        # Hochformat interpretiert werden.
+        explicit_ratio = re.search(
+            r"(?<!\\d)(\\d{1,2})\\s*:\\s*(\\d{1,2})(?!\\d)",
+            prompt,
+        )
+        if explicit_ratio:
+            requested_width = int(explicit_ratio.group(1))
+            requested_height = int(explicit_ratio.group(2))
+            if requested_width <= 0 or requested_height <= 0:
+                raise PermanentJobError("Das angeforderte Seitenverhältnis ist ungültig.")
+            ratio_divisor = math.gcd(requested_width, requested_height)
+            requested_ratio = (
+                requested_width // ratio_divisor,
+                requested_height // ratio_divisor,
+            )
+            if requested_ratio not in {(16, 9), (9, 16), (1, 1)}:
+                raise PermanentJobError(
+                    "Text-zu-Video unterstützt aktuell nur 16:9, 9:16 oder 1:1. "
+                    "Das ausdrücklich angeforderte Seitenverhältnis wird nicht verändert."
+                )
 
         ratio = (options["width"], options["height"])
         supported_ratios = {
