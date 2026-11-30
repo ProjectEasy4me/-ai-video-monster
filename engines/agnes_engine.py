@@ -212,12 +212,13 @@ async def generate_video(
         payload,
     )
 
-    video_id = created.get("video_id")
+    if not isinstance(created, dict):
+        raise RuntimeError("Agnes lieferte eine ungültige Antwort beim Erstellen des Videoauftrags.")
 
-    if not video_id:
-        raise RuntimeError(
-            f"Agnes lieferte keine video_id: {created}"
-        )
+    video_id = created.get("video_id")
+    if not isinstance(video_id, str) or not video_id.strip():
+        raise RuntimeError("Agnes lieferte keine gültige video_id.")
+    video_id = video_id.strip()
 
     poll_url = (
         f"{API_BASE}/agnesapi?"
@@ -239,7 +240,13 @@ async def generate_video(
             key,
         )
 
-        status = str(result.get("status", "")).lower()
+        if not isinstance(result, dict):
+            raise RuntimeError("Agnes lieferte eine ungültige Statusantwort für den Videoauftrag.")
+
+        raw_status = result.get("status")
+        if not isinstance(raw_status, str) or not raw_status.strip():
+            raise RuntimeError("Agnes lieferte keinen gültigen Auftragsstatus.")
+        status = raw_status.strip().lower()
         progress = result.get("progress", 0)
 
         logger.info(
@@ -252,10 +259,9 @@ async def generate_video(
         if status == "completed":
             video_url = result.get("url") or result.get("video_url")
 
-            if not video_url:
-                raise RuntimeError(
-                    "Agnes meldet completed, aber keine Video-URL."
-                )
+            if not isinstance(video_url, str) or not video_url.strip():
+                raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
+            video_url = video_url.strip()
 
             await asyncio.to_thread(
                 _download,
