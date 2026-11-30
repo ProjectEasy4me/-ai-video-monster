@@ -122,6 +122,25 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 )
             opener.assert_not_called()
 
+    def test_rejects_ambiguous_or_malformed_url_authority(self):
+        for url in (
+            "https://@cdn.example/video.mp4",
+            "https://cdn.example\\\\@127.0.0.1/video.mp4",
+            "https://cdn.example/video.mp4\\\\@127.0.0.1",
+            "https://cdn.example/video.mp4\\n",
+            "https://cdn.example:bad/video.mp4",
+            "https:///video.mp4",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    agnes_engine._validate_public_https_url(url, "Video-URL")
+
+    def test_rejects_non_string_url(self):
+        for url in (None, 123, b"https://cdn.example/video.mp4"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    agnes_engine._validate_public_https_url(url, "Video-URL")
+
     def test_rejects_non_https_url(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
