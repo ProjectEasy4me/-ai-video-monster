@@ -239,6 +239,7 @@ async def render_video(
     trim_start_seconds: float = 0.0,
     trim_end_seconds: float | None = None,
     fit_mode: str = "crop",
+    pad_color: str = "black",
 ) -> dict[str, Any]:
 
     raw_source = Path(input_path)
@@ -283,6 +284,8 @@ async def render_video(
         raise ValueError("remove_audio muss ein boolescher Wert sein")
     if fit_mode not in ("crop", "fit"):
         raise ValueError("fit_mode muss crop oder fit sein")
+    if pad_color not in ("black", "white", "gray"):
+        raise ValueError("pad_color ist nicht erlaubt")
 
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
@@ -397,7 +400,7 @@ async def render_video(
     if fit_mode == "fit":
         framing_filters = [
             f"scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=decrease",
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black",
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={pad_color}",
         ]
     else:
         framing_filters = [
