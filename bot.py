@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from telegram import Update
+from telegram.error import BadRequest, Forbidden
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -20,7 +21,7 @@ from engines import database
 from engines.processor import process_video_job
 from engines.errors import PermanentJobError
 from engines.worker import create_worker
-from engines.delivery_worker import DeliveryWorker
+from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
 from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
 from engines.upload_validation import (
     validate_downloaded_video,
@@ -309,13 +310,18 @@ async def process_video_and_notify(app: Application, job: dict) -> str:
 async def send_delivery(app: Application, job: dict) -> None:
     output_path = Path(job["output_path"])
 
-    with output_path.open("rb") as video_file:
-        await app.bot.send_video(
-            chat_id=job["user_id"],
-            video=video_file,
-            caption="🔥 Dein Video ist fertig!",
-            supports_streaming=True,
-        )
+    try:
+        with output_path.open("rb") as video_file:
+            await app.bot.send_video(
+                chat_id=job["user_id"],
+                video=video_file,
+                caption="🔥 Dein Video ist fertig!",
+                supports_streaming=True,
+            )
+    except (BadRequest, Forbidden) as exc:
+        raise PermanentDeliveryError(
+            f"Telegram lehnt den Video-Versand dauerhaft ab: {exc}"
+        ) from exc
 
 
 async def maintenance_loop(app: Application):
