@@ -422,6 +422,26 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_t2v_defaults_to_720p_for_vertical_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                    await processor.process_video_job({
+                        "id": "t2v-default-720p",
+                        "prompt": "Erstelle ein Video im Hochformat 9:16",
+                        "input_path": "",
+                    })
+                self.assertEqual(generate.await_args.kwargs["size"], "720P")
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_uses_1080p_when_explicitly_requested(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
