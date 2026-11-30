@@ -106,6 +106,53 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
                 render.assert_not_awaited()
+    async def test_keep_last_seconds_resolves_using_source_duration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "last-seconds.mp4"
+            source.write_bytes(b"input")
+            processor.OUTPUT_DIR = Path(directory) / "out"
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "30"},
+            }
+            captured = {}
+
+            async def fake_render(**kwargs):
+                captured.update(kwargs)
+                Path(kwargs["output_path"]).write_bytes(b"rendered")
+                return {"success": True, "metadata": {"streams": [{"codec_type": "video"}]}}
+
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video", side_effect=fake_render
+            ):
+                output = await processor.process_video_job({
+                    "id": "keep-last-eight",
+                    "prompt": "Behalte die letzten 8 Sekunden",
+                    "input_path": str(source),
+                })
+            self.assertEqual(captured["trim_start_seconds"], 22.0)
+            self.assertEqual(captured["trim_end_seconds"], 30.0)
+            self.assertTrue(Path(output).is_file())
+
+    async def test_keep_last_seconds_longer_than_source_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "short.mp4"
+            source.write_bytes(b"input")
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                "format": {"duration": "5"},
+            }
+            with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                processor, "render_video"
+            ) as render:
+                with self.assertRaisesRegex(PermanentJobError, "länger als das Eingabevideo"):
+                    await processor.process_video_job({
+                        "id": "keep-last-eight-too-long",
+                        "prompt": "Behalte die letzten 8 Sekunden",
+                        "input_path": str(source),
+                    })
+                render.assert_not_awaited()
+
     async def test_reverse_playback_accepts_silent_source(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "silent-reverse.mp4"
