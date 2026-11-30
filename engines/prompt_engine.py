@@ -341,10 +341,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     lower_contrast_requested = _matches(text, (
         r"\bweniger kontrast\b", r"\bkontrast (?:reduzieren|senken|verringern|runtersetzen)\b",
         r"\blower contrast\b", r"\breduce contrast\b",
+        r"\bkontrast runterdrehen\b", r"\bkontrast runterregeln\b",
+        r"\bkontrast abschwächen\b", r"\bkontrast abschwaechen\b",
+        r"\bkontrast verringern\b",
     ))
     higher_contrast_requested = _matches(text, (
         r"\bmehr kontrast\b", r"\bstarker kontrast\b",
-        r"\bhigh contrast\b",
+        r"\bhigh contrast\b", r"\bkontrast hochdrehen\b",
+        r"\bkontrast verstärken\b", r"\bkontrast verstaerken\b",
+        r"\bkontrast erhöhen\b", r"\bkontrast erhoehen\b",
     ))
     if lower_contrast_requested and higher_contrast_requested:
         unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
@@ -369,7 +374,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bweniger sättigung\b", r"\bfarben reduzieren\b",
         r"\bsättigung (?:senken|reduzieren|verringern)\b",
         r"\bentsättig(?:e|en|t)\b", r"\bdesaturate\b",
-        r"\bless saturation\b",
+        r"\bless saturation\b", r"\bfarbe (?:rausnehmen|entfernen)\b",
+        r"\bfarben blasser machen\b", r"\bsaturation down\b",
     ))
     if grayscale_requested and (more_saturation_requested or less_saturation_requested):
         unsupported.append("Schwarz-Weiß und Farbsättigung widersprechen sich")
