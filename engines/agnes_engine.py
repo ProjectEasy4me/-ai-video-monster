@@ -17,6 +17,7 @@ from engines.errors import PermanentJobError
 logger = logging.getLogger(__name__)
 
 MAX_GENERATED_VIDEO_BYTES = 512 * 1024 * 1024
+MAX_API_RESPONSE_BYTES = 1024 * 1024
 
 
 def _remove_temporary_file(path: Path) -> None:
@@ -82,7 +83,10 @@ def _request(method: str, url: str, key: str, payload=None):
 
     try:
         with _safe_urlopen(request, timeout=90, allow_cross_host=False) as response:
-            return json.loads(response.read())
+            body = response.read(MAX_API_RESPONSE_BYTES + 1)
+            if len(body) > MAX_API_RESPONSE_BYTES:
+                raise ValueError("Agnes-API-Antwort überschreitet 1 MB.")
+            return json.loads(body)
     except HTTPError as exc:
         # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
         if exc.code in (400, 401, 403, 404, 422):
