@@ -127,6 +127,8 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             "https://@cdn.example/video.mp4",
             "https://cdn.example\\\\@127.0.0.1/video.mp4",
             "https://cdn.example/video.mp4\\\\@127.0.0.1",
+            "https://cdn.example\\@127.0.0.1/video.mp4",
+            "https://cdn.example/video.mp4\\@127.0.0.1",
             "https://cdn.example/video.mp4\n",
             "https://cdn.example:bad/video.mp4",
             "https:///video.mp4",
