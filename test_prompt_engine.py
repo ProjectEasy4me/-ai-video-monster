@@ -944,5 +944,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertTrue(any(expected in f for f in result["video_filters"]))
 
 
+
+    def test_adjectival_warm_color_look_is_supported(self):
+        for prompt in ("Warmer Farbton", "Warmer Look"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(any("colorbalance=rs=0.08" in f for f in result["video_filters"]))
+
+
 if __name__ == "__main__":
     unittest.main()
