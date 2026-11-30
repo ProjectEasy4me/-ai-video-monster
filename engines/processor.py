@@ -277,7 +277,14 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     format_info = input_metadata["format"]
     raw_duration = format_info.get("duration")
-    if isinstance(raw_duration, bool):
+    if (
+        isinstance(raw_duration, bool)
+        or not isinstance(raw_duration, (str, int, float))
+        or (
+            isinstance(raw_duration, str)
+            and not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", raw_duration)
+        )
+    ):
         raise PermanentJobError(
             "Die Videodauer konnte nicht sicher ermittelt werden."
         )
