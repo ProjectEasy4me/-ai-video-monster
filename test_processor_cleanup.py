@@ -423,9 +423,10 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     })
 
     async def test_t2v_honors_explicit_generation_duration(self):
-        for prompt in (
-            "Erstelle ein Video mit einer Dauer von 8 Sekunden im Format 16:9",
-            "Create a video 8 seconds long in 16:9",
+        for prompt, expected_seconds in (
+            ("Erstelle ein Video mit einer Dauer von 4 Sekunden im Format 16:9", 4),
+            ("Erstelle ein Video mit einer Dauer von 8 Sekunden im Format 16:9", 8),
+            ("Create a video 12 seconds long in 16:9", 12),
         ):
             with self.subTest(prompt=prompt):
                 with tempfile.TemporaryDirectory() as directory:
@@ -440,7 +441,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                                 "prompt": prompt,
                                 "input_path": "",
                             })
-                        self.assertEqual(generate.await_args.kwargs["seconds"], 8)
+                        self.assertEqual(generate.await_args.kwargs["seconds"], expected_seconds)
                     finally:
                         if old_key is None:
                             os.environ.pop("AGNES_API_KEY", None)
