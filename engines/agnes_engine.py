@@ -192,8 +192,9 @@ async def generate_video(
 ) -> str:
     key = os.getenv("AGNES_API_KEY")
 
-    if not key:
-        raise RuntimeError("AGNES_API_KEY fehlt.")
+    if not isinstance(key, str) or not key.strip():
+        raise RuntimeError("AGNES_API_KEY fehlt oder ist ungültig.")
+    key = key.strip()
 
     if not isinstance(prompt, str):
         raise ValueError("Der Videoprompt muss eine Zeichenkette sein.")
