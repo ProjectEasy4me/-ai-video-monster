@@ -32,6 +32,7 @@ ALLOWED_VIDEO = (
     "eq=contrast=1.18:saturation=1.16",
     "hue=s=0",
     "hflip",
+    "reverse",
     "vflip",
     "transpose=1",
     "transpose=2",
@@ -48,6 +49,7 @@ ALLOWED_VIDEO = (
 
 ALLOWED_AUDIO = (
     "afade=t=in:st=0:d=1",
+    "areverse",
     "AUDIO_FADE_OUT_1S",
     "loudnorm=I=-16:TP=-1.5:LRA=11",
 )
