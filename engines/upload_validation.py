@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import re
 import stat
 
@@ -93,17 +94,31 @@ def validate_downloaded_video(path: str | Path, max_bytes: int) -> None:
 
 
 def remove_temporary_upload(path: str | Path, directory: str | Path) -> bool:
-    """Remove only a regular, non-symlink file directly inside directory."""
+    """Remove only a regular, non-symlink file directly inside directory.
+
+    Use a directory file descriptor and dir-relative operations so a path or
+    symlink swap cannot redirect the final stat/unlink outside the upload dir.
+    """
     root_path = Path(directory)
     candidate = Path(path)
     try:
-        if root_path.is_symlink() or candidate.parent.resolve() != root_path.resolve():
+        if candidate.name in ("", ".", ".."):
             return False
-        metadata = candidate.lstat()
-        if not stat.S_ISREG(metadata.st_mode):
+        if os.path.abspath(candidate.parent) != os.path.abspath(root_path):
             return False
-        candidate.unlink()
-        return True
+
+        flags = os.O_RDONLY
+        flags |= getattr(os, "O_DIRECTORY", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+        directory_fd = os.open(root_path, flags)
+        try:
+            metadata = os.stat(candidate.name, dir_fd=directory_fd, follow_symlinks=False)
+            if not stat.S_ISREG(metadata.st_mode):
+                return False
+            os.unlink(candidate.name, dir_fd=directory_fd)
+            return True
+        finally:
+            os.close(directory_fd)
     except FileNotFoundError:
         return True
     except (OSError, TypeError, ValueError, RuntimeError):
