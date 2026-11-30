@@ -323,6 +323,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bhelligkeit erhöhen\b", r"\bhelligkeit erhoehen\b",
         r"\bbrighten\b", r"\bbrighter\b",
         r"\b(?:bild|video|aufnahme|clip) aufhellen\b",
+        r"\baufhellen\b",
         r"\bmake (?:the )?(?:video|footage|image) brighter\b",
         r"\blighten (?:the )?(?:video|footage|image)\b",
     ))
@@ -332,6 +333,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bbrightness (?:down|lower|decrease)\b",
         r"\bdarken\b", r"\bdarker\b",
         r"\b(?:bild|video|aufnahme|clip) abdunkeln\b",
+        r"\babdunkeln\b",
         r"\bmake (?:the )?(?:video|footage|image) darker\b",
         r"\bdim (?:the )?(?:video|footage|image)\b",
     ))
