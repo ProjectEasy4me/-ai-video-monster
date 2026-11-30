@@ -12,10 +12,10 @@ def _validate_limit(max_bytes: int) -> None:
 
 # Strict MIME media type and parameter syntax; malformed parameters and
 # control characters are rejected rather than silently ignored.
-_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_|~-]+"
+_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_\x60|~-]+"
 _QUOTED = r'"(?:[^"\\\x00-\x1F\x7F]|\\[\t -~])*"'
 _VIDEO_MIME = re.compile(
-    rf"video/{_TOKEN}(?:\s*;\s*{_TOKEN}\s*=\s*(?:{_TOKEN}|{_QUOTED}))*",
+    rf"video/{_TOKEN}(?:[ \t]*;[ \t]*{_TOKEN}[ \t]*=[ \t]*(?:{_TOKEN}|{_QUOTED}))*",
     re.ASCII | re.IGNORECASE,
 )
 
