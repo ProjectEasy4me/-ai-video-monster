@@ -806,5 +806,20 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
 
 
+
+    def test_alternative_lowering_phrases_for_image_corrections(self):
+        cases = (
+            ("Helligkeit reduzieren", "eq=brightness=-0.08"),
+            ("Kontrast verringern", "eq=contrast=0.85"),
+            ("Bitte entsättige das Video", "eq=saturation=0.75"),
+            ("Desaturate the footage", "eq=saturation=0.75"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
