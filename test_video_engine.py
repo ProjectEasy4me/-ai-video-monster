@@ -528,6 +528,37 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black", graph)
         self.assertNotIn("crop=1920:1080", graph)
 
+
+    async def test_fit_mode_supports_allowlisted_white_padding(self):
+        captured = {}
+
+        async def fake_run(command, timeout=1800):
+            captured["command"] = command
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source, self.output, width=1920, height=1080,
+                fit_mode="fit", pad_color="white"
+            )
+
+        self.assertTrue(result["success"])
+        graph = captured["command"][captured["command"].index("-vf") + 1]
+        self.assertIn("color=white", graph)
+
+    async def test_invalid_pad_color_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "pad_color"):
+            await render_video(self.source, self.output, fit_mode="fit", pad_color="red")
+
     async def test_invalid_fit_mode_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "fit_mode"):
             await render_video(self.source, self.output, fit_mode="stretch")
