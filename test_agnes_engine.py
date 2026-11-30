@@ -239,6 +239,35 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaisesRegex(RuntimeError, "Statusantwort|Auftragsstatus"):
                             await generate_video("Test prompt", "unused.mp4")
 
+    async def test_provider_error_details_are_limited_to_500_characters(self):
+        async def fake_to_thread(function, *args):
+            if args[0] == "POST":
+                return {"video_id": "valid-id"}
+            return {"status": "failed", "error": "x" * 1000}
+
+        with patch(
+            "engines.agnes_engine.asyncio.to_thread",
+            side_effect=fake_to_thread,
+        ):
+            with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                with self.assertRaises(RuntimeError) as caught:
+                    await generate_video("Test prompt", "unused.mp4")
+        self.assertEqual(len(str(caught.exception).split(": ", 1)[1]), 500)
+
+    async def test_non_string_provider_error_uses_safe_fallback(self):
+        async def fake_to_thread(function, *args):
+            if args[0] == "POST":
+                return {"video_id": "valid-id"}
+            return {"status": "failed", "error": {"unexpected": "object"}}
+
+        with patch(
+            "engines.agnes_engine.asyncio.to_thread",
+            side_effect=fake_to_thread,
+        ):
+            with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                with self.assertRaisesRegex(RuntimeError, "Keine Fehlerdetails"):
+                    await generate_video("Test prompt", "unused.mp4")
+
     async def test_polling_does_not_make_request_after_deadline(self):
         async def fake_to_thread(function, *args):
             self.assertEqual(args[0], "POST")
