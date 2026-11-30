@@ -316,68 +316,61 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Schwarz-Weiß", "hue=s=0")
 
-    # Helligkeit
-    if _matches(text, (
-        r"\bheller\b",
-        r"\bmehr helligkeit\b",
-        r"\bhelligkeit erhöhen\b",
-        r"\bhelligkeit erhoehen\b",
-        r"\bhelligkeit erhöhen\b",
-        r"\bhelligkeit erhoehen\b",
-        r"\bbrighten\b",
-        r"\bbrighter\b",
-    )):
+    # Gegensätzliche Bildkorrekturen erkennen, statt still eine Richtung zu wählen.
+    brighter_requested = _matches(text, (
+        r"\bheller\b", r"\bmehr helligkeit\b",
+        r"\bhelligkeit erhöhen\b", r"\bhelligkeit erhoehen\b",
+        r"\bbrighten\b", r"\bbrighter\b",
+    ))
+    darker_requested = _matches(text, (
+        r"\bdunkler\b", r"\bweniger helligkeit\b",
+        r"\bdarken\b", r"\bdarker\b",
+    ))
+    if brighter_requested and darker_requested:
+        unsupported.append("Widersprüchliche Anweisungen zur Helligkeit")
+        recognized.append("Widersprüchliche Helligkeitskorrekturen erkannt")
+    elif brighter_requested:
         add_video("Heller", "eq=brightness=0.08")
-
-    elif _matches(text, (
-        r"\bdunkler\b",
-        r"\bweniger helligkeit\b",
-        r"\bdarken\b",
-        r"\bdarker\b",
-    )):
+    elif darker_requested:
         add_video("Dunkler", "eq=brightness=-0.08")
 
     # Kontrast
-    if _matches(text, (
-        r"\bweniger kontrast\b",
-        r"\bkontrast reduzieren\b",
+    lower_contrast_requested = _matches(text, (
+        r"\bweniger kontrast\b", r"\bkontrast reduzieren\b",
         r"\blower contrast\b",
-    )):
+    ))
+    higher_contrast_requested = _matches(text, (
+        r"\bkontrast\b", r"\bmehr kontrast\b",
+        r"\bstarker kontrast\b", r"\bhigh contrast\b",
+    )) and not lower_contrast_requested
+    if lower_contrast_requested and higher_contrast_requested:
+        unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
+        recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
+    elif lower_contrast_requested:
         add_video("Weniger Kontrast", "eq=contrast=0.85")
-
-    elif _matches(text, (
-        r"\bkontrast\b",
-        r"\bmehr kontrast\b",
-        r"\bstarker kontrast\b",
-        r"\bhigh contrast\b",
-    )):
+    elif higher_contrast_requested:
         add_video("Mehr Kontrast", "eq=contrast=1.20")
 
     # Farbsättigung
-    if _matches(text, (
-        r"\bmehr farben\b",
-        r"\bmehr farbe\b",
-        r"\bfarben kräftiger machen\b",
-        r"\bfarben kraeftiger machen\b",
-        r"\bkräftigere farben\b",
-        r"\bsaettigung erhöhen\b",
-        r"\bsättigung erhöhen\b",
-        r"\bfarbsättigung erhöhen\b",
-        r"\bfarbsättigung erhoehen\b",
-        r"\bfarbsättigung erhöhen\b",
-        r"\bfarbsättigung erhoehen\b",
-        r"\berhöhe die farbsättigung\b",
-        r"\bmehr sättigung\b",
-        r"\bmore saturation\b",
+    more_saturation_requested = _matches(text, (
+        r"\bmehr farben\b", r"\bmehr farbe\b",
+        r"\bfarben kräftiger machen\b", r"\bfarben kraeftiger machen\b",
+        r"\bkräftigere farben\b", r"\bsaettigung erhöhen\b",
+        r"\bsättigung erhöhen\b", r"\bfarbsättigung erhöhen\b",
+        r"\bfarbsättigung erhoehen\b", r"\berhöhe die farbsättigung\b",
+        r"\bmehr sättigung\b", r"\bmore saturation\b",
         r"\bvibrant colors\b",
-    )):
-        add_video("Mehr Farbsättigung", "eq=saturation=1.25")
-
-    elif _matches(text, (
-        r"\bweniger sättigung\b",
-        r"\bfarben reduzieren\b",
+    ))
+    less_saturation_requested = _matches(text, (
+        r"\bweniger sättigung\b", r"\bfarben reduzieren\b",
         r"\bless saturation\b",
-    )):
+    ))
+    if more_saturation_requested and less_saturation_requested:
+        unsupported.append("Widersprüchliche Anweisungen zur Farbsättigung")
+        recognized.append("Widersprüchliche Sättigungskorrekturen erkannt")
+    elif more_saturation_requested:
+        add_video("Mehr Farbsättigung", "eq=saturation=1.25")
+    elif less_saturation_requested:
         add_video("Weniger Farbsättigung", "eq=saturation=0.75")
 
     # Feste Farbtemperatur-Presets: keine freien FFmpeg-Parameter aus dem Prompt.
