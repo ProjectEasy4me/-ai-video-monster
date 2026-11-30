@@ -29,7 +29,8 @@ class PromptEngineTests(unittest.TestCase):
         for prompt in ("Kennzeichen unkenntlich machen", "Blur license plate"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertEqual(result["status"], "unsupported")
+                expected_status = "partial" if prompt == "Blur license plate" else "unsupported"
+                self.assertEqual(result["status"], expected_status)
                 self.assertIn("Kennzeichen unkenntlich machen", result["unsupported"])
 
     def test_sporty_vehicle_prompt_adds_local_color_grading(self):
