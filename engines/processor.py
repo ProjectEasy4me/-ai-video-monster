@@ -53,6 +53,7 @@ def _text_to_video_duration(prompt: str) -> int:
     patterns = (
         r"\b(?:dauer|länge|laenge|duration|length)\s*(?:von|:)?\s*(\d{1,2})\s*(?:sekunden?|seconds?|s)\b",
         r"\b(\d{1,2})\s*(?:sekunden?|seconds?)\s*(?:lang(?:e|es|er|em|en)?|long)\b",
+        r"\b(\d{1,2})\s*[- ]?(?:sekunden?|seconds?|sek\.?|sec\.?)\s*(?:[- ]?video)?\b",
     )
     requested = {
         int(match.group(1))
