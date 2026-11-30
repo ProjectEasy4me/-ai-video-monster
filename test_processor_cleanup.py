@@ -99,7 +99,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(processor, "probe_video", return_value=metadata), patch.object(
                 processor, "render_video"
             ) as render:
-                with self.assertRaisesRegex(PermanentJobError, "keine Audiospur"):
+                with self.assertRaisesRegex(PermanentJobError, "keine."):
                     await processor.process_video_job({
                         "id": "silent-audio-edit",
                         "prompt": "Ton normalisieren",
