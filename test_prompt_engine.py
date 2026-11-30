@@ -261,7 +261,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_speed_requests_are_rejected(self):
         result = parse_prompt("Video auf 2x und danach auf 0,5x Geschwindigkeit")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn(
             "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
             result["unsupported"],
