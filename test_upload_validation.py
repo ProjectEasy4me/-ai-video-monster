@@ -35,6 +35,7 @@ class VideoUploadValidationTests(unittest.TestCase):
         validate_video_metadata('video/mp4; codecs="avc1.640028"; profile=main', 100, 2048)
         validate_video_metadata("video/webm; charset=utf-8", 100, 2048)
         validate_video_metadata("video/mp4; x`name=value", 100, 2048)
+        validate_video_metadata('video/mp4; codecs="avc1; profile=main"; profile=main', 100, 2048)
 
     def test_rejects_malformed_mime_parameters(self):
         for mime_type in (
