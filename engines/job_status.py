@@ -86,10 +86,16 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
         if delivery == DELIVERY_LABELS["pending"] and retry_at is not None:
             lines.append(f"Nächster Versandversuch: {_format_timestamp(retry_at)}")
 
-        for label, key in (("Fehler", "error"), ("Versandfehler", "delivery_error")):
-            detail = job.get(key)
-            if isinstance(detail, str) and detail.strip():
-                safe_detail = " ".join(detail[:1000].split())[:180]
-                lines.append(f"{label}: {safe_detail}")
+        detail = job.get("error")
+        if isinstance(detail, str) and detail.strip():
+            safe_detail = " ".join(detail[:1000].split())[:180]
+            lines.append(f"Fehler: {safe_detail}")
+
+        delivery_error = job.get("delivery_error")
+        if isinstance(delivery_error, str) and delivery_error.strip():
+            error_type = delivery_error.split(":", 1)[0].strip()
+            if not error_type.isidentifier():
+                error_type = "Details ausgeblendet"
+            lines.append(f"Versandfehler: {error_type}")
 
     return "\n".join(lines)
