@@ -238,6 +238,7 @@ async def render_video(
     remove_audio: bool = False,
     trim_start_seconds: float = 0.0,
     trim_end_seconds: float | None = None,
+    fit_mode: str = "crop",
 ) -> dict[str, Any]:
 
     raw_source = Path(input_path)
@@ -280,6 +281,8 @@ async def render_video(
         raise ValueError("Ungültige Videoauflösung")
     if type(remove_audio) is not bool:
         raise ValueError("remove_audio muss ein boolescher Wert sein")
+    if fit_mode not in ("crop", "fit"):
+        raise ValueError("fit_mode muss crop oder fit sein")
 
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
@@ -391,10 +394,20 @@ async def render_video(
     remaining_filters = [
         item for item in vf if not item.startswith("transpose=")
     ]
+    if fit_mode == "fit":
+        framing_filters = [
+            f"scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=decrease",
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black",
+        ]
+    else:
+        framing_filters = [
+            f"scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=increase",
+            f"crop={width}:{height}",
+        ]
+
     filters = [
         *rotation_filters,
-        f"scale={width}:{height}:flags=lanczos:force_original_aspect_ratio=increase",
-        f"crop={width}:{height}",
+        *framing_filters,
         "setsar=1",
         *remaining_filters,
     ]
