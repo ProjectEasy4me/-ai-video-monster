@@ -15,6 +15,7 @@ class FakeResponse:
         self.chunks = list(chunks)
         self.headers = headers or {}
         self.final_url = final_url
+        self.closed = False
 
     def geturl(self):
         return self.final_url or "https://cdn.example/video.mp4"
@@ -23,6 +24,7 @@ class FakeResponse:
         return self
 
     def __exit__(self, *args):
+        self.closed = True
         return False
 
     def read(self, size=-1):
@@ -73,6 +75,33 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     handler.redirect_request(
                         request, None, 302, "Found", {}, target
                     )
+
+    def test_api_response_is_closed_after_successful_json_parse(self):
+        response = FakeResponse([b'{"status":"completed"}'])
+        with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+            agnes_engine._request(
+                "GET", "https://api.example/status", "test-key"
+            )
+        self.assertTrue(response.closed)
+
+    def test_api_response_is_closed_after_oversized_body(self):
+        oversized = b"{" + (b" " * agnes_engine.MAX_API_RESPONSE_BYTES) + b"}"
+        response = FakeResponse([oversized])
+        with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+            with self.assertRaisesRegex(ValueError, "überschreitet 1 MB"):
+                agnes_engine._request(
+                    "GET", "https://api.example/status", "test-key"
+                )
+        self.assertTrue(response.closed)
+
+    def test_api_response_is_closed_after_invalid_json(self):
+        response = FakeResponse([b"not-json"])
+        with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+            with self.assertRaises(ValueError):
+                agnes_engine._request(
+                    "GET", "https://api.example/status", "test-key"
+                )
+        self.assertTrue(response.closed)
 
     def test_api_response_size_is_limited_before_json_parsing(self):
         oversized = b"{" + (b" " * agnes_engine.MAX_API_RESPONSE_BYTES) + b"}"
