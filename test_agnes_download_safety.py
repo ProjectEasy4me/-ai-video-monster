@@ -289,14 +289,16 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertTrue(all(name.endswith(".part") for name in opened))
 
     def test_rejects_invalid_content_length(self):
-        with tempfile.TemporaryDirectory() as directory:
-            response = FakeResponse([], {"Content-Length": "not-a-number"})
-            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
-                with self.assertRaisesRegex(ValueError, "Content-Length"):
-                    agnes_engine._download(
-                        "https://cdn.example/video.mp4",
-                        Path(directory) / "video.mp4",
-                    )
+        for invalid in ("not-a-number", "+12", " 12", "１２"):
+            with self.subTest(content_length=invalid):
+                with tempfile.TemporaryDirectory() as directory:
+                    response = FakeResponse([], {"Content-Length": invalid})
+                    with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                        with self.assertRaisesRegex(ValueError, "Content-Length"):
+                            agnes_engine._download(
+                                "https://cdn.example/video.mp4",
+                                Path(directory) / "video.mp4",
+                            )
 
 
 if __name__ == "__main__":
