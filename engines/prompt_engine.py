@@ -350,10 +350,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Horizontal spiegeln
     if _matches(text, (
-        r"\\bhorizontal spiegeln\\b",
-        r"\\bspiegeln (?:von )?links nach rechts\\b",
-        r"\\bflip horizontally\\b",
-        r"\\bmirror horizontally\\b",
+        r"\bhorizontal spiegeln\b",
+        r"\bspiegeln (?:von )?links nach rechts\b",
+        r"\bflip horizontally\b",
+        r"\bmirror horizontally\b",
     )):
         add_video("Horizontal spiegeln", "hflip")
 
