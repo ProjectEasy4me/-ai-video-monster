@@ -51,6 +51,15 @@ async def process_video_job(job: dict[str, Any]) -> str:
         # Text-zu-Video nutzt dieselbe Format-Erkennung wie die lokale
         # Bearbeitung. Das Flash-Modell akzeptiert maximal 12 Sekunden.
         options = parse_prompt(prompt)
+
+    has_audio_stream = any(
+        stream.get("codec_type") == "audio"
+        for stream in input_metadata.get("streams", [])
+    )
+    if options["audio_filters"] and not has_audio_stream:
+        raise PermanentJobError(
+            "Der Auftrag benötigt eine Audiospur, aber das Eingabevideo enthält keine."
+        )
         if options["width"] > options["height"]:
             aspect_ratio = "16:9"
         elif options["width"] == options["height"]:
