@@ -173,6 +173,11 @@ def _download(url: str, destination: Path):
                     raise ValueError("Mehrfache Transfer-Encoding-Angaben der Video-URL.")
             declared_size = response.headers.get("Content-Length")
             transfer_encoding = response.headers.get("Transfer-Encoding")
+            if transfer_encoding is not None and (
+                not isinstance(transfer_encoding, str)
+                or transfer_encoding.strip().lower() != "chunked"
+            ):
+                raise ValueError("Nicht unterstützte Transfer-Encoding-Angabe der Video-URL.")
             if declared_size is not None and transfer_encoding is not None:
                 raise ValueError(
                     "Content-Length und Transfer-Encoding dürfen nicht gemeinsam gesetzt sein."
