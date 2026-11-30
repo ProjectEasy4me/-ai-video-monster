@@ -348,6 +348,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         "https://cdn.example/video.mp4",
                         Path(directory) / "video.mp4",
                     )
+            self.assertTrue(response.closed)
             self.assertFalse((Path(directory) / "video.mp4").exists())
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
