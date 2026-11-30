@@ -169,6 +169,11 @@ def _download(url: str, destination: Path):
                 if len(content_lengths) > 1:
                     raise ValueError("Mehrfache Content-Length-Angaben der Video-URL.")
             declared_size = response.headers.get("Content-Length")
+            transfer_encoding = response.headers.get("Transfer-Encoding")
+            if declared_size is not None and transfer_encoding is not None:
+                raise ValueError(
+                    "Content-Length und Transfer-Encoding dürfen nicht gemeinsam gesetzt sein."
+                )
             if declared_size is not None:
                 if (
                     not isinstance(declared_size, str)
