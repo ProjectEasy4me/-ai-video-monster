@@ -214,7 +214,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Qualitätsprofile nutzen ausschließlich feste, geprüfte CRF-Werte.
     quality_profiles = (
         (16, (
-            r"\b(?:höchste|maximale) qualität\b",
+            r"\b(?:höchst(?:e|er|en|es)|maximale) qualität\b",
             r"\bbest quality\b",
             r"\bmax(?:imum)? quality\b",
             r"\bsehr hohe qualität\b",
