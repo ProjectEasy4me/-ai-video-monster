@@ -25,6 +25,12 @@ class VideoUploadValidationTests(unittest.TestCase):
     def test_accepts_video_mime_type_with_parameters(self):
         validate_video_metadata('video/mp4; codecs="avc1"', 100, 2048)
 
+    def test_rejects_crlf_even_at_mime_header_edges(self):
+        for mime_type in ("\\r\\nvideo/mp4", "video/mp4\\r\\n", "\\x7fvideo/mp4"):
+            with self.subTest(mime_type=repr(mime_type)):
+                with self.assertRaises(ValueError):
+                    validate_video_metadata(mime_type, 100, 2048)
+
     def test_rejects_malformed_video_mime_types(self):
         for mime_type in ("video/", "video/mp4 extra", "video/mp4\\n", "video/ mp4"):
             with self.subTest(mime_type=mime_type):
