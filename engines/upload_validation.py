@@ -10,6 +10,16 @@ def _validate_limit(max_bytes: int) -> None:
         raise ValueError("max_bytes muss eine positive Ganzzahl sein")
 
 
+# RFC-style media type token and parameter parsing. Quoted values may contain
+# escaped characters, but raw control characters and malformed parameters fail.
+_TOKEN = r"[A-Za-z0-9!#$%&'*+.^_`|~-]+"
+_QUOTED = r'"(?:[	 !#-[]-~]|\\[	 -~])*"'
+_VIDEO_MIME = re.compile(
+    rf"video/{_TOKEN}(?:\s*;\s*{_TOKEN}\s*=\s*(?:{_TOKEN}|{_QUOTED}))*",
+    re.ASCII,
+)
+
+
 def validate_video_metadata(
     mime_type: str | None,
     file_size: int | None,
@@ -17,13 +27,8 @@ def validate_video_metadata(
 ) -> None:
     _validate_limit(max_bytes)
 
-    # Accept a valid video media type, optionally followed by parameters.
-    media_type = (
-        mime_type.split(";", 1)[0].strip().lower()
-        if isinstance(mime_type, str)
-        else ""
-    )
-    if not re.fullmatch(r"video/[a-z0-9][a-z0-9!#$&^_.+-]*", media_type):
+    header = mime_type.strip() if isinstance(mime_type, str) else ""
+    if not header or not _VIDEO_MIME.fullmatch(header):
         raise ValueError("Die Datei muss ein Video sein.")
 
     if file_size is not None:
