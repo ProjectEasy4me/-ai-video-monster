@@ -124,6 +124,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     requested_aspects = {
         ratio for ratio, patterns in aspect_patterns if _matches(text, patterns)
     }
+    # Allgemeine Querformat-Wünsche widersprechen konkreten Hochformat- oder
+    # Quadratformaten, auch wenn kein explizites 16:9 genannt wurde.
+    generic_landscape_requested = _matches(text, (
+        r"\\bquerformat\\b",
+        r"\\blandschaftsformat\\b",
+        r"\\bhorizontal(?:es)? video\\b",
+        r"\\blandscape video\\b",
+    ))
+    portrait_or_square_requested = bool(
+        requested_aspects.intersection({"4:5", "3:4", "2:3", "1:1", "9:16"})
+    )
+    if generic_landscape_requested and portrait_or_square_requested:
+        requested_aspects.add("allgemeines Querformat")
     if len(requested_aspects) > 1:
         unsupported.append(
             "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich"
