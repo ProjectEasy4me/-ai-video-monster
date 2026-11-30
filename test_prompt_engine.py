@@ -754,5 +754,39 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_label, result["recognized"])
 
 
+    def test_conflicting_brightness_directions_are_rejected(self):
+        result = parse_prompt("Video heller und danach dunkler machen")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Widersprüchliche Anweisungen zur Helligkeit", result["unsupported"])
+        self.assertFalse(any("brightness=" in item for item in result["video_filters"]))
+
+    def test_conflicting_contrast_directions_are_rejected(self):
+        result = parse_prompt("Mehr Kontrast und danach weniger Kontrast")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Widersprüchliche Anweisungen zum Kontrast", result["unsupported"])
+        self.assertFalse(any("contrast=" in item for item in result["video_filters"]))
+
+    def test_conflicting_saturation_directions_are_rejected(self):
+        result = parse_prompt("Mehr Sättigung und danach weniger Sättigung")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("Widersprüchliche Anweisungen zur Farbsättigung", result["unsupported"])
+        self.assertFalse(any("saturation=" in item for item in result["video_filters"]))
+
+    def test_single_image_correction_directions_remain_supported(self):
+        cases = (
+            ("Video heller machen", "eq=brightness=0.08"),
+            ("Video dunkler machen", "eq=brightness=-0.08"),
+            ("Mehr Kontrast", "eq=contrast=1.20"),
+            ("Weniger Kontrast", "eq=contrast=0.85"),
+            ("Mehr Sättigung", "eq=saturation=1.25"),
+            ("Weniger Sättigung", "eq=saturation=0.75"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
