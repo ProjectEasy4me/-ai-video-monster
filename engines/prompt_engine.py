@@ -639,10 +639,32 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         round(float(match.group(1) or match.group(2).replace(",", ".")), 3)
         for match in speed_matches
     }
+    normal_speed_requested = _matches(text, (
+        r"\bnormale geschwindigkeit\b",
+        r"\boriginalgeschwindigkeit\b",
+        r"\bnormal speed\b",
+        r"\boriginal speed\b",
+    ))
+    faster_requested = _matches(text, (
+        r"\bschneller\b", r"\bbeschleunigen\b",
+        r"\bspeed up\b", r"\bfaster\b",
+    ))
+    slower_requested = _matches(text, (
+        r"\blangsamer\b", r"\bverlangsamen\b",
+        r"\bslow motion\b", r"\bzeitlupe\b",
+        r"\bslow down\b", r"\bslower\b",
+    ))
+    if normal_speed_requested:
+        requested_speeds.add(1.0)
+    if faster_requested:
+        requested_speeds.add(1.25)
+    if slower_requested:
+        requested_speeds.add(0.8)
     if len(requested_speeds) > 1:
         unsupported.append(
             "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich"
         )
+        recognized.append("Widersprüchliche Geschwindigkeiten erkannt")
 
     if speed_match:
         raw_speed = speed_match.group(1) or speed_match.group(2)
@@ -653,16 +675,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             speed = round(speed, 1)
             recognized.append(f"{speed:.1f}".replace(".", ",") + "-fache Geschwindigkeit")
 
-    elif _matches(text, (
-        r"\bschneller\b", r"\bbeschleunigen\b", r"\bspeed up\b", r"\bfaster\b",
-    )):
+    elif normal_speed_requested:
+        speed = 1.0
+        recognized.append("Normale Geschwindigkeit")
+
+    elif faster_requested:
         speed = 1.25
         recognized.append("1,25-fache Geschwindigkeit")
 
-    elif _matches(text, (
-        r"\blangsamer\b", r"\bverlangsamen\b", r"\bslow motion\b",
-        r"\bzeitlupe\b", r"\bslow down\b", r"\bslower\b",
-    )):
+    elif slower_requested:
         speed = 0.8
         recognized.append("0,8-fache Geschwindigkeit")
 
