@@ -4,6 +4,34 @@ from engines.prompt_engine import parse_prompt
 
 
 class PromptEngineTests(unittest.TestCase):
+    def test_unavailable_reverse_playback_is_reported(self):
+        for prompt in ("Video rückwärts abspielen", "Reverse video clip"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertIn("Video rückwärts abspielen", result["unsupported"])
+
+    def test_unavailable_greenscreen_compositing_is_reported(self):
+        for prompt in ("Greenscreen entfernen", "Chroma key einsetzen"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertIn("Greenscreen- und Chroma-Key-Compositing", result["unsupported"])
+
+    def test_unavailable_watermark_removal_is_reported(self):
+        for prompt in ("Wasserzeichen entfernen", "Remove watermark"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertIn("Wasserzeichen entfernen", result["unsupported"])
+
+    def test_unavailable_license_plate_blurring_is_reported(self):
+        for prompt in ("Kennzeichen unkenntlich machen", "Blur license plate"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertIn("Kennzeichen unkenntlich machen", result["unsupported"])
+
     def test_sporty_vehicle_prompt_adds_local_color_grading(self):
         result = parse_prompt("BMW M4 GTS aggressiver Look")
         self.assertEqual(result["status"], "ready")
