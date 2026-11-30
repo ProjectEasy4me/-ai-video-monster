@@ -276,8 +276,13 @@ async def generate_video(
 
     started = time.monotonic()
 
-    while time.monotonic() - started < timeout:
-        await asyncio.sleep(8)
+    while True:
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(8, remaining))
+        if time.monotonic() - started >= timeout:
+            break
 
         result = await asyncio.to_thread(
             _request,
