@@ -76,16 +76,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Hochformat 9:16")
 
     elif _matches(text, (
-        r"\\b4\\s*:\\s*5\\b",
-        r"\\b4 zu 5\\b",
-        r"\\binstagram(?:m)?[- ]?feed[- ]?format\\b",
+        r"\b4\s*:\s*5\b",
+        r"\b4 zu 5\b",
+        r"\binstagram(?:m)?[- ]?feed[- ]?format\b",
     )):
         result["width"], result["height"] = 1080, 1350
         recognized.append("Instagram-Feed 4:5")
     elif _matches(text, (
-        r"\\b4\\s*:\\s*3\\b",
-        r"\\b4 zu 3\\b",
-        r"\\bklassisches querformat\\b",
+        r"\b4\s*:\s*3\b",
+        r"\b4 zu 3\b",
+        r"\bklassisches querformat\b",
     )):
         result["width"], result["height"] = 1440, 1080
         recognized.append("Querformat 4:3")
