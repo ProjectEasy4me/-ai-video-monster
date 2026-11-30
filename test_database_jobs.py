@@ -157,6 +157,67 @@ class CancelJobTests(unittest.TestCase):
         )
         self.assertEqual(database.get_job(job_id)["status"], "completed")
 
+    def test_user_can_manually_retry_own_failed_delivery(self):
+        job_id = database.create_job(1001, "Manual delivery retry")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "manual-retry.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+        delivery = database.claim_next_delivery("delivery-worker")
+        self.assertEqual(delivery["id"], job_id)
+        database.fail_delivery(
+            job_id, "delivery-worker", "permanent Telegram rejection",
+            retry_on_error=False,
+        )
+
+        self.assertTrue(
+            database.retry_failed_delivery_by_prefix(job_id[:12], 1001)
+        )
+        result = database.get_job(job_id)
+        self.assertEqual(result["delivery_status"], "pending")
+        self.assertEqual(result["delivery_attempts"], 0)
+        self.assertIsNotNone(result["next_delivery_at"])
+        self.assertIsNone(result["delivery_error"])
+        self.assertIsNone(result["delivery_worker_id"])
+        self.assertIsNone(result["delivery_heartbeat_at"])
+
+        claimed = database.claim_next_delivery("second-delivery-worker")
+        self.assertEqual(claimed["id"], job_id)
+        self.assertEqual(claimed["delivery_attempts"], 1)
+
+    def test_manual_delivery_retry_is_scoped_to_owner_and_failed_state(self):
+        job_id = database.create_job(1001, "Owner scope")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "owner-scope.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        self.assertFalse(
+            database.retry_failed_delivery_by_prefix(job_id[:12], 1002)
+        )
+        self.assertFalse(
+            database.retry_failed_delivery_by_prefix(job_id[:12], 1001)
+        )
+        self.assertEqual(
+            database.get_job(job_id)["delivery_status"], "pending"
+        )
+
+    def test_manual_delivery_retry_rejects_invalid_prefix_and_user(self):
+        for prefix in ("", "short", "g" * 12, None, 123):
+            with self.subTest(prefix=prefix):
+                self.assertFalse(
+                    database.retry_failed_delivery_by_prefix(prefix, 1001)
+                )
+        for user_id in (0, -1, True, 1.5, "1001", None):
+            with self.subTest(user_id=user_id):
+                with self.assertRaises(ValueError):
+                    database.retry_failed_delivery_by_prefix("a" * 12, user_id)
+
+
     def test_completion_clears_stale_delivery_lease(self):
         job_id = database.create_job(1001, "Clear stale delivery lease")
         database.claim_next_job("render-worker")
