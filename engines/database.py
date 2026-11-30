@@ -577,7 +577,9 @@ def list_jobs(
     if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("limit muss eine ganze Zahl zwischen 1 und 500 sein")
 
-    if status is not None and status not in JOB_STATUSES:
+    if status is not None and (
+        not isinstance(status, str) or status not in JOB_STATUSES
+    ):
         raise ValueError("Ungültiger Jobstatus")
 
     query = "SELECT * FROM jobs WHERE 1=1"
