@@ -213,6 +213,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             remove_audio=options["remove_audio"],
             trim_start_seconds=trim_start,
             trim_end_seconds=trim_end,
+            fit_mode=options["fit_mode"],
         )
 
         if not result.get("success"):
