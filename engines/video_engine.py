@@ -128,6 +128,14 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         raise RuntimeError("FFprobe-Formatmetadaten sind ungültig")
     return metadata
 
+    if any(not isinstance(stream, dict) for stream in metadata["streams"]):
+        raise RuntimeError("FFprobe-Streammetadaten sind ungültig")
+    if any(
+        "codec_type" in stream and not isinstance(stream["codec_type"], str)
+        for stream in metadata["streams"]
+    ):
+        raise RuntimeError("FFprobe-Streamtypen sind ungültig")
+
 
 def _build_command(
     source: Path,
