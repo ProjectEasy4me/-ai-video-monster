@@ -33,6 +33,30 @@ class JobStatusTests(unittest.TestCase):
         self.assertIn("Unbekannt", text)
         self.assertIn("Zeit unbekannt", text)
 
+
+    def test_invalid_retry_counters_are_not_displayed(self):
+        for attempts, maximum in ((-1, 3), (4, 3), (1, 0), (True, 3), (1, False)):
+            with self.subTest(attempts=attempts, maximum=maximum):
+                text = format_job_status([{
+                    "id": "abcdef123456",
+                    "status": "failed",
+                    "attempts": attempts,
+                    "max_attempts": maximum,
+                    "delivery_attempts": attempts,
+                    "max_delivery_attempts": maximum,
+                }])
+                self.assertNotIn("Verarbeitungsversuche:", text)
+                self.assertNotIn("Versandversuche:", text)
+
+    def test_error_truncation_bounds_processing_before_normalizing(self):
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "failed",
+            "error": ("x" * 1000) + "\\nSHOULD_NOT_APPEAR",
+        }])
+        self.assertIn("Fehler: " + ("x" * 180), text)
+        self.assertNotIn("SHOULD_NOT_APPEAR", text)
+
     def test_invalid_timestamps_do_not_break_status_command(self):
         for timestamp in (True, float("nan"), float("inf"), float("-inf"),
                           10**100, -10**100, "123", object()):
