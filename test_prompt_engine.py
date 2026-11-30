@@ -108,6 +108,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
+    def test_conflicting_output_resolutions_are_rejected(self):
+        result = parse_prompt("Exportiere in 720p und Full HD 1080p")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Mehrere unterschiedliche Ausgabeauflösungen im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_same_output_resolution_is_accepted(self):
+        result = parse_prompt("Exportiere in 720p und 720p")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("720p-Ausgabe", result["recognized"])
+
     def test_requested_60_fps_is_parsed(self):
         result = parse_prompt("Bitte mit 60 FPS exportieren")
         self.assertEqual(result["status"], "ready")
