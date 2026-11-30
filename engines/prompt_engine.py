@@ -324,6 +324,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     darker_requested = _matches(text, (
         r"\bdunkler\b", r"\bweniger helligkeit\b",
+        r"\bhelligkeit (?:senken|reduzieren|runtersetzen)\b",
+        r"\bbrightness (?:down|lower|decrease)\b",
         r"\bdarken\b", r"\bdarker\b",
     ))
     if brighter_requested and darker_requested:
@@ -336,8 +338,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Kontrast
     lower_contrast_requested = _matches(text, (
-        r"\bweniger kontrast\b", r"\bkontrast reduzieren\b",
-        r"\blower contrast\b",
+        r"\bweniger kontrast\b", r"\bkontrast (?:reduzieren|senken|verringern|runtersetzen)\b",
+        r"\blower contrast\b", r"\breduce contrast\b",
     ))
     higher_contrast_requested = _matches(text, (
         r"\bmehr kontrast\b", r"\bstarker kontrast\b",
@@ -363,6 +365,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     less_saturation_requested = _matches(text, (
         r"\bweniger sättigung\b", r"\bfarben reduzieren\b",
+        r"\bsättigung (?:senken|reduzieren|verringern)\b",
+        r"\bentsättig(?:e|en|t)\b", r"\bdesaturate\b",
         r"\bless saturation\b",
     ))
     if more_saturation_requested and less_saturation_requested:
