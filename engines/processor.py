@@ -125,7 +125,11 @@ async def process_video_job(job: dict[str, Any]) -> str:
             return await generate_video(
                 prompt=prompt,
                 output_path=output_path,
-                model="agnes-video-2.5-flash",
+                model=(
+                    "agnes-video-2.5"
+                    if "1080p-Ausgabe" in options["recognized"]
+                    else "agnes-video-2.5-flash"
+                ),
                 seconds=12,
                 aspect_ratio=aspect_ratio,
                 size=(
