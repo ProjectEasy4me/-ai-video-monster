@@ -426,17 +426,34 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
 
     # Zeitbereich: "von 5 bis 20 Sekunden" oder "erste 10 Sekunden".
-    range_match = re.search(
+    range_pattern = (
         r"\b(?:von|from)\s*(\d+(?:[.,]\d+)?)\s*"
         r"(?:sekunden?|seconds?|s)?\s*(?:bis|to)\s*"
-        r"(\d+(?:[.,]\d+)?)\s*(?:sekunden?|seconds?|s)\b",
-        text,
+        r"(\d+(?:[.,]\d+)?)\s*(?:sekunden?|seconds?|s)\b"
     )
-    first_match = re.search(
+    first_pattern = (
         r"\b(?:erste[nr]?|first)\s*(\d+(?:[.,]\d+)?)\s*"
-        r"(?:sekunden?|seconds?|s)\b",
-        text,
+        r"(?:sekunden?|seconds?|s)\b"
     )
+    range_matches = list(re.finditer(range_pattern, text))
+    first_matches = list(re.finditer(first_pattern, text))
+    trim_requests = {
+        (
+            round(float(match.group(1).replace(",", ".")), 3),
+            round(float(match.group(2).replace(",", ".")), 3),
+        )
+        for match in range_matches
+    }
+    trim_requests.update(
+        (0.0, round(float(match.group(1).replace(",", ".")), 3))
+        for match in first_matches
+    )
+    if len(trim_requests) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Schnittbereiche im selben Auftrag sind widersprüchlich"
+        )
+    range_match = range_matches[0] if range_matches else None
+    first_match = first_matches[0] if first_matches else None
     if range_match:
         trim_start = float(range_match.group(1).replace(",", "."))
         trim_end = float(range_match.group(2).replace(",", "."))
