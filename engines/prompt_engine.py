@@ -158,8 +158,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
         recognized.append("1080p-Ausgabe")
 
-    # Bild vollständig einpassen statt Seiten abschneiden.
-    if _matches(text, (
+    # Widersprüchliche Fit-/Crop-Anweisungen nicht stillschweigend priorisieren.
+    no_crop_requested = _matches(text, (
         r"\bnicht abschneiden\b",
         r"\bvollständig sichtbar\b",
         r"\bvollstaendig sichtbar\b",
@@ -169,7 +169,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno cropping\b",
         r"\bohne cropping\b",
         r"\bletterbox\b",
-    )):
+    ))
+    crop_requested = _matches(text, (
+        r"\bvideo zuschneiden\b",
+        r"\bauf (?:das )?format zuschneiden\b",
+        r"\bvideo croppen\b",
+        r"\bcrop (?:the )?video\b",
+        r"\bfill (?:the )?frame by cropping\b",
+    ))
+    if no_crop_requested and crop_requested:
+        unsupported.append("Widersprüchliche Anweisungen: Video gleichzeitig vollständig einpassen und zuschneiden")
+    elif no_crop_requested:
         result["fit_mode"] = "fit"
         recognized.append("Video vollständig einpassen (ohne Beschnitt)")
 
