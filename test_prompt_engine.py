@@ -128,6 +128,19 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported")
                 self.assertTrue(any("Ausgabe in" in item for item in result["unsupported"]))
 
+    def test_conflicting_frame_rates_are_rejected(self):
+        result = parse_prompt("Exportiere mit 24 FPS und danach mit 60 FPS")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_identical_frame_rates_are_accepted(self):
+        result = parse_prompt("Exportiere mit 30 FPS und 30 FPS")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["fps"], 30)
+
     def test_requested_60_fps_is_parsed(self):
         result = parse_prompt("Bitte mit 60 FPS exportieren")
         self.assertEqual(result["status"], "ready")
