@@ -31,9 +31,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         database.DB_PATH = Path(self.temp_dir.name) / "delivery-cancel.sqlite3"
         database.initialize()
 
-    async def test_cancelled_send_releases_lease_for_immediate_retry(self):
-        import time
-
+    async def test_cancelled_send_requires_manual_check_to_avoid_duplicates(self):
         output = Path(self.temp_dir.name) / "ready.mp4"
         output.write_bytes(b"video")
         job_id = database.create_job(123, "Abgebrochener Versand")
@@ -57,12 +55,50 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
             await task
 
         updated = database.get_job(job_id)
+        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertIsNone(updated["delivery_worker_id"])
+        self.assertIsNone(updated["delivery_heartbeat_at"])
+        self.assertIsNone(updated["next_delivery_at"])
+        self.assertIn("manuelle Prüfung", updated["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+
+    async def test_cancel_before_sender_starts_is_immediately_retryable(self):
+        import time
+
+        output = Path(self.temp_dir.name) / "ready-before-send.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "Abbruch vor Versand")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        started = asyncio.Event()
+
+        async def blocked_compression(_output):
+            started.set()
+            await asyncio.Event().wait()
+
+        async def unused_sender(_job):
+            self.fail("Sender darf vor dem Abbruch nicht gestartet werden")
+
+        worker = DeliveryWorker(unused_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+        task = asyncio.create_task(worker._deliver(job))
+        with patch(
+            "engines.delivery_worker.compress_for_delivery",
+            side_effect=blocked_compression,
+        ):
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        updated = database.get_job(job_id)
         self.assertEqual(updated["delivery_status"], "pending")
         self.assertIsNone(updated["delivery_worker_id"])
         self.assertIsNone(updated["delivery_heartbeat_at"])
-        self.assertEqual(updated["delivery_attempts"], 1)
         self.assertLessEqual(updated["next_delivery_at"], time.time())
-
         retried = database.claim_next_delivery("replacement-worker")
         self.assertIsNotNone(retried)
         self.assertEqual(retried["id"], job_id)
