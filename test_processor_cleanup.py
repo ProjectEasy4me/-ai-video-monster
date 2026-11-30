@@ -408,6 +408,24 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_malformed_duration_strings_are_rejected(self):
+        for value in ("NaN", "inf", " 10 ", "1e2", "10 seconds", ""):
+            with self.subTest(duration=value):
+                with tempfile.TemporaryDirectory() as directory:
+                    source = Path(directory) / "malformed-duration.mp4"
+                    source.write_bytes(b"input")
+                    metadata = {
+                        "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+                        "format": {"duration": value},
+                    }
+                    with patch.object(processor, "probe_video", return_value=metadata):
+                        with self.assertRaisesRegex(PermanentJobError, "Videodauer"):
+                            await processor.process_video_job({
+                                "id": "malformed-duration",
+                                "prompt": "Schwarz-Weiß",
+                                "input_path": str(source),
+                            })
+
     async def test_boolean_duration_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "boolean-duration.mp4"
