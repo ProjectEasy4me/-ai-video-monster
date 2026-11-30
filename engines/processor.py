@@ -51,11 +51,11 @@ def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> No
 def _text_to_video_duration(prompt: str) -> int:
     """Liest ausdrücklich angegebene Generierungsdauer (4–12 Sekunden)."""
     patterns = (
-        r"\\b(?:dauer|länge|laenge|duration|length)\\s*(?:von|:)?\\s*(\\d{1,2})\\s*(?:sekunden?|seconds?|s)\\b",
-        r"\\b(\\d{1,2})\\s*(?:sekunden?|seconds?)\\s*(?:lang|long)\\b",
+        r"\b(?:dauer|länge|laenge|duration|length)\s*(?:von|:)?\s*(\d{1,2})\s*(?:sekunden?|seconds?|s)\b",
+        r"\b(\d{1,2})\s*(?:sekunden?|seconds?)\s*(?:lang|long)\b",
     )
     requested = {
-        int(match.group(1) or match.group(2))
+        int(match.group(1))
         for pattern in patterns
         for match in re.finditer(pattern, prompt.lower())
     }
