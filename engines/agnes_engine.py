@@ -282,7 +282,8 @@ async def generate_video(
         if remaining <= 0:
             break
         await asyncio.sleep(min(8, remaining))
-        if time.monotonic() - started >= timeout:
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0:
             break
 
         # Keep each network poll bounded by the remaining overall generation time.
