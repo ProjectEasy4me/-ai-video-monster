@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from engines import database
 from engines.delivery_worker import DeliveryWorker, compress_for_delivery, _delivery_retry_delay
 
 
@@ -19,6 +20,52 @@ class DeliveryRetryDelayTests(unittest.TestCase):
             with self.subTest(attempts=attempts):
                 with self.assertRaises(ValueError):
                     _delivery_retry_delay(attempts)
+
+
+class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.old_db_path = database.DB_PATH
+        self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
+        database.DB_PATH = Path(self.temp_dir.name) / "delivery-cancel.sqlite3"
+        database.initialize()
+
+    async def test_cancelled_send_releases_lease_for_immediate_retry(self):
+        import time
+
+        output = Path(self.temp_dir.name) / "ready.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "Abgebrochener Versand")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        started = asyncio.Event()
+
+        async def blocked_sender(_job):
+            started.set()
+            await asyncio.Event().wait()
+
+        worker = DeliveryWorker(blocked_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+        task = asyncio.create_task(worker._deliver(job))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        updated = database.get_job(job_id)
+        self.assertEqual(updated["delivery_status"], "pending")
+        self.assertIsNone(updated["delivery_worker_id"])
+        self.assertIsNone(updated["delivery_heartbeat_at"])
+        self.assertEqual(updated["delivery_attempts"], 1)
+        self.assertLessEqual(updated["next_delivery_at"], time.time())
+
+        retried = database.claim_next_delivery("replacement-worker")
+        self.assertIsNotNone(retried)
+        self.assertEqual(retried["id"], job_id)
 
 
 class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
