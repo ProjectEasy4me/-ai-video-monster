@@ -422,6 +422,47 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_t2v_uses_1080p_when_explicitly_requested(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                    await processor.process_video_job({
+                        "id": "t2v-1080p",
+                        "prompt": "Erstelle ein Video in 16:9 und 1080p",
+                        "input_path": "",
+                    })
+                self.assertEqual(generate.await_args.kwargs["size"], "1080P")
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_rejects_conflicting_resolution_requests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "widersprüchlich"):
+                        await processor.process_video_job({
+                            "id": "t2v-resolution-conflict",
+                            "prompt": "Erstelle ein Video in 720p und 1080p",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_rejects_unrecognized_explicit_ratio_instead_of_defaulting_to_portrait(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
