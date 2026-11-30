@@ -70,6 +70,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         result["width"], result["height"] = 1080, 1440
         recognized.append("Hochformat 3:4")
     elif _matches(text, (
+        r"(?:^|\D)3\s*:\s*2(?:\D|$)",
+        r"\b3 zu 2\b",
+    )):
+        result["width"], result["height"] = 1620, 1080
+        recognized.append("Querformat 3:2")
+    elif _matches(text, (
+        r"(?:^|\D)2\s*:\s*3(?:\D|$)",
+        r"\b2 zu 3\b",
+    )):
+        result["width"], result["height"] = 1080, 1620
+        recognized.append("Hochformat 2:3")
+    elif _matches(text, (
         r"(?:^|\D)4\s*:\s*3(?:\D|$)",
         r"\b4 zu 3\b",
         r"\bklassisch(?:es|en) querformat\b",
