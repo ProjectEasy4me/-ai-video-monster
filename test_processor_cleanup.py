@@ -106,6 +106,23 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
                 render.assert_not_awaited()
+    def test_output_audio_is_required_when_source_audio_should_be_kept(self):
+        metadata = {"streams": [{"codec_type": "video"}, {"codec_type": "audio"}]}
+        processor._validate_output_audio(metadata, expected_audio=True)
+
+    def test_missing_output_audio_is_rejected_when_source_audio_should_be_kept(self):
+        metadata = {"streams": [{"codec_type": "video"}]}
+        with self.assertRaisesRegex(RuntimeError, "Audiospur fehlt"):
+            processor._validate_output_audio(metadata, expected_audio=True)
+
+    def test_output_audio_is_rejected_when_audio_removal_was_requested(self):
+        metadata = {"streams": [{"codec_type": "video"}, {"codec_type": "audio"}]}
+        with self.assertRaisesRegex(RuntimeError, "unerwartet eine Audiospur"):
+            processor._validate_output_audio(metadata, expected_audio=False)
+
+    def test_silent_output_is_valid_when_no_audio_is_expected(self):
+        metadata = {"streams": [{"codec_type": "video"}]}
+        processor._validate_output_audio(metadata, expected_audio=False)
     async def test_video_over_ten_minutes_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "long.mp4"
