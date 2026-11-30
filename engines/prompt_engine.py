@@ -656,9 +656,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     if normal_speed_requested:
         requested_speeds.add(1.0)
-    if faster_requested:
+    if faster_requested and not speed_matches:
         requested_speeds.add(1.25)
-    if slower_requested:
+    if slower_requested and not speed_matches:
         requested_speeds.add(0.8)
     if len(requested_speeds) > 1:
         unsupported.append(
