@@ -73,7 +73,7 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🧰 AI VIDEO MONSTER – Funktionen\n\n"
         "✅ Aktuell verfügbar (lokale Videobearbeitung):\n"
         "• Zuschneiden und vollständiges Einpassen mit Balken\n"
-        "• Auflösung: 720p und 1080p; Hochkant, Querformat und Quadrat\n"
+        "• Auflösung: 720p und 1080p; 9:16, 2:3, 3:4, 4:5, 1:1, 4:3, 3:2 und 16:9\n"
         "• Bildrate: 24, 30 oder 60 FPS\n"
         "• Geschwindigkeit, Rückwärtswiedergabe und Drehen\n"
         "• Horizontal/vertikal spiegeln und Video trimmen\n"
