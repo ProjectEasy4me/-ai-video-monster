@@ -249,6 +249,22 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["trim_start_seconds"], 0.0)
         self.assertEqual(result["trim_end_seconds"], 12.0)
 
+    def test_keep_last_seconds_is_parsed_in_german(self):
+        result = parse_prompt("Behalte die letzten 8 Sekunden")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_last_seconds"], 8.0)
+        self.assertIsNone(result["trim_end_seconds"])
+
+    def test_keep_last_seconds_is_parsed_in_english(self):
+        result = parse_prompt("keep last 12 seconds")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_last_seconds"], 12.0)
+
+    def test_last_seconds_conflict_with_other_trim_range(self):
+        result = parse_prompt("Behalte die letzten 8 Sekunden und von 2 bis 10 Sekunden")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(any("Schnittbereiche" in item for item in result["unsupported"]))
+
     def test_invalid_trim_range_is_unsupported(self):
         result = parse_prompt("von 20 bis 5 Sekunden")
         self.assertEqual(result["status"], "unsupported")
