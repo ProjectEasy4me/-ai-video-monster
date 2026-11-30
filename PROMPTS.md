@@ -1,0 +1,49 @@
+# AI VIDEO MONSTER – Prompt-Kurzanleitung
+
+Diese Anleitung beschreibt die aktuell lokal unterstützten Bearbeitungen. Schreibe den gewünschten Edit nach dem Hochladen des Videos als normalen Text.
+
+## Ausgabeformate und Auflösung
+
+| Wunsch | Beispiel |
+|---|---|
+| Hochformat 9:16 | `Bitte als Hochformat 9:16 exportieren` |
+| Querformat 16:9 | `Bitte als Querformat 16:9 exportieren` |
+| Quadrat 1:1 | `Bitte quadratisch 1:1 exportieren` |
+| Instagram-Feed 4:5 | `Bitte im Instagram Feed 4:5 exportieren` |
+| Hochformat 3:4 | `Bitte im 3:4 Format exportieren` |
+| Querformat 4:3 | `Bitte im klassischen Querformat 4:3 exportieren` |
+| 720p | `Bitte in 720p exportieren` |
+| 1080p | `Bitte in 1080p Full HD exportieren` |
+
+Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie „Querformat“. 720p skaliert das gewählte Seitenverhältnis proportional.
+
+## Bildanpassung und Look
+
+- **Ohne Beschnitt:** „Das ganze Video vollständig sichtbar einpassen.“
+- **Balkenfarbe:** „Mit weißen Balken einpassen“, „mit grauen Balken“ oder „mit schwarzen Balken“.
+- **Schwarz-Weiß:** „Bitte schwarz-weiß machen.“
+- **Retro/Sepia:** „Gib dem Video einen Sepia-Retro-Look.“
+- **Farbtemperatur:** „Mach den Look wärmer“ oder „Mach den Look kühler“.
+- **Fahrzeug-Look:** „BMW M4 GTS cinematic edit“ oder „aggressiver Supercar-Look“. Das ist eine Farb-/Kontrastabstimmung, keine echte Karosserieänderung.
+- **Drehen/Spiegeln:** Beschreibe die gewünschte Drehung oder horizontale/vertikale Spiegelung ausdrücklich.
+- **Ein-/Ausblenden:** „Video langsam einblenden“ oder „Video ausblenden“.
+- **Bildrate:** Eine unterstützte FPS-Zahl zwischen 1 und 60 angeben.
+
+## Schnitt und Audio
+
+- **Schneiden:** „Schneide von Sekunde 5 bis Sekunde 20.“
+- **Tempo:** „Zeitlupe“ oder „doppelte Geschwindigkeit“.
+- **Ton entfernen:** „Ton entfernen.“
+- **Lautstärke:** „Ton auf 80 Prozent setzen.“
+- **Normalisieren:** „Ton normalisieren.“
+- **Audio aus-/einblenden:** „Ton langsam einblenden“ oder „Ton ausblenden“.
+
+## Noch nicht verfügbar
+
+Die folgenden Wünsche werden erkannt und als nicht verfügbar gemeldet, statt eine scheinbar fertige Bearbeitung vorzutäuschen: generierte Hintergrundmusik und Soundeffekte, Voice-over, automatische Untertitel und Übersetzungen, KI-Videoverlängerung, automatische Varianten, TikTok-Trendanalyse, Szenenübergänge, KI-Stabilisierung, KI-Upscaling, Objekt-/Personen-Tracking und KI-Zwischenbildberechnung.
+
+Echte Objekt-/Karosserieänderungen und Hintergrundersetzung sind ebenfalls keine derzeit implementierten lokalen FFmpeg-Effekte. Der Fahrzeug-Look verändert nur die Farb- und Kontrastwirkung.
+
+## Text-zu-Video
+
+Text-zu-Video benötigt eine eingerichtete `AGNES_API_KEY`. Ohne diese Konfiguration kann der Bot keine neuen Videos allein aus Text generieren.
