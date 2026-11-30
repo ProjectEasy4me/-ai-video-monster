@@ -58,4 +58,26 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
             f"Erstellt: {created}",
         ])
 
+        attempts = job.get("attempts")
+        max_attempts = job.get("max_attempts")
+        if type(attempts) is int and type(max_attempts) is int:
+            lines.append(f"Verarbeitungsversuche: {attempts}/{max_attempts}")
+
+        delivery_attempts = job.get("delivery_attempts")
+        max_delivery_attempts = job.get("max_delivery_attempts")
+        if type(delivery_attempts) is int and type(max_delivery_attempts) is int:
+            lines.append(
+                f"Versandversuche: {delivery_attempts}/{max_delivery_attempts}"
+            )
+
+        retry_at = job.get("next_delivery_at")
+        if delivery == DELIVERY_LABELS["pending"] and retry_at is not None:
+            lines.append(f"Nächster Versandversuch: {_format_timestamp(retry_at)}")
+
+        for label, key in (("Fehler", "error"), ("Versandfehler", "delivery_error")):
+            detail = job.get(key)
+            if isinstance(detail, str) and detail.strip():
+                safe_detail = " ".join(detail.split())[:180]
+                lines.append(f"{label}: {safe_detail}")
+
     return "\n".join(lines)
