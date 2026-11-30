@@ -62,6 +62,35 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
 
+    async def test_successful_send_with_db_completion_error_is_not_retried(self):
+        output = Path(self.temp_dir.name) / "sent-but-unrecorded.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "Versandabschluss fehlgeschlagen")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        sent = asyncio.Event()
+
+        async def successful_sender(_job):
+            sent.set()
+
+        worker = DeliveryWorker(successful_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+        with patch(
+            "engines.delivery_worker.database.finish_delivery",
+            side_effect=RuntimeError("database write failed"),
+        ):
+            await worker._deliver(job)
+
+        self.assertTrue(sent.is_set())
+        updated = database.get_job(job_id)
+        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertIsNone(updated["next_delivery_at"])
+        self.assertIn("manuelle Prüfung", updated["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+
     async def test_cancel_before_sender_starts_is_immediately_retryable(self):
         import time
 
