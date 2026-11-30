@@ -96,6 +96,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         result["width"], result["height"] = 1080, 1920
         recognized.append("Hochformat 9:16")
 
+    # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
+    if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
+        result["width"] = result["width"] * 2 // 3
+        result["height"] = result["height"] * 2 // 3
+        recognized.append("720p-Ausgabe")
+    elif _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
+        recognized.append("1080p-Ausgabe")
+
     # Bild vollständig einpassen statt Seiten abschneiden.
     if _matches(text, (
         r"\bnicht abschneiden\b",
