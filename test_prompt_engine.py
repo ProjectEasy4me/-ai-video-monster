@@ -838,5 +838,24 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
 
 
+
+    def test_sharpen_and_blur_requests_conflict(self):
+        result = parse_prompt("Bitte Video schärfen und weichzeichnen")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("Schärfen und Weichzeichnen widersprechen sich", result["unsupported"])
+        self.assertNotIn("unsharp=5:5:0.8:3:3:0", result["video_filters"])
+        self.assertNotIn("gblur=sigma=2", result["video_filters"])
+
+    def test_sharpen_only_remains_supported(self):
+        result = parse_prompt("Bitte Video schärfen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("unsharp=5:5:0.8:3:3:0", result["video_filters"])
+
+    def test_blur_only_remains_supported(self):
+        result = parse_prompt("Bitte Video weichzeichnen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("gblur=sigma=2", result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
