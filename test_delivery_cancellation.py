@@ -76,6 +76,43 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_file())
             result.unlink()
 
+    async def test_oversized_video_uses_all_profiles_then_fails_permanently(self):
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"original video")
+            commands = []
+
+            class FakeProcess:
+                returncode = 0
+
+                async def communicate(self):
+                    Path(commands[-1][-1]).write_bytes(b"still too large")
+                    return b"", b""
+
+            async def fake_spawn(*args, **kwargs):
+                commands.append(args)
+                return FakeProcess()
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ):
+                with self.assertRaises(PermanentDeliveryError):
+                    await compress_for_delivery(source)
+
+            self.assertEqual(len(commands), 6)
+            self.assertEqual(
+                [commands[i][commands[i].index("-crf") + 1] for i in range(6)],
+                ["23", "25", "27", "30", "33", "36"],
+            )
+            self.assertEqual(
+                [commands[i][commands[i].index("-b:a") + 1] for i in range(6)],
+                ["128k", "128k", "96k", "64k", "64k", "48k"],
+            )
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
+
     async def test_cleanup_failure_does_not_mask_ffmpeg_error(self):
         class FailedProcess:
             returncode = 1
