@@ -395,7 +395,9 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         "https://cdn.example/video.mp4",
                         Path(directory) / "video.mp4",
                     )
+            self.assertTrue(response.closed)
             self.assertFalse((Path(directory) / "video.mp4").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
     def test_rejects_invalid_content_length(self):
         for invalid in ("", "not-a-number", "+12", " 12", "１２"):
@@ -458,6 +460,38 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertTrue(response.closed)
             self.assertFalse(destination.exists())
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+
+    def test_rejects_zero_content_length_as_empty_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([], {"Content-Length": "0"})
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "leere Videodatei"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        destination,
+                    )
+            self.assertTrue(response.closed)
+            self.assertFalse(destination.exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_successful_download_atomically_replaces_existing_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"old-video")
+            response = FakeResponse([b"new-video"])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4",
+                    destination,
+                )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"new-video")
+            self.assertEqual(
+                [path.name for path in Path(directory).iterdir()],
+                ["video.mp4"],
+            )
 
 
 if __name__ == "__main__":
