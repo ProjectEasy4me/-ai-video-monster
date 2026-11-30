@@ -914,5 +914,35 @@ class PromptEngineTests(unittest.TestCase):
         self.assertNotIn("eq=brightness=-0.08", result["video_filters"])
 
 
+
+    def test_conflicting_color_looks_are_not_stacked(self):
+        cases = (
+            ("Schwarz-Weiß und Sepia", ("hue=s=0", "colorchannelmixer=")),
+            ("Warmer Farbton und Sepia", ("colorbalance=rs=0.08", "colorchannelmixer=")),
+            ("Kühler Look und Schwarz-Weiß", ("colorbalance=rs=-0.06", "hue=s=0")),
+            ("Warm und kalt einfärben", ("colorbalance=rs=0.08", "colorbalance=rs=-0.06")),
+        )
+        for prompt, forbidden in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn("Mehrere unterschiedliche Farblooks", " ".join(result["unsupported"]))
+                for fragment in forbidden:
+                    self.assertFalse(any(fragment in f for f in result["video_filters"]))
+
+    def test_single_color_looks_remain_supported(self):
+        cases = (
+            ("Schwarz-Weiß", "hue=s=0"),
+            ("Sepia", "colorchannelmixer="),
+            ("Warmer Farbton", "colorbalance=rs=0.08"),
+            ("Kühler Farbton", "colorbalance=rs=-0.06"),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(any(expected in f for f in result["video_filters"]))
+
+
 if __name__ == "__main__":
     unittest.main()
