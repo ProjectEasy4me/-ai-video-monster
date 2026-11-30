@@ -45,11 +45,21 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
         _validate_public_https_url(new_url, "Weiterleitungsziel")
         if not self.allow_cross_host:
-            original_host = (urlsplit(request.full_url).hostname or "").rstrip(".").lower()
-            redirected_host = (urlsplit(new_url).hostname or "").rstrip(".").lower()
-            if original_host != redirected_host:
+            original = urlsplit(request.full_url)
+            redirected = urlsplit(new_url)
+            original_origin = (
+                original.scheme.lower(),
+                (original.hostname or "").rstrip(".").lower(),
+                original.port or (443 if original.scheme.lower() == "https" else 80),
+            )
+            redirected_origin = (
+                redirected.scheme.lower(),
+                (redirected.hostname or "").rstrip(".").lower(),
+                redirected.port or (443 if redirected.scheme.lower() == "https" else 80),
+            )
+            if original_origin != redirected_origin:
                 raise ValueError(
-                    "Agnes-API-Weiterleitung auf einen anderen Host wurde blockiert."
+                    "Agnes-API-Weiterleitung auf einen anderen Ursprung wurde blockiert."
                 )
         return super().redirect_request(
             request, response, code, message, headers, new_url
