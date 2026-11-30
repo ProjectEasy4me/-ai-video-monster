@@ -433,7 +433,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     volume_match = re.search(
         r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
-        r"\s*(?:auf|to)?\s*(\d{1,3})\s*(?:%|prozent|percent)",
+        r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(\d{1,3})\s*(?:%|prozent|percent)",
         text,
     )
 
