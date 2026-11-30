@@ -501,5 +501,37 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("force_original_aspect_ratio=increase", scale_filter)
 
 
+    async def test_fit_mode_adds_letterbox_padding_without_crop(self):
+        captured = {}
+
+        async def fake_run(command, timeout=1800):
+            captured["command"] = command
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source, self.output, width=1920, height=1080, fit_mode="fit"
+            )
+
+        self.assertTrue(result["success"])
+        graph = captured["command"][captured["command"].index("-vf") + 1]
+        self.assertIn("force_original_aspect_ratio=decrease", graph)
+        self.assertIn("pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black", graph)
+        self.assertNotIn("crop=1920:1080", graph)
+
+    async def test_invalid_fit_mode_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "fit_mode"):
+            await render_video(self.source, self.output, fit_mode="stretch")
+
+
 if __name__ == "__main__":
     unittest.main()
