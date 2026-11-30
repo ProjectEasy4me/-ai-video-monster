@@ -512,7 +512,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         async def fake_probe(_path):
             return {
                 "format": {"duration": "12"},
-                "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
+                "streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
             }
 
         with patch("engines.video_engine._run", side_effect=fake_run), patch(
