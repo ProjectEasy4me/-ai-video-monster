@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.request import Request
 
 from engines.errors import PermanentJobError
 
@@ -49,6 +50,28 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 agnes_engine._request(
                     "POST", "https://api.example/v1/videos", "test-key", {}
                 )
+
+    def test_redirect_handler_blocks_private_network_targets(self):
+        handler = agnes_engine._SafeRedirectHandler()
+        request = Request("https://cdn.example/start")
+        for target in (
+            "https://127.0.0.1/secret",
+            "https://192.168.0.10/secret",
+            "https://localhost/secret",
+        ):
+            with self.subTest(target=target):
+                with self.assertRaises(ValueError):
+                    handler.redirect_request(
+                        request, None, 302, "Found", {}, target
+                    )
+
+    def test_api_request_rejects_private_target_before_network_access(self):
+        with patch.object(agnes_engine, "_safe_urlopen") as opener:
+            with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
+                agnes_engine._request(
+                    "GET", "https://127.0.0.1/private", "test-key"
+                )
+            opener.assert_not_called()
 
     def test_rejects_non_https_url(self):
         with tempfile.TemporaryDirectory() as directory:
