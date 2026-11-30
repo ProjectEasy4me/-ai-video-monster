@@ -141,6 +141,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("AUDIO_FADE_OUT_1S", result["audio_filters"])
         self.assertNotIn("VIDEO_FADE_OUT_1S", result["video_filters"])
 
+    def test_muting_and_audio_normalization_are_reported_as_conflicting(self):
+        result = parse_prompt("Ton entfernen und normalisieren")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
+        self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_muting_and_volume_adjustment_are_reported_as_conflicting(self):
+        result = parse_prompt("Ton entfernen und auf 80 Prozent setzen")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
     def test_audio_loudness_normalization_is_recognized_in_german(self):
         result = parse_prompt("Bitte Ton normalisieren")
         self.assertEqual(result["status"], "ready")
