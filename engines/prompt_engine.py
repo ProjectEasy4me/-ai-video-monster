@@ -134,9 +134,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Farbe der Letterbox-Balken: ausschließlich feste, sichere Presets.
     pad_color_patterns = (
-        ("white", (r"\bwei(?:ß|ss)(?:e|en) balken\b", r"\bweißer hintergrund\b", r"\bwhite bars?\b")),
-        ("gray", (r"\bgrau(?:e|en) balken\b", r"\bgrauer hintergrund\b", r"\bgray bars?\b", r"\bgrey bars?\b")),
-        ("black", (r"\bschwarz(?:e|en) balken\b", r"\bschwarzer hintergrund\b", r"\bblack bars?\b")),
+        ("white", (r"\bwei(?:ß|ss)(?:e|en)(?: und)? balken\b", r"\bweißer hintergrund\b", r"\bwhite bars?\b")),
+        ("gray", (r"\bgrau(?:e|en)(?: und)? balken\b", r"\bgrauer hintergrund\b", r"\bgray bars?\b", r"\bgrey bars?\b")),
+        ("black", (r"\bschwarz(?:e|en)(?: und)? balken\b", r"\bschwarzer hintergrund\b", r"\bblack bars?\b")),
     )
     requested_pad_colors = [
         color for color, patterns in pad_color_patterns
