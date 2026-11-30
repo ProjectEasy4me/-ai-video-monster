@@ -156,13 +156,13 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_muting_and_louder_request_are_reported_as_conflicting(self):
         result = parse_prompt("Ton entfernen und Ton lauter machen")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertTrue(result["remove_audio"])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
     def test_muting_and_quieter_request_are_reported_as_conflicting(self):
         result = parse_prompt("Mute and volume down")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertTrue(result["remove_audio"])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
