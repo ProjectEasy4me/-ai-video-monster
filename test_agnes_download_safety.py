@@ -34,7 +34,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         error = HTTPError(
             "https://api.example/v1/videos", 401, "unauthorized", None, None
         )
-        with patch.object(agnes_engine, "urlopen", side_effect=error):
+        with patch.object(agnes_engine, "_safe_urlopen", side_effect=error):
             with self.assertRaises(PermanentJobError):
                 agnes_engine._request(
                     "POST", "https://api.example/v1/videos", "bad-key", {}
@@ -44,7 +44,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         error = HTTPError(
             "https://api.example/v1/videos", 503, "unavailable", None, None
         )
-        with patch.object(agnes_engine, "urlopen", side_effect=error):
+        with patch.object(agnes_engine, "_safe_urlopen", side_effect=error):
             with self.assertRaises(HTTPError):
                 agnes_engine._request(
                     "POST", "https://api.example/v1/videos", "test-key", {}
@@ -71,7 +71,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             response = FakeResponse(
                 [], final_url="http://internal.example/video.mp4"
             )
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(ValueError, "Weiterleitung"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
@@ -83,7 +83,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             response = FakeResponse(
                 [], final_url="https://user:pass@cdn.example/video.mp4"
             )
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(ValueError, "Weiterleitung"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
@@ -95,7 +95,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             response = FakeResponse([], {
                 "Content-Length": str(agnes_engine.MAX_GENERATED_VIDEO_BYTES + 1)
             })
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(ValueError, "512 MB"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
@@ -109,7 +109,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             agnes_engine.MAX_GENERATED_VIDEO_BYTES = 5
             response = FakeResponse([b"1234", b"56"])
             try:
-                with patch.object(agnes_engine, "urlopen", return_value=response):
+                with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                     with self.assertRaisesRegex(ValueError, "512 MB"):
                         agnes_engine._download(
                             "https://cdn.example/video.mp4",
@@ -127,7 +127,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 [b"short"],
                 {"Content-Length": "100"},
             )
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(RuntimeError, "unvollständig"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
@@ -143,7 +143,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 [b"1234", b"5678"],
                 {"Content-Length": "8"},
             )
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 agnes_engine._download(
                     "https://cdn.example/video.mp4",
                     destination,
@@ -159,7 +159,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
             response = FakeResponse([b"video-bytes"])
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 agnes_engine._download("https://cdn.example/video.mp4", destination)
             self.assertEqual(destination.read_bytes(), b"video-bytes")
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
@@ -176,7 +176,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
 
             with patch.object(Path, "open", new=track_open), patch.object(
                 agnes_engine,
-                "urlopen",
+                "_safe_urlopen",
                 side_effect=[
                     FakeResponse([b"first"]),
                     FakeResponse([b"second"]),
@@ -198,7 +198,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
     def test_rejects_invalid_content_length(self):
         with tempfile.TemporaryDirectory() as directory:
             response = FakeResponse([], {"Content-Length": "not-a-number"})
-            with patch.object(agnes_engine, "urlopen", return_value=response):
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(ValueError, "Content-Length"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4",
