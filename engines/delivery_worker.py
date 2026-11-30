@@ -16,7 +16,13 @@ logger = logging.getLogger(__name__)
 Sender = Callable[[dict], Awaitable[None]]
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
-DELIVERY_RETRY_DELAY_SECONDS = 10
+
+
+def _delivery_retry_delay(attempts: int) -> int:
+    """Use short, increasing delays without waiting longer than one minute."""
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("attempts muss eine positive ganze Zahl sein")
+    return min(10 * attempts, 60)
 
 
 def _require_regular_file(path: Path, label: str) -> None:
@@ -117,7 +123,7 @@ class DeliveryWorker:
                         job_id,
                         self.worker_id,
                         f"{type(exc).__name__}: {exc}",
-                        DELIVERY_RETRY_DELAY_SECONDS,
+                        _delivery_retry_delay(job.get("delivery_attempts", 1)),
                     )
                 except Exception:
                     logger.exception(
