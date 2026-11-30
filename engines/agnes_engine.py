@@ -45,8 +45,8 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
         _validate_public_https_url(new_url, "Weiterleitungsziel")
         if not self.allow_cross_host:
-            original_host = urlsplit(request.full_url).hostname
-            redirected_host = urlsplit(new_url).hostname
+            original_host = (urlsplit(request.full_url).hostname or "").rstrip(".").lower()
+            redirected_host = (urlsplit(new_url).hostname or "").rstrip(".").lower()
             if original_host != redirected_host:
                 raise ValueError(
                     "Agnes-API-Weiterleitung auf einen anderen Host wurde blockiert."
@@ -217,6 +217,9 @@ async def generate_video(
         raise ValueError("Die Videodauer muss eine ganze Zahl sein.")
 
     _validate_public_https_url(API_BASE, "AGNES_API_BASE")
+    parsed_api_base = urlsplit(API_BASE)
+    if parsed_api_base.query or parsed_api_base.fragment:
+        raise ValueError("AGNES_API_BASE darf keine Query oder Fragment enthalten.")
 
     if model not in (
         "agnes-video-2.5-flash",
