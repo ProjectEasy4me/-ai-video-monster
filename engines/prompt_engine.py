@@ -425,8 +425,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )):
         add_video("Vertikal spiegeln", "vflip")
 
-    # Audio- und Video-Fades getrennt erkennen, damit "audio fade-in"
-    # nicht versehentlich auch das Bild ausblendet.
+    # Audio- und Video-Fades getrennt erkennen und gegensätzliche
+    # Ein-/Ausblendungen desselben Mediums nicht stillschweigend kombinieren.
     audio_fade_requested = _matches(text, (
         r"\bton einblenden\b",
         r"\baudio fade[- ]?in\b",
@@ -442,13 +442,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         _matches(text, (r"\bfade[- ]?in\b",))
         and not audio_fade_requested
     )
-    if explicit_video_fade or generic_video_fade:
-        add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+    video_fade_in_requested = explicit_video_fade or generic_video_fade
 
-    if audio_fade_requested:
-        add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
-
-    # Fade-out für Bild und Ton separat erkennen.
     audio_fade_out_requested = _matches(text, (
         r"\bton ausblenden\b",
         r"\baudio fade[- ]?out\b",
@@ -464,11 +459,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         _matches(text, (r"\bfade[- ]?out\b",))
         and not audio_fade_out_requested
     )
-    if explicit_video_fade_out or generic_video_fade_out:
-        add_video("Video-Fade-out", "VIDEO_FADE_OUT_1S")
+    video_fade_out_requested = explicit_video_fade_out or generic_video_fade_out
 
-    if audio_fade_out_requested:
-        add_audio("Audio-Fade-out", "AUDIO_FADE_OUT_1S")
+    if audio_fade_requested and audio_fade_out_requested:
+        unsupported.append("Widersprüchliche Ein- und Ausblendung des Tons")
+        recognized.append("Widersprüchliche Audio-Fades erkannt")
+    else:
+        if audio_fade_requested:
+            add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
+        if audio_fade_out_requested:
+            add_audio("Audio-Fade-out", "AUDIO_FADE_OUT_1S")
+
+    if video_fade_in_requested and video_fade_out_requested:
+        unsupported.append("Widersprüchliche Ein- und Ausblendung des Videos")
+        recognized.append("Widersprüchliche Video-Fades erkannt")
+    else:
+        if video_fade_in_requested:
+            add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+        if video_fade_out_requested:
+            add_video("Video-Fade-out", "VIDEO_FADE_OUT_1S")
 
     # Horizontal spiegeln. Vertikales Spiegeln darf nicht zusätzlich
     # hflip auslösen, sonst entsteht unbeabsichtigt eine 180-Grad-Drehung.
