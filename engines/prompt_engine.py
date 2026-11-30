@@ -590,7 +590,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )
     dimension_spans = [
         match.span()
-        for match in re.finditer(r"\\b\\d{3,5}\\s*[x×]\\s*\\d{3,5}\\b", text)
+        for match in re.finditer(r"\b\d{3,5}\s*[x×]\s*\d{3,5}\b", text)
     ]
     speed_matches = [
         match for match in re.finditer(speed_pattern, text)
