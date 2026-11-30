@@ -90,6 +90,22 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 request, None, 302, "Found", {}, "https://attacker.example/steal"
             )
 
+    def test_api_redirect_to_same_host_on_different_port_is_blocked(self):
+        handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
+        request = Request("https://api.example/start")
+        with self.assertRaisesRegex(ValueError, "anderen Ursprung"):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://api.example:8443/steal"
+            )
+
+    def test_api_redirect_to_same_origin_with_default_port_is_allowed(self):
+        handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
+        request = Request("https://api.example/start")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "https://api.example:443/v2/status"
+        )
+        self.assertEqual(redirected.full_url, "https://api.example:443/v2/status")
+
     def test_api_redirect_to_same_host_is_allowed(self):
         handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
         request = Request("https://api.example/start")
