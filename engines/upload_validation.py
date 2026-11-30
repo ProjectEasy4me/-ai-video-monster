@@ -16,7 +16,7 @@ _TOKEN = r"[A-Za-z0-9!#$%&'*+.^_|~-]+"
 _QUOTED = r'"(?:[^"\\\x00-\x1F\x7F]|\\[\t -~])*"'
 _VIDEO_MIME = re.compile(
     rf"video/{_TOKEN}(?:\s*;\s*{_TOKEN}\s*=\s*(?:{_TOKEN}|{_QUOTED}))*",
-    re.ASCII,
+    re.ASCII | re.IGNORECASE,
 )
 
 
