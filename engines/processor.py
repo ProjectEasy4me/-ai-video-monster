@@ -64,12 +64,20 @@ async def process_video_job(job: dict[str, Any]) -> str:
         # Bearbeitung. Das Flash-Modell akzeptiert maximal 12 Sekunden.
         options = parse_prompt(prompt)
 
-        if options["width"] > options["height"]:
-            aspect_ratio = "16:9"
-        elif options["width"] == options["height"]:
-            aspect_ratio = "1:1"
-        else:
-            aspect_ratio = "9:16"
+        ratio = (options["width"], options["height"])
+        supported_ratios = {
+            (16, 9): "16:9",
+            (9, 16): "9:16",
+            (1, 1): "1:1",
+        }
+        divisor = __import__("math").gcd(*ratio)
+        normalized_ratio = (ratio[0] // divisor, ratio[1] // divisor)
+        aspect_ratio = supported_ratios.get(normalized_ratio)
+        if aspect_ratio is None:
+            raise PermanentJobError(
+                "Text-zu-Video unterstützt aktuell nur 16:9, 9:16 oder 1:1. "
+                "Das angeforderte Ausgabeformat wird nicht automatisch verändert."
+            )
 
         logger.info(
             "Job %s: Starte Agnes-Text-zu-Video im Format %s",
