@@ -253,6 +253,27 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         "input_path": str(source),
                     })
 
+    async def test_t2v_rejects_unrecognized_explicit_ratio_instead_of_defaulting_to_portrait(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(agnes, "generate_video") as generate:
+                    with self.assertRaisesRegex(PermanentJobError, "ausdrücklich angeforderte"):
+                        await processor.process_video_job({
+                            "id": "t2v-unrecognized-ratio",
+                            "prompt": "Erstelle ein Video im Seitenverhältnis 5:4",
+                            "input_path": "",
+                        })
+                    generate.assert_not_awaited()
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_rejects_unsupported_aspect_ratio_instead_of_changing_it(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
