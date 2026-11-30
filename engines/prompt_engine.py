@@ -76,14 +76,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Bild vollständig einpassen statt Seiten abschneiden.
     if _matches(text, (
-        r"\\bnicht abschneiden\\b",
-        r"\\bvollständig sichtbar\\b",
-        r"\\bvollstaendig sichtbar\\b",
-        r"\\bmit schwarzen balken\\b",
-        r"\\bmit balken einpassen\\b",
-        r"\\bfit (?:the )?entire video\\b",
-        r"\\bno cropping\\b",
-        r"\\bletterbox\\b",
+        r"\bnicht abschneiden\b",
+        r"\bvollständig sichtbar\b",
+        r"\bvollstaendig sichtbar\b",
+        r"\bmit schwarzen balken\b",
+        r"\bmit balken einpassen\b",
+        r"\bfit (?:the )?entire video\b",
+        r"\bno cropping\b",
+        r"\bletterbox\b",
     )):
         result["fit_mode"] = "fit"
         recognized.append("Video vollständig einpassen (ohne Beschnitt)")
