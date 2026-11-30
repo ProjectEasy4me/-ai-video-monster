@@ -5,6 +5,7 @@ import math
 import os
 import re
 import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +58,12 @@ def _text_to_video_duration(prompt: str) -> int:
     )
     requested = set()
     for match in re.finditer(duration_pattern, prompt.lower()):
-        amount = float(match.group(1).replace(",", "."))
+        try:
+            amount = Decimal(match.group(1).replace(",", "."))
+        except InvalidOperation as exc:
+            raise PermanentJobError(
+                "Die angeforderte Videodauer ist ungültig."
+            ) from exc
         unit = match.group(2)
         seconds = amount * 60 if unit.startswith(("min",)) else amount
         requested.add(seconds)
@@ -70,7 +76,7 @@ def _text_to_video_duration(prompt: str) -> int:
         return 12
 
     duration = next(iter(requested))
-    if not duration.is_integer() or not 4 <= duration <= 12:
+    if not duration.is_finite() or duration != duration.to_integral_value() or not 4 <= duration <= 12:
         raise PermanentJobError(
             "Text-zu-Video unterstützt aktuell ausdrücklich angeforderte Dauern "
             "von 4 bis 12 ganzen Sekunden."
