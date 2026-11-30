@@ -423,6 +423,31 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     })
 
     async def test_t2v_honors_explicit_generation_duration(self):
+        for prompt in (
+            "Erstelle ein Video mit einer Dauer von 8 Sekunden im Format 16:9",
+            "Create a video 8 seconds long in 16:9",
+        ):
+            with self.subTest(prompt=prompt):
+                with tempfile.TemporaryDirectory() as directory:
+                    processor.OUTPUT_DIR = Path(directory)
+                    old_key = os.environ.get("AGNES_API_KEY")
+                    os.environ["AGNES_API_KEY"] = "mock-key"
+                    try:
+                        import engines.agnes_engine as agnes
+                        with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                            await processor.process_video_job({
+                                "id": "t2v-duration-8",
+                                "prompt": prompt,
+                                "input_path": "",
+                            })
+                        self.assertEqual(generate.await_args.kwargs["seconds"], 8)
+                    finally:
+                        if old_key is None:
+                            os.environ.pop("AGNES_API_KEY", None)
+                        else:
+                            os.environ["AGNES_API_KEY"] = old_key
+
+    async def test_t2v_keeps_12_second_default_without_duration_request(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
             old_key = os.environ.get("AGNES_API_KEY")
@@ -431,11 +456,11 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 import engines.agnes_engine as agnes
                 with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
                     await processor.process_video_job({
-                        "id": "t2v-duration-8",
-                        "prompt": "Erstelle ein Video mit einer Dauer von 8 Sekunden im Format 16:9",
+                        "id": "t2v-duration-default",
+                        "prompt": "Ein futuristischer Sportwagen im Format 16:9",
                         "input_path": "",
                     })
-                self.assertEqual(generate.await_args.kwargs["seconds"], 8)
+                self.assertEqual(generate.await_args.kwargs["seconds"], 12)
             finally:
                 if old_key is None:
                     os.environ.pop("AGNES_API_KEY", None)
