@@ -240,25 +240,32 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Ton rückwärts abspielen", "areverse")
 
     # Bilddrehung: vor Skalierung und Zuschnitt anwenden.
-    if _matches(text, (
+    rotate_right = _matches(text, (
         r"\b90\s*(?:grad|°)?\s*(?:rechts|im uhrzeigersinn) drehen\b",
         r"\bim uhrzeigersinn drehen\b",
         r"\bdrehe? (?:das )?video nach rechts\b",
         r"\brotate 90 clockwise\b",
-    )):
-        add_video("90 Grad nach rechts drehen", "transpose=1")
-    elif _matches(text, (
+    ))
+    rotate_left = _matches(text, (
         r"\b90\s*(?:grad|°)?\s*(?:links|gegen den uhrzeigersinn) drehen\b",
         r"\bgegen den uhrzeigersinn drehen\b",
         r"\bdrehe? (?:das )?video nach links\b",
         r"\brotate 90 counterclockwise\b",
-    )):
-        add_video("90 Grad nach links drehen", "transpose=2")
-    elif _matches(text, (
+    ))
+    rotate_180 = _matches(text, (
         r"\b180\s*(?:grad|°)? drehen\b",
         r"\bum 180 grad drehen\b",
         r"\brotate 180\b",
-    )):
+    ))
+    requested_rotations = sum((rotate_right, rotate_left, rotate_180))
+    if requested_rotations > 1:
+        unsupported.append("Mehrere unterschiedliche Bilddrehungen im selben Auftrag sind widersprüchlich")
+        recognized.append("Widersprüchliche Bilddrehungen erkannt")
+    elif rotate_right:
+        add_video("90 Grad nach rechts drehen", "transpose=1")
+    elif rotate_left:
+        add_video("90 Grad nach links drehen", "transpose=2")
+    elif rotate_180:
         add_video("180 Grad drehen", "hflip")
         add_video("180 Grad drehen", "vflip")
 
