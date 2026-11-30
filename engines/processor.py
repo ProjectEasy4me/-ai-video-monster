@@ -263,7 +263,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             width=options["width"],
             height=options["height"],
             fps=options["fps"],
-            crf=19,
+            crf=options["crf"],
             video_filters=options["video_filters"],
             audio_filters=options["audio_filters"],
             speed=options["speed"],
