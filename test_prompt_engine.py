@@ -234,6 +234,18 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["audio_filters"].count("volume=0.8"), 1)
 
+    def test_horizontal_flip_prompts_are_supported(self):
+        for prompt in (
+            "Video horizontal spiegeln",
+            "Flip horizontally",
+            "Mirror horizontally",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("hflip", result["video_filters"])
+                self.assertIn("Horizontal spiegeln", result["recognized"])
+
     def test_explicit_audio_volume_percentage(self):
         result = parse_prompt("Ton auf 50 Prozent")
         self.assertEqual(result["status"], "ready")
