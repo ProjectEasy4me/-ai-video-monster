@@ -65,6 +65,22 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                         request, None, 302, "Found", {}, target
                     )
 
+    def test_api_redirect_to_different_host_is_blocked(self):
+        handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
+        request = Request("https://api.example/start")
+        with self.assertRaisesRegex(ValueError, "anderen Host"):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://attacker.example/steal"
+            )
+
+    def test_api_redirect_to_same_host_is_allowed(self):
+        handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
+        request = Request("https://api.example/start")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "https://api.example/v2/status"
+        )
+        self.assertEqual(redirected.full_url, "https://api.example/v2/status")
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
