@@ -788,5 +788,23 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
 
 
+
+    def test_conflicting_audio_fade_directions_are_reported(self):
+        result = parse_prompt("Ton einblenden und Ton ausblenden")
+        self.assertIn("Widersprüchliche Ein- und Ausblendung des Tons", result["unsupported"])
+        self.assertFalse(any("afade=" in item or "AUDIO_FADE_OUT" in item for item in result["audio_filters"]))
+
+    def test_conflicting_video_fade_directions_are_reported(self):
+        result = parse_prompt("Video Fade-in und Video Fade-out")
+        self.assertIn("Widersprüchliche Ein- und Ausblendung des Videos", result["unsupported"])
+        self.assertFalse(any("fade=" in item or "VIDEO_FADE_OUT" in item for item in result["video_filters"]))
+
+    def test_audio_and_video_fades_can_be_combined_independently(self):
+        result = parse_prompt("Ton einblenden und Video Fade-out")
+        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("VIDEO_FADE_OUT_1S", result["video_filters"])
+        self.assertEqual(result["status"], "ready")
+
+
 if __name__ == "__main__":
     unittest.main()
