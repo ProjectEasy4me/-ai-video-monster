@@ -175,6 +175,34 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             database.get_job(job_id)["delivery_status"], "sending"
         )
 
+    def test_permanent_delivery_error_is_not_retried(self):
+        job_id = self._claim_delivery()
+        database.fail_delivery(
+            job_id,
+            "old-delivery-worker",
+            "Telegram rejected the request",
+            10,
+            retry_on_error=False,
+        )
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "failed")
+        self.assertIsNone(job["next_delivery_at"])
+        self.assertIn("Telegram rejected", job["delivery_error"])
+
+    def test_fail_delivery_validates_retry_flag(self):
+        job_id = self._claim_delivery()
+        for value in (1, 0, "false", None):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    database.fail_delivery(
+                        job_id,
+                        "old-delivery-worker",
+                        "temporary",
+                        10,
+                        retry_on_error=value,
+                    )
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "sending")
+
     def test_exhausted_delivery_attempts_are_failed(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
