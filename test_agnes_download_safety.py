@@ -289,7 +289,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertTrue(all(name.endswith(".part") for name in opened))
 
     def test_rejects_invalid_content_length(self):
-        for invalid in ("not-a-number", "+12", " 12", "１２"):
+        for invalid in ("", "not-a-number", "+12", " 12", "１２"):
             with self.subTest(content_length=invalid):
                 with tempfile.TemporaryDirectory() as directory:
                     response = FakeResponse([], {"Content-Length": invalid})
