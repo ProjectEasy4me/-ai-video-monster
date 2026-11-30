@@ -48,6 +48,31 @@ def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> No
         raise RuntimeError("Die Ausgabe enthält unerwartet eine Audiospur.")
 
 
+def _text_to_video_duration(prompt: str) -> int:
+    """Liest ausdrücklich angegebene Generierungsdauer (4–12 Sekunden)."""
+    patterns = (
+        r"\\b(?:dauer|länge|laenge|duration|length)\\s*(?:von|:)?\\s*(\\d{1,2})\\s*(?:sekunden?|seconds?|s)\\b",
+        r"\\b(\\d{1,2})\\s*(?:sekunden?|seconds?)\\s*(?:lang|long)\\b",
+    )
+    requested = {
+        int(match.group(1) or match.group(2))
+        for pattern in patterns
+        for match in re.finditer(pattern, prompt.lower())
+    }
+    if len(requested) > 1:
+        raise PermanentJobError(
+            "Mehrere unterschiedliche Videodauern im selben Auftrag sind widersprüchlich."
+        )
+    if not requested:
+        return 12
+    duration = next(iter(requested))
+    if not 4 <= duration <= 12:
+        raise PermanentJobError(
+            "Text-zu-Video unterstützt aktuell ausdrücklich angeforderte Dauern von 4 bis 12 Sekunden."
+        )
+    return duration
+
+
 async def process_video_job(job: dict[str, Any]) -> str:
     job_id = str(job["id"])
     prompt = str(job.get("prompt", "")).strip()
@@ -76,6 +101,8 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 "Text-zu-Video kann diese Vorgaben aktuell nicht zuverlässig umsetzen: "
                 + "; ".join(options["unsupported"])
             )
+
+        generation_seconds = _text_to_video_duration(prompt)
 
         # Agnes übernimmt nur Prompt, Seitenverhältnis und die Modellauflösung.
         # Lokale FFmpeg-Bearbeitungen dürfen bei Text-zu-Video nicht unbemerkt
@@ -151,7 +178,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
                     if "1080p-Ausgabe" in options["recognized"]
                     else "agnes-video-2.5-flash"
                 ),
-                seconds=12,
+                seconds=generation_seconds,
                 aspect_ratio=aspect_ratio,
                 size=(
                     "1080P"
