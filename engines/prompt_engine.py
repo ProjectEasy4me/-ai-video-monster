@@ -361,7 +361,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bkräftigere farben\b", r"\bsaettigung erhöhen\b",
         r"\bsättigung erhöhen\b", r"\bfarbsättigung erhöhen\b",
         r"\bfarbsättigung erhoehen\b", r"\berhöhe die farbsättigung\b",
-        r"\bmehr sättigung\b", r"\bmore saturation\b",
+        r"\bmehr sättigung\b", r"\bmehr farbsättigung\b",
+        r"\bmehr farbsaettigung\b", r"\bmore saturation\b",
         r"\bvibrant colors\b",
     ))
     less_saturation_requested = _matches(text, (
