@@ -30,7 +30,7 @@ def validate_video_metadata(
     if not header or not _VIDEO_MIME.fullmatch(header):
         raise ValueError("Die Datei muss ein Video sein.")
     parameter_names = re.findall(
-        rf";[ \\t]*({_TOKEN})[ \\t]*=",
+        rf";[ \t]*({_TOKEN})[ \t]*=",
         header[len("video/"):],
         flags=re.ASCII | re.IGNORECASE,
     )
