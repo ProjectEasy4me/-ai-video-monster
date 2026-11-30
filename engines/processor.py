@@ -385,10 +385,15 @@ async def process_video_job(job: dict[str, Any]) -> str:
             pad_color=options["pad_color"],
         )
 
-        if not result.get("success"):
+        if not isinstance(result, dict):
             raise RuntimeError(
-                result.get("error", "Videoverarbeitung fehlgeschlagen")
+                "Video-Renderer lieferte eine ungültige Rückmeldung."
             )
+        if result.get("success") is not True:
+            error = result.get("error")
+            if not isinstance(error, str) or not error.strip():
+                error = "Videoverarbeitung fehlgeschlagen"
+            raise RuntimeError(error[:1000])
 
         if not output_path.is_file() or output_path.stat().st_size == 0:
             raise RuntimeError("Rendering lieferte keine gültige Ausgabedatei")
