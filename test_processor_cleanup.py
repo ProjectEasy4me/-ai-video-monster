@@ -120,6 +120,25 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "unerwartet eine Audiospur"):
             processor._validate_output_audio(metadata, expected_audio=False)
 
+    def test_output_audio_validation_rejects_non_dict_metadata(self):
+        for metadata in (None, [], "invalid"):
+            with self.subTest(metadata=metadata):
+                with self.assertRaisesRegex(RuntimeError, "Ausgabemetadaten"):
+                    processor._validate_output_audio(metadata, expected_audio=False)
+
+    def test_output_audio_validation_rejects_invalid_stream_shapes(self):
+        invalid_metadata = (
+            {"streams": None},
+            {"streams": {}},
+            {"streams": [None]},
+            {"streams": ["audio"]},
+            {"streams": [{"codec_type": 1}]},
+        )
+        for metadata in invalid_metadata:
+            with self.subTest(metadata=metadata):
+                with self.assertRaisesRegex(RuntimeError, "Audio-/Videostreams"):
+                    processor._validate_output_audio(metadata, expected_audio=False)
+
     def test_silent_output_is_valid_when_no_audio_is_expected(self):
         metadata = {"streams": [{"codec_type": "video"}]}
         processor._validate_output_audio(metadata, expected_audio=False)
