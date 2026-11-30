@@ -4,7 +4,21 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engines.delivery_worker import DeliveryWorker, compress_for_delivery
+from engines.delivery_worker import DeliveryWorker, compress_for_delivery, _delivery_retry_delay
+
+
+class DeliveryRetryDelayTests(unittest.TestCase):
+    def test_retry_delay_increases_gently_and_caps_at_one_minute(self):
+        self.assertEqual(
+            [_delivery_retry_delay(attempt) for attempt in (1, 2, 3, 4, 5, 6, 10)],
+            [10, 20, 30, 40, 50, 60, 60],
+        )
+
+    def test_retry_delay_rejects_invalid_attempt_counts(self):
+        for attempts in (0, -1, True, 1.5, "2", None):
+            with self.subTest(attempts=attempts):
+                with self.assertRaises(ValueError):
+                    _delivery_retry_delay(attempts)
 
 
 class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
