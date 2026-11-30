@@ -128,6 +128,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich"
         )
 
+    # Widersprüchliche Zielauflösungen nicht stillschweigend priorisieren.
+    requested_resolutions = set()
+    if _matches(text, (r"\\b720\\s*p\\b", r"\\bhd ready\\b", r"\\bhd-qualität\\b")):
+        requested_resolutions.add("720p")
+    if _matches(text, (r"\\b1080\\s*p\\b", r"\\bfull hd\\b", r"\\bfull-hd\\b")):
+        requested_resolutions.add("1080p")
+    if len(requested_resolutions) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Ausgabeauflösungen im selben Auftrag sind widersprüchlich"
+        )
+
     # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
     if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
         result["width"] = result["width"] * 2 // 3
