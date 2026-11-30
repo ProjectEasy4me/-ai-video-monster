@@ -63,6 +63,13 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         result["width"], result["height"] = 1080, 1350
         recognized.append("Instagram-Feed 4:5")
     elif _matches(text, (
+        r"(?:^|\D)3\s*:\s*4(?:\D|$)",
+        r"\b3 zu 4\b",
+        r"\bportrait[- ]?feed[- ]?format\b",
+    )):
+        result["width"], result["height"] = 1080, 1440
+        recognized.append("Hochformat 3:4")
+    elif _matches(text, (
         r"(?:^|\D)4\s*:\s*3(?:\D|$)",
         r"\b4 zu 3\b",
         r"\bklassisch(?:es|en) querformat\b",
