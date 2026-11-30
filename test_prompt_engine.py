@@ -857,5 +857,25 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("gblur=sigma=2", result["video_filters"])
 
 
+
+    def test_grayscale_and_saturation_requests_conflict(self):
+        for prompt in (
+            "Schwarz-Weiß und mehr Farbsättigung",
+            "Grayscale with less saturation",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn("Schwarz-Weiß und Farbsättigung widersprechen sich", result["unsupported"])
+                self.assertIn("hue=s=0", result["video_filters"])
+                self.assertNotIn("eq=saturation=1.25", result["video_filters"])
+                self.assertNotIn("eq=saturation=0.75", result["video_filters"])
+
+    def test_grayscale_without_saturation_remains_supported(self):
+        result = parse_prompt("Bitte in Schwarz-Weiß umwandeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hue=s=0", result["video_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
