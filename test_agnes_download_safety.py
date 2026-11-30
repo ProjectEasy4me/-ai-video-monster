@@ -120,6 +120,36 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             finally:
                 agnes_engine.MAX_GENERATED_VIDEO_BYTES = old_limit
 
+    def test_rejects_truncated_download_when_content_length_is_larger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"short"],
+                {"Content-Length": "100"},
+            )
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "unvollständig"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4",
+                        destination,
+                    )
+            self.assertFalse(destination.exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_accepts_download_matching_declared_content_length(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"1234", b"5678"],
+                {"Content-Length": "8"},
+            )
+            with patch.object(agnes_engine, "urlopen", return_value=response):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4",
+                    destination,
+                )
+            self.assertEqual(destination.read_bytes(), b"12345678")
+
     def test_temporary_cleanup_failure_is_non_fatal(self):
         path = Path("unremovable-video.part")
         with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
