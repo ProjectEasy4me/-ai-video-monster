@@ -918,9 +918,9 @@ class PromptEngineTests(unittest.TestCase):
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
             ("Schwarz-Weiß und Sepia", ("hue=s=0", "colorchannelmixer=")),
-            ("Warmer Farbton und Sepia", ("colorbalance=rs=0.08", "colorchannelmixer=")),
+            ("Wärmer und Sepia", ("colorbalance=rs=0.08", "colorchannelmixer=")),
             ("Kühler Look und Schwarz-Weiß", ("colorbalance=rs=-0.06", "hue=s=0")),
-            ("Warm und kalt einfärben", ("colorbalance=rs=0.08", "colorbalance=rs=-0.06")),
+            ("Wärmer und kühler Farbton", ("colorbalance=rs=0.08", "colorbalance=rs=-0.06")),
         )
         for prompt, forbidden in cases:
             with self.subTest(prompt=prompt):
@@ -934,7 +934,7 @@ class PromptEngineTests(unittest.TestCase):
         cases = (
             ("Schwarz-Weiß", "hue=s=0"),
             ("Sepia", "colorchannelmixer="),
-            ("Warmer Farbton", "colorbalance=rs=0.08"),
+            ("Wärmer", "colorbalance=rs=0.08"),
             ("Kühler Farbton", "colorbalance=rs=-0.06"),
         )
         for prompt, expected in cases:
