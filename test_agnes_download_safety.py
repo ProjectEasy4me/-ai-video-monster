@@ -85,7 +85,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
     def test_api_redirect_to_different_host_is_blocked(self):
         handler = agnes_engine._SafeRedirectHandler(allow_cross_host=False)
         request = Request("https://api.example/start")
-        with self.assertRaisesRegex(ValueError, "anderen Host"):
+        with self.assertRaisesRegex(ValueError, "anderen Ursprung"):
             handler.redirect_request(
                 request, None, 302, "Found", {}, "https://attacker.example/steal"
             )
