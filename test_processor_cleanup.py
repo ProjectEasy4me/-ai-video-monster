@@ -179,6 +179,28 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 })
             self.assertTrue(Path(output).is_file())
 
+    def test_input_metadata_validation_rejects_malformed_probe_results(self):
+        for metadata in (
+            None,
+            [],
+            "invalid",
+            {"streams": None, "format": {}},
+            {"streams": [None], "format": {}},
+            {"streams": [{"codec_type": 1}], "format": {}},
+            {"streams": [], "format": None},
+            {"streams": [], "format": []},
+        ):
+            with self.subTest(metadata=metadata):
+                with self.assertRaises(PermanentJobError):
+                    processor._validate_input_metadata(metadata)
+
+    def test_input_metadata_validation_accepts_valid_probe_results(self):
+        metadata = {
+            "streams": [{"codec_type": "video", "width": 640, "height": 480}],
+            "format": {"duration": "10"},
+        }
+        self.assertIs(processor._validate_input_metadata(metadata), metadata)
+
     def test_output_audio_is_required_when_source_audio_should_be_kept(self):
         metadata = {"streams": [{"codec_type": "video"}, {"codec_type": "audio"}]}
         processor._validate_output_audio(metadata, expected_audio=True)
