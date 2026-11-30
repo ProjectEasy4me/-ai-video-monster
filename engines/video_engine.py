@@ -174,9 +174,15 @@ def _build_command(
     ])
 
     if encoder == "h264_mediacodec":
+        # MediaCodec unterstützt kein x264-CRF. Nähern wir die festen
+        # Qualitätsprofile deshalb über eine CRF-basierte Bitrate an.
+        hardware_bitrate = max(
+            2,
+            min(20, round(10 * (2 ** ((19 - crf) / 6)))),
+        )
         command.extend([
             "-c:v", "h264_mediacodec",
-            "-b:v", "10M",
+            "-b:v", f"{hardware_bitrate}M",
             "-g", str(fps),
             "-pix_fmt", "yuv420p",
         ])
