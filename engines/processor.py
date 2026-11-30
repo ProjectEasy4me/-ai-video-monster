@@ -275,14 +275,19 @@ async def process_video_job(job: dict[str, Any]) -> str:
             "Die Eingabedatei enthält ungültige oder zu große Dimensionen."
         )
 
-    format_info = input_metadata.get("format") or {}
-    try:
-        duration = float(format_info.get("duration"))
-    except (TypeError, ValueError):
+    format_info = input_metadata["format"]
+    raw_duration = format_info.get("duration")
+    if isinstance(raw_duration, bool):
         raise PermanentJobError(
             "Die Videodauer konnte nicht sicher ermittelt werden."
         )
-    if not (0 < duration <= 600):
+    try:
+        duration = float(raw_duration)
+    except (TypeError, ValueError, OverflowError):
+        raise PermanentJobError(
+            "Die Videodauer konnte nicht sicher ermittelt werden."
+        )
+    if not math.isfinite(duration) or not (0 < duration <= 600):
         raise PermanentJobError(
             "Das Eingabevideo muss länger als 0 und höchstens 600 Sekunden sein."
         )
