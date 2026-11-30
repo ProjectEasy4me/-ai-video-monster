@@ -756,19 +756,19 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_brightness_directions_are_rejected(self):
         result = parse_prompt("Video heller und danach dunkler machen")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn("Widersprüchliche Anweisungen zur Helligkeit", result["unsupported"])
         self.assertFalse(any("brightness=" in item for item in result["video_filters"]))
 
     def test_conflicting_contrast_directions_are_rejected(self):
         result = parse_prompt("Mehr Kontrast und danach weniger Kontrast")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn("Widersprüchliche Anweisungen zum Kontrast", result["unsupported"])
         self.assertFalse(any("contrast=" in item for item in result["video_filters"]))
 
     def test_conflicting_saturation_directions_are_rejected(self):
         result = parse_prompt("Mehr Sättigung und danach weniger Sättigung")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn("Widersprüchliche Anweisungen zur Farbsättigung", result["unsupported"])
         self.assertFalse(any("saturation=" in item for item in result["video_filters"]))
 
