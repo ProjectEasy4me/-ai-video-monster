@@ -397,5 +397,17 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Querformat 4:3", result["recognized"])
 
 
+    def test_portrait_feed_prompt_selects_three_by_four(self):
+        for prompt in (
+            "Bitte im 3:4 Format exportieren",
+            "Portrait Feed Format",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), (1080, 1440))
+                self.assertIn("Hochformat 3:4", result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
