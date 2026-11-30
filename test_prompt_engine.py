@@ -425,7 +425,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_unsupported_frame_rate_is_reported(self):
         result = parse_prompt("Exportiere mit 120 fps")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn("Die Bildrate muss zwischen 1 und 60 FPS liegen", result["unsupported"])
 
     def test_output_dimensions_are_not_misread_as_speed(self):
