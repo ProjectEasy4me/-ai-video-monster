@@ -98,6 +98,8 @@ def _request(method: str, url: str, key: str, payload=None, timeout: float = 90)
                 raise ValueError("Agnes-API-Antwort überschreitet 1 MB.")
             return json.loads(body)
     except HTTPError as exc:
+        # HTTPError hält die Antwortverbindung offen, bis sie geschlossen wird.
+        exc.close()
         # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
         if exc.code in (400, 401, 403, 404, 422):
             raise PermanentJobError(
