@@ -576,6 +576,24 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 bitrate_index = command.index("-b:v") + 1
                 self.assertEqual(command[bitrate_index], expected_bitrate)
 
+    async def test_hardware_encoder_bitrate_scales_with_output_resolution(self):
+        command = _build_command(
+            self.source,
+            self.output,
+            [],
+            [],
+            720,
+            1280,
+            30,
+            1.0,
+            False,
+            "h264_mediacodec",
+            19,
+            0.0,
+            None,
+        )
+        self.assertEqual(command[command.index("-b:v") + 1], "4M")
+
     async def test_reverse_filters_are_allowlisted(self):
         command = _build_command(
             self.source,
