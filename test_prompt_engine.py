@@ -786,6 +786,8 @@ class PromptEngineTests(unittest.TestCase):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "ready")
                 self.assertIn(expected_filter, result["video_filters"])
+                if expected_filter == "vflip":
+                    self.assertNotIn("hflip", result["video_filters"])
 
 
 
