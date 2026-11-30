@@ -48,7 +48,7 @@ class VideoUploadValidationTests(unittest.TestCase):
             "video/mp4;\n codecs=avc1",
             "video/mp4; codecs=avc1; codecs=vp9",
             "video/mp4; Codecs=avc1; codecs=vp9",
-            "video/mp4;\\tcodecs=avc1; codecs=vp9",
+            "video/mp4;\tcodecs=avc1; codecs=vp9",
             "video/mp4; codecs \\t=avc1; CODECS=vp9",
             "video/mp4; codecs=avc1; codecs=vp9; bad parameter",
         ):
