@@ -166,8 +166,11 @@ def _download(url: str, destination: Path):
             header_values = getattr(response.headers, "get_all", None)
             if callable(header_values):
                 content_lengths = header_values("Content-Length") or []
+                transfer_encodings = header_values("Transfer-Encoding") or []
                 if len(content_lengths) > 1:
                     raise ValueError("Mehrfache Content-Length-Angaben der Video-URL.")
+                if len(transfer_encodings) > 1:
+                    raise ValueError("Mehrfache Transfer-Encoding-Angaben der Video-URL.")
             declared_size = response.headers.get("Content-Length")
             transfer_encoding = response.headers.get("Transfer-Encoding")
             if declared_size is not None and transfer_encoding is not None:
