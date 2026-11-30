@@ -294,11 +294,7 @@ async def process_video_and_notify(app: Application, job: dict) -> str:
                     chat_id=job["user_id"],
                     text=(
                         "❌ Dein Video konnte leider nicht verarbeitet werden.\n"
-                        + (
-                            f"Fehler: {str(exc)[:300]}"
-                            if isinstance(exc, PermanentJobError)
-                            else f"Fehler: {type(exc).__name__}"
-                        )
+                        + f"Fehlerart: {type(exc).__name__}"
                     ),
                 )
             except Exception:
