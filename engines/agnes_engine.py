@@ -118,6 +118,12 @@ def _download(url: str, destination: Path):
         if not temporary.is_file() or temporary.stat().st_size == 0:
             raise RuntimeError("Agnes lieferte eine leere Videodatei.")
 
+        actual_size = temporary.stat().st_size
+        if declared_size and actual_size != declared_bytes:
+            raise RuntimeError(
+                "Der Video-Download ist unvollständig: Content-Length stimmt nicht."
+            )
+
         temporary.replace(destination)
 
     except BaseException:
