@@ -307,7 +307,9 @@ async def generate_video(
         logger.info("Agnes-Video %s: %s", video_id, status)
 
         if status == "completed":
-            video_url = result.get("url") or result.get("video_url")
+            video_url = result.get("url")
+            if not isinstance(video_url, str) or not video_url.strip():
+                video_url = result.get("video_url")
 
             if not isinstance(video_url, str) or not video_url.strip():
                 raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
