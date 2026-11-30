@@ -220,6 +220,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         int(match.group(1) or match.group(2))
         for match in fps_matches
     }
+    if len(requested_fps) > 1:
+        unsupported.append(
+            "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich"
+        )
+    elif requested_fps:
+        requested_fps_value = next(iter(requested_fps))
+        if requested_fps_value in (24, 30, 60):
+            result["fps"] = requested_fps_value
+            recognized.append(f"{result['fps']} FPS")
+        else:
+            unsupported.append(
+                "Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt"
+            )
 
     # Rückwärtswiedergabe mit den festen FFmpeg-Filtern für Bild und Ton.
     if _matches(text, (
