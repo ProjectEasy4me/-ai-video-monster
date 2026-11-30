@@ -85,6 +85,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual((result["width"], result["height"]), (1920, 1080))
         self.assertIn("Querformat 16:9", result["recognized"])
 
+    def test_conflicting_output_aspect_ratios_are_rejected(self):
+        result = parse_prompt("Exportiere 9:16 und danach 16:9")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_identical_output_aspect_ratio_is_accepted(self):
+        result = parse_prompt("Exportiere 9:16 und im Hochformat 9:16")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (1080, 1920))
+
     def test_square_prompt_selects_1_by_1(self):
         result = parse_prompt("Quadratisches Video erstellen")
         self.assertEqual(result["status"], "ready")
