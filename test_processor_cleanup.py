@@ -571,6 +571,32 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     os.environ["AGNES_API_KEY"] = old_key
 
+    async def test_t2v_rejects_local_quality_profiles_instead_of_ignoring_them(self):
+        for prompt in (
+            "Erstelle ein Video in 16:9 in höchster Qualität",
+            "Erstelle ein Video in 16:9 als kleinere Datei",
+        ):
+            with self.subTest(prompt=prompt):
+                with tempfile.TemporaryDirectory() as directory:
+                    processor.OUTPUT_DIR = Path(directory)
+                    old_key = os.environ.get("AGNES_API_KEY")
+                    os.environ["AGNES_API_KEY"] = "mock-key"
+                    try:
+                        import engines.agnes_engine as agnes
+                        with patch.object(agnes, "generate_video") as generate:
+                            with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
+                                await processor.process_video_job({
+                                    "id": "t2v-quality-profile",
+                                    "prompt": prompt,
+                                    "input_path": "",
+                                })
+                            generate.assert_not_awaited()
+                    finally:
+                        if old_key is None:
+                            os.environ.pop("AGNES_API_KEY", None)
+                        else:
+                            os.environ["AGNES_API_KEY"] = old_key
+
     async def test_t2v_rejects_explicit_fps_instead_of_ignoring_it(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)
