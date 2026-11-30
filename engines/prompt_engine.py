@@ -130,9 +130,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Widersprüchliche Zielauflösungen nicht stillschweigend priorisieren.
     requested_resolutions = set()
-    if _matches(text, (r"\\b720\\s*p\\b", r"\\bhd ready\\b", r"\\bhd-qualität\\b")):
+    if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
         requested_resolutions.add("720p")
-    if _matches(text, (r"\\b1080\\s*p\\b", r"\\bfull hd\\b", r"\\bfull-hd\\b")):
+    if _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
         requested_resolutions.add("1080p")
     if len(requested_resolutions) > 1:
         unsupported.append(
