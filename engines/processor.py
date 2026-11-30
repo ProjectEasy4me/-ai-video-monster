@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import uuid
 from pathlib import Path
@@ -70,7 +71,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             (9, 16): "9:16",
             (1, 1): "1:1",
         }
-        divisor = __import__("math").gcd(*ratio)
+        divisor = math.gcd(*ratio)
         normalized_ratio = (ratio[0] // divisor, ratio[1] // divisor)
         aspect_ratio = supported_ratios.get(normalized_ratio)
         if aspect_ratio is None:
