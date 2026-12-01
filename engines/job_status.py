@@ -35,6 +35,16 @@ def _format_timestamp(value: Any) -> str:
         return "Zeit unbekannt"
 
 
+def _safe_error_type(value: Any) -> str:
+    """Expose an exception class, never provider text, paths, URLs or secrets."""
+    if not isinstance(value, str) or not value.strip():
+        return "Details ausgeblendet"
+    error_type = value.split(":", 1)[0].strip()
+    if not error_type.isidentifier():
+        return "Details ausgeblendet"
+    return error_type
+
+
 def format_job_status(jobs: list[dict[str, Any]]) -> str:
     """Format the newest jobs for the Telegram /status command."""
     if not jobs:
@@ -88,14 +98,10 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
 
         detail = job.get("error")
         if isinstance(detail, str) and detail.strip():
-            safe_detail = " ".join(detail[:1000].split())[:180]
-            lines.append(f"Fehler: {safe_detail}")
+            lines.append(f"Fehler: {_safe_error_type(detail)}")
 
         delivery_error = job.get("delivery_error")
         if isinstance(delivery_error, str) and delivery_error.strip():
-            error_type = delivery_error.split(":", 1)[0].strip()
-            if not error_type.isidentifier():
-                error_type = "Details ausgeblendet"
-            lines.append(f"Versandfehler: {error_type}")
+            lines.append(f"Versandfehler: {_safe_error_type(delivery_error)}")
 
     return "\n".join(lines)

@@ -33,7 +33,6 @@ class JobStatusTests(unittest.TestCase):
         self.assertIn("Unbekannt", text)
         self.assertIn("Zeit unbekannt", text)
 
-
     def test_invalid_retry_counters_are_not_displayed(self):
         for attempts, maximum in ((-1, 3), (4, 3), (1, 0), (True, 3), (1, False)):
             with self.subTest(attempts=attempts, maximum=maximum):
@@ -48,14 +47,30 @@ class JobStatusTests(unittest.TestCase):
                 self.assertNotIn("Verarbeitungsversuche:", text)
                 self.assertNotIn("Versandversuche:", text)
 
-    def test_error_truncation_bounds_processing_before_normalizing(self):
+    def test_processing_error_hides_provider_details(self):
+        detail = (
+            "RuntimeError: token=secret-value "
+            "https://private.example/internal /srv/monster/videos/output.mp4"
+        )
         text = format_job_status([{
             "id": "abcdef123456",
             "status": "failed",
-            "error": ("x" * 1000) + "\\nSHOULD_NOT_APPEAR",
+            "error": detail,
         }])
-        self.assertIn("Fehler: " + ("x" * 180), text)
-        self.assertNotIn("SHOULD_NOT_APPEAR", text)
+        self.assertIn("Fehler: RuntimeError", text)
+        self.assertNotIn("secret-value", text)
+        self.assertNotIn("private.example", text)
+        self.assertNotIn("/srv/monster", text)
+
+    def test_unstructured_processing_error_is_hidden(self):
+        detail = "provider response body with secret-value"
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "failed",
+            "error": detail,
+        }])
+        self.assertIn("Fehler: Details ausgeblendet", text)
+        self.assertNotIn(detail, text)
 
     def test_delivery_error_hides_provider_details(self):
         text = format_job_status([{
