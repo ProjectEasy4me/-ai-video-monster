@@ -69,27 +69,34 @@ class DeliveryWorker:
         logger.info("Versand-Worker gestartet: %s", self.worker_id)
 
         try:
-            database.recover_stale_deliveries(120)
             while not self._stop_event.is_set():
-                # Auch nach dem Start weiter pruefen: ein beim Start noch
-                # frischer Heartbeat kann erst spaeter veralten.
-                database.recover_stale_deliveries(120)
-                job = database.claim_next_delivery(self.worker_id)
+                try:
+                    # Auch nach dem Start weiter pruefen: ein beim Start noch
+                    # frischer Heartbeat kann erst spaeter veralten.
+                    database.recover_stale_deliveries(120)
+                    job = database.claim_next_delivery(self.worker_id)
 
-                if job is None:
-                    try:
-                        await asyncio.wait_for(
-                            self._stop_event.wait(),
-                            timeout=IDLE_INTERVAL,
-                        )
-                    except asyncio.TimeoutError:
-                        pass
-                    continue
+                    if job is None:
+                        await self._wait_for_stop(IDLE_INTERVAL)
+                        continue
 
-                await self._deliver(job)
+                    await self._deliver(job)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # Ein voruebergehender Datenbankfehler darf den
+                    # Versand-Worker nicht dauerhaft beenden.
+                    logger.exception("Versand-Worker-Hauptschleife fehlgeschlagen")
+                    await self._wait_for_stop(IDLE_INTERVAL)
         finally:
             self.running = False
             logger.info("Versand-Worker beendet")
+
+    async def _wait_for_stop(self, timeout: int) -> None:
+        try:
+            await asyncio.wait_for(self._stop_event.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
 
     async def _deliver(self, job: dict):
         job_id = job["id"]
