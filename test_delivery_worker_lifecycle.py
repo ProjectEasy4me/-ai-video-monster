@@ -24,16 +24,35 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(recover.call_count, 4)
 
-    async def test_startup_recovery_failure_resets_running_state(self):
-        worker = DeliveryWorker(sender=unittest.mock.AsyncMock())
+    async def test_transient_recovery_failure_is_retried(self):
+        worker = DeliveryWorker(sender=AsyncMock())
+        recovery_calls = 0
 
-        with patch(
-            "engines.delivery_worker.database.recover_stale_deliveries",
-            side_effect=RuntimeError("database unavailable"),
+        def recover(_timeout):
+            nonlocal recovery_calls
+            recovery_calls += 1
+            if recovery_calls == 1:
+                raise RuntimeError("database temporarily unavailable")
+            return 0
+
+        def stop_after_recovery(_worker_id):
+            worker.stop()
+            return None
+
+        with (
+            patch(
+                "engines.delivery_worker.database.recover_stale_deliveries",
+                side_effect=recover,
+            ),
+            patch(
+                "engines.delivery_worker.database.claim_next_delivery",
+                side_effect=stop_after_recovery,
+            ),
+            patch("engines.delivery_worker.IDLE_INTERVAL", 0.01),
         ):
-            with self.assertRaisesRegex(RuntimeError, "database unavailable"):
-                await worker.start()
+            await asyncio.wait_for(worker.start(), timeout=1)
 
+        self.assertEqual(recovery_calls, 2)
         self.assertFalse(worker.running)
 
 
