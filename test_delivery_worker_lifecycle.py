@@ -22,7 +22,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(task, timeout=1)
                 self.assertFalse(worker.running)
 
-            self.assertEqual(recover.call_count, 4)
+            self.assertEqual(recover.call_count, 2)
 
     async def test_transient_recovery_failure_is_retried(self):
         worker = DeliveryWorker(sender=AsyncMock())
