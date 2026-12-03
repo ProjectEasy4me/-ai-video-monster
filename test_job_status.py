@@ -121,6 +121,15 @@ class JobStatusTests(unittest.TestCase):
             "Versand erneut versuchen: /retrydelivery abcdef123456", text
         )
 
+    def test_invalid_job_id_does_not_show_unusable_retry_command(self):
+        text = format_job_status([{
+            "id": "not-a-valid-id",
+            "status": "completed",
+            "delivery_status": "failed",
+            "delivery_error": "BadRequest: upload failed",
+        }])
+        self.assertNotIn("/retrydelivery", text)
+
     def test_unstructured_delivery_error_is_hidden(self):
         text = format_job_status([{
             "id": "abcdef123456",
