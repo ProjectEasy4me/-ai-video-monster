@@ -227,6 +227,14 @@ class DeliveryWorker:
                     job_id,
                 )
                 return
+            except Exception:
+                # A transient SQLite/busy error must not silently kill the
+                # heartbeat while a potentially long Telegram upload is active.
+                # Keep retrying; the next tick can renew the lease.
+                logger.exception(
+                    "Versand-Heartbeat vorübergehend fehlgeschlagen: %s",
+                    job_id,
+                )
 
     def stop(self):
         self._stop_event.set()
