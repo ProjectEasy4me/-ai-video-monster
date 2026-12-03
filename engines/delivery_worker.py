@@ -151,13 +151,28 @@ class DeliveryWorker:
             logger.exception("Versand fehlgeschlagen: %s", job_id)
             if not sent:
                 try:
-                    database.fail_delivery(
-                        job_id,
-                        self.worker_id,
-                        f"{type(exc).__name__}: {exc}",
-                        _delivery_retry_delay(job.get("delivery_attempts", 1)),
-                        retry_on_error=not isinstance(exc, PermanentDeliveryError),
-                    )
+                    if send_started:
+                        # Telegram may have accepted the upload before a
+                        # timeout/connection reset reached the client. Never
+                        # blindly retry this ambiguous outcome: it can duplicate.
+                        database.fail_delivery(
+                            job_id,
+                            self.worker_id,
+                            (
+                                f"{type(exc).__name__}: Versandantwort unklar; "
+                                "manuelle Prüfung vor erneutem Senden erforderlich"
+                            ),
+                            retry_delay_seconds=0,
+                            retry_on_error=False,
+                        )
+                    else:
+                        database.fail_delivery(
+                            job_id,
+                            self.worker_id,
+                            f"{type(exc).__name__}: {exc}",
+                            _delivery_retry_delay(job.get("delivery_attempts", 1)),
+                            retry_on_error=not isinstance(exc, PermanentDeliveryError),
+                        )
                 except Exception:
                     logger.exception(
                         "Versandstatus konnte nicht aktualisiert werden"
