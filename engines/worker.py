@@ -127,6 +127,13 @@ class Worker:
                     "Job-Zuständigkeit beim Abbruch bereits verloren: %s",
                     job_id,
                 )
+            except Exception:
+                # Ein DB-Ausfall darf die Cancellation nicht in einen
+                # normalen Fehler umwandeln oder den Shutdown verschlucken.
+                logger.exception(
+                    "Job konnte beim Abbruch nicht freigegeben werden: %s",
+                    job_id,
+                )
             raise
 
         except PermanentJobError as exc:
