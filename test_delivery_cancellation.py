@@ -62,6 +62,32 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
 
+    async def test_sender_connection_error_is_manual_review_not_auto_retry(self):
+        output = Path(self.temp_dir.name) / "ambiguous-network-send.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "Netzwerkabbruch beim Versand")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output)
+        )
+
+        async def sender_that_times_out(_job):
+            raise ConnectionError("connection reset after upload")
+
+        worker = DeliveryWorker(sender_that_times_out)
+        job = database.claim_next_delivery(worker.worker_id)
+        await worker._deliver(job)
+
+        updated = database.get_job(job_id)
+        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertIsNone(updated["next_delivery_at"])
+        self.assertIsNone(updated["delivery_worker_id"])
+        self.assertIn("manuelle Prüfung", updated["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+        # Explicit owner retry remains possible after checking Telegram.
+        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 123))
+        self.assertIsNotNone(database.claim_next_delivery("owner-approved-worker"))
+
     async def test_successful_send_with_db_completion_error_is_not_retried(self):
         output = Path(self.temp_dir.name) / "sent-but-unrecorded.mp4"
         output.write_bytes(b"video")
