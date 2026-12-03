@@ -2,10 +2,21 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from engines.delivery_worker import DeliveryWorker
+from engines.delivery_worker import DeliveryWorker, _delivery_retry_delay
 
 
 class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def test_delivery_retry_backoff_is_bounded_and_validated(self):
+        self.assertEqual(
+            [_delivery_retry_delay(n) for n in range(1, 8)],
+            [10, 20, 30, 40, 50, 60, 60],
+        )
+        for invalid in (0, -1, True, 1.5, "2", None):
+            with self.subTest(attempts=invalid):
+                with self.assertRaises(ValueError):
+                    _delivery_retry_delay(invalid)
+
+
     async def test_stopped_worker_can_be_started_again(self):
         worker = DeliveryWorker(sender=AsyncMock())
 
