@@ -280,7 +280,14 @@ async def generate_video(
     if model.endswith("-flash") and size != "720P":
         raise ValueError("Das Flash-Modell unterstützt hier nur 720P.")
 
-    destination = Path(output_path).resolve()
+    # Do not silently overwrite an existing artifact or follow a caller-supplied
+    # symlink. Each generation must own a fresh, predictable output file.
+    requested_destination = Path(output_path)
+    if requested_destination.is_symlink():
+        raise ValueError("Symlink-Ausgabepfade sind nicht erlaubt.")
+    destination = requested_destination.resolve()
+    if destination.exists():
+        raise FileExistsError("Die Agnes-Ausgabedatei existiert bereits.")
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     payload = {
