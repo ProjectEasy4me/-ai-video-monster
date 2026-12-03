@@ -203,8 +203,21 @@ async def receive_prompt(
             "Du erhältst dein Video automatisch hier im Chat."
         )
 
-    except Exception as exc:
+    except database.DatabaseError as exc:
         logger.exception("Job konnte nicht erstellt werden")
+        if "Maximal 10 offene Jobs pro Benutzer erlaubt" in str(exc):
+            await message.reply_text(
+                "⏳ Du hast bereits 10 offene Videoaufträge. "
+                "Warte, bis mindestens einer abgeschlossen ist, "
+                "oder brich einen wartenden Auftrag mit /canceljob AUFTRAGSNUMMER ab. "
+                "Deine neue Anfrage wurde nicht gespeichert."
+            )
+        else:
+            await message.reply_text(
+                "Auftrag konnte nicht gespeichert werden. Bitte versuche es später erneut."
+            )
+    except Exception:
+        logger.exception("Unerwarteter Fehler beim Erstellen des Jobs")
         await message.reply_text(
             "Auftrag konnte nicht gespeichert werden. Bitte versuche es später erneut."
         )
