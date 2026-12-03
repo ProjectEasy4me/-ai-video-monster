@@ -273,10 +273,25 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
     now = time.time()
 
     with transaction() as db:
+        # Defensive repair for legacy/manual rows that were left queued after
+        # their retry budget had already been consumed.
+        db.execute("""
+            UPDATE jobs
+            SET status = 'failed',
+                worker_id = NULL,
+                heartbeat_at = NULL,
+                updated_at = ?,
+                finished_at = ?,
+                error = 'Maximale Versuche bereits ausgeschöpft'
+            WHERE status = 'queued'
+              AND attempts >= max_attempts
+        """, (now, now))
+
         row = db.execute("""
             SELECT id
             FROM jobs
             WHERE status = 'queued'
+              AND attempts < max_attempts
             ORDER BY priority DESC, created_at ASC, id ASC
             LIMIT 1
         """).fetchone()
