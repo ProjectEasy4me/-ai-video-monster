@@ -614,5 +614,28 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(third["id"], ids[2])
 
 
+    def test_delivery_claim_order_is_stable_for_tied_timestamps(self):
+        outputs = []
+        job_ids = []
+        with patch.object(database.time, "time", return_value=2345.0):
+            for user_id in (1001, 1002, 1003):
+                job_id = database.create_job(user_id, "Tie delivery")
+                database.claim_next_job(f"render-{user_id}")
+                output = Path(self.temp_dir.name) / f"{user_id}.mp4"
+                output.write_bytes(b"video")
+                database.complete_job_and_queue_delivery(
+                    job_id, f"render-{user_id}", str(output)
+                )
+                job_ids.append(job_id)
+                outputs.append(output)
+
+        expected = sorted(job_ids)
+        claimed = [
+            database.claim_next_delivery("delivery-worker")
+            for _ in range(3)
+        ]
+        self.assertEqual([item["id"] for item in claimed], expected)
+
+
 if __name__ == "__main__":
     unittest.main()
