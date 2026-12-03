@@ -62,6 +62,16 @@ class JobStatusTests(unittest.TestCase):
         self.assertNotIn("private.example", text)
         self.assertNotIn("/srv/monster", text)
 
+    def test_untrusted_error_prefix_is_not_exposed(self):
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "failed",
+            "error": "access_token: leaked credential detail",
+        }])
+        self.assertIn("Fehler: Details ausgeblendet", text)
+        self.assertNotIn("access_token", text)
+        self.assertNotIn("leaked credential", text)
+
     def test_unstructured_processing_error_is_hidden(self):
         detail = "provider response body with secret-value"
         text = format_job_status([{
