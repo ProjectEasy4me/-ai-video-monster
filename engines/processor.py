@@ -206,7 +206,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
         )
 
         try:
-            return await generate_video(
+            generated_path = await generate_video(
                 prompt=prompt,
                 output_path=output_path,
                 model=(
@@ -222,6 +222,20 @@ async def process_video_job(job: dict[str, Any]) -> str:
                     else "720P"
                 ),
             )
+            # Treat a successful API response as insufficient until a usable
+            # local artifact exists; otherwise delivery would queue a dead path.
+            if not isinstance(generated_path, (str, os.PathLike)):
+                raise RuntimeError("Agnes lieferte keinen gültigen Ausgabepfad.")
+            generated_file = Path(generated_path)
+            if generated_file != output_path:
+                raise RuntimeError(
+                    "Agnes lieferte einen unerwarteten Ausgabepfad."
+                )
+            if not generated_file.is_file() or generated_file.stat().st_size <= 0:
+                raise RuntimeError(
+                    "Agnes meldete Erfolg, aber die Videodatei fehlt oder ist leer."
+                )
+            return str(generated_file)
         except BaseException:
             # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
             _remove_partial_output(output_path)
