@@ -203,6 +203,33 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     )
         self.assertEqual(database.get_job(job_id)["delivery_status"], "sending")
 
+    def test_pending_delivery_at_retry_limit_is_repaired(self):
+        job_id = database.create_job(77, "Exhausted pending delivery")
+        database.claim_next_job("video-worker")
+        output = Path(self.temp_dir.name) / "exhausted-pending.mp4"
+        output.write_bytes(b"test-video")
+        database.update_job(
+            job_id=job_id,
+            worker_id="video-worker",
+            output_path=str(output),
+        )
+        with database.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET delivery_attempts=max_delivery_attempts "
+                "WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertIsNone(database.claim_next_delivery("delivery-worker"))
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "failed")
+        self.assertIsNone(job["next_delivery_at"])
+        self.assertEqual(
+            job["delivery_error"],
+            "Maximale Versandversuche bereits ausgeschöpft",
+        )
+
+
     def test_exhausted_delivery_attempts_are_failed(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
