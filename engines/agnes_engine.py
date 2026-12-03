@@ -101,7 +101,7 @@ def _request(method: str, url: str, key: str, payload=None, timeout: float = 90)
         # HTTPError hält die Antwortverbindung offen, bis sie geschlossen wird.
         exc.close()
         # Ungültige Eingaben/Zugangsdaten werden durch Wiederholung nicht besser.
-        if exc.code in (400, 401, 403, 404, 405, 410, 413, 415, 422, 451):
+        if 400 <= exc.code < 500 and exc.code not in (408, 429):
             raise PermanentJobError(
                 f"Agnes hat den Auftrag abgelehnt (HTTP {exc.code})."
             ) from exc
