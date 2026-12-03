@@ -821,36 +821,28 @@ def heartbeat_delivery(job_id, worker_id):
 
 
 def recover_stale_deliveries(timeout_seconds: int = 120):
-    """Stellt verwaiste Versandauftraege wieder her."""
+    """Markiert verwaiste Uploads als unklar statt sie blind erneut zu senden."""
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise ValueError("Timeout muss eine positive ganze Zahl sein")
     now = time.time()
     cutoff = now - timeout_seconds
-    recovered = 0
 
     with transaction() as db:
-        rows = db.execute(
-            "SELECT id, delivery_attempts, max_delivery_attempts "
-            "FROM jobs WHERE delivery_status='sending' "
+        result = db.execute(
+            "UPDATE jobs SET delivery_status='failed', next_delivery_at=NULL, "
+            "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
+            "delivery_error=?, updated_at=? "
+            "WHERE delivery_status='sending' "
             "AND (delivery_heartbeat_at IS NULL "
             "OR delivery_heartbeat_at <= ?)",
-            (cutoff,)
-        ).fetchall()
-
-        for row in rows:
-            retry = row["delivery_attempts"] < row["max_delivery_attempts"]
-            db.execute(
-                "UPDATE jobs SET delivery_status=?, next_delivery_at=?, "
-                "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
-                "delivery_error=?, updated_at=? WHERE id=?",
-                ("pending" if retry else "failed",
-                 now if retry else None,
-                 "Versand-Worker-Heartbeat abgelaufen",
-                 now, row["id"])
-            )
-            recovered += 1
-
-    return recovered
+            (
+                "Versandstatus nach Worker-Absturz unklar; "
+                "manuelle Prüfung vor erneutem Senden erforderlich",
+                now,
+                cutoff,
+            ),
+        )
+        return result.rowcount
 
 
 
