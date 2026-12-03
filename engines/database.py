@@ -277,7 +277,7 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
             SELECT id
             FROM jobs
             WHERE status = 'queued'
-            ORDER BY priority DESC, created_at ASC
+            ORDER BY priority DESC, created_at ASC, id ASC
             LIMIT 1
         """).fetchone()
 
