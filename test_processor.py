@@ -56,6 +56,23 @@ async def main():
             print("ERGEBNIS:", result)
             print("DATEI EXISTIERT:", Path(result).is_file())
             print("DATEIGRÖSSE:", Path(result).stat().st_size)
+
+            async def fake_success_without_artifact(**kwargs):
+                return str(kwargs["output_path"])
+
+            agnes.generate_video = fake_success_without_artifact
+            try:
+                await processor.process_video_job({
+                    "id": "MISSING-ARTIFACT",
+                    "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
+                    "input_path": "",
+                })
+            except RuntimeError as exc:
+                assert "Videodatei fehlt oder ist leer" in str(exc)
+            else:
+                raise AssertionError("Fehlendes Agnes-Artefakt wurde akzeptiert")
+            assert len(list(Path(folder).glob("*.mp4"))) == 1
+            print("AGNES-ARTEFAKTVALIDIERUNG BESTANDEN")
             print("PROCESSOR-SIMULATION BESTANDEN")
     finally:
         agnes.generate_video = old_generate
