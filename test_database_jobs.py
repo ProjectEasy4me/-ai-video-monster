@@ -597,5 +597,22 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(database.get_job(job_id)["status"], "completed")
 
 
+    def test_claim_order_is_stable_for_equal_priority_and_timestamp(self):
+        with patch.object(database.time, "time", return_value=1234.0):
+            ids = [
+                database.create_job(1001, "Tie A", priority=5),
+                database.create_job(1002, "Tie B", priority=5),
+                database.create_job(1003, "Lower priority", priority=1),
+            ]
+
+        expected = sorted(ids[:2])
+        first = database.claim_next_job("worker-one")
+        second = database.claim_next_job("worker-two")
+        third = database.claim_next_job("worker-three")
+
+        self.assertEqual([first["id"], second["id"]], expected)
+        self.assertEqual(third["id"], ids[2])
+
+
 if __name__ == "__main__":
     unittest.main()
