@@ -109,6 +109,8 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
         delivery_error = job.get("delivery_error")
         if isinstance(delivery_error, str) and delivery_error.strip():
             lines.append(f"Versandfehler: {_safe_error_type(delivery_error)}")
+            if delivery == DELIVERY_LABELS["failed"] and len(job_id) >= 12:
+                lines.append(f"Versand erneut versuchen: /retrydelivery {job_id[:12]}")
             if "manuelle Prüfung vor erneutem Senden erforderlich" in delivery_error:
                 lines.append(
                     "⚠️ Unklar, ob Telegram das Video bereits erhalten hat. "
