@@ -635,7 +635,7 @@ def list_jobs(
         query += " AND status = ?"
         params.append(status)
 
-    query += " ORDER BY created_at DESC LIMIT ?"
+    query += " ORDER BY created_at DESC, id DESC LIMIT ?"
     params.append(limit)
 
     with _connect() as db:
@@ -684,7 +684,7 @@ def claim_next_delivery(worker_id: str):
               AND (next_delivery_at IS NULL
                    OR next_delivery_at <= ?)
               AND delivery_attempts < max_delivery_attempts
-            ORDER BY next_delivery_at ASC, updated_at ASC
+            ORDER BY next_delivery_at ASC, updated_at ASC, id ASC
             LIMIT 1
         """, (now,)).fetchone()
 
