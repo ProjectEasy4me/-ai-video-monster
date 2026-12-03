@@ -692,6 +692,21 @@ def claim_next_delivery(worker_id: str):
     now = time.time()
 
     with transaction() as db:
+        # Repair legacy or manually altered pending rows whose retry budget
+        # is already exhausted; otherwise they remain pending forever.
+        db.execute("""
+            UPDATE jobs
+            SET delivery_status = 'failed',
+                delivery_worker_id = NULL,
+                delivery_heartbeat_at = NULL,
+                next_delivery_at = NULL,
+                delivery_error = 'Maximale Versandversuche bereits ausgeschöpft',
+                updated_at = ?
+            WHERE status = 'completed'
+              AND delivery_status = 'pending'
+              AND delivery_attempts >= max_delivery_attempts
+        """, (now,))
+
         row = db.execute("""
             SELECT id FROM jobs
             WHERE status = 'completed'
