@@ -371,13 +371,11 @@ async def generate_video(
             return str(destination)
 
         if status in ("failed", "error", "cancelled"):
-            provider_error = result.get("error")
-            if isinstance(provider_error, str) and provider_error.strip():
-                detail = provider_error.strip()[:500]
-            else:
-                detail = "Keine Fehlerdetails vom Anbieter."
+            # Provider error bodies are untrusted and may contain credentials,
+            # URLs, prompt fragments or internal infrastructure details. Keep
+            # them out of persisted job errors and worker logs.
             raise RuntimeError(
-                f"Agnes-Videogenerierung fehlgeschlagen: {detail}"
+                f"Agnes-Videogenerierung fehlgeschlagen (Status: {status})."
             )
 
     raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")
