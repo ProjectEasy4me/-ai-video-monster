@@ -4,6 +4,12 @@ import math
 from datetime import datetime
 from typing import Any
 
+SAFE_ERROR_TYPES = frozenset({
+    "RuntimeError", "ValueError", "TypeError", "TimeoutError", "OSError",
+    "FileNotFoundError", "PermissionError", "ConnectionError",
+    "BadRequest", "Forbidden", "NetworkError", "RetryAfter",
+})
+
 STATUS_LABELS = {
     "queued": "Warteschlange",
     "processing": "In Bearbeitung",
@@ -40,7 +46,7 @@ def _safe_error_type(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         return "Details ausgeblendet"
     error_type = value.split(":", 1)[0].strip()
-    if not error_type.isidentifier():
+    if error_type not in SAFE_ERROR_TYPES:
         return "Details ausgeblendet"
     return error_type
 
