@@ -52,7 +52,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertEqual(job["delivery_status"], "pending")
         self.assertEqual(job["delivery_attempts"], 2)
 
-    def test_stale_delivery_is_requeued(self):
+    def test_stale_delivery_requires_manual_review_before_retry(self):
         job_id = self._claim_delivery()
         with database.transaction() as db:
             db.execute(
@@ -64,10 +64,15 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
         self.assertEqual(recovered, 1)
         job = database.get_job(job_id)
-        self.assertEqual(job["delivery_status"], "pending")
+        self.assertEqual(job["delivery_status"], "failed")
+        self.assertIsNone(job["next_delivery_at"])
         self.assertIsNone(job["delivery_worker_id"])
         self.assertIsNone(job["delivery_heartbeat_at"])
-        self.assertIsNotNone(database.claim_next_delivery("new-worker"))
+        self.assertIn("manuelle Prüfung", job["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("new-worker"))
+        # Explicit owner retry is the deliberate opt-in to a possible duplicate.
+        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
+        self.assertIsNotNone(database.claim_next_delivery("owner-approved-worker"))
 
     def test_delivery_without_heartbeat_is_recovered(self):
         job_id = self._claim_delivery()
@@ -79,9 +84,11 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
         self.assertEqual(database.recover_stale_deliveries(120), 1)
         job = database.get_job(job_id)
-        self.assertEqual(job["delivery_status"], "pending")
+        self.assertEqual(job["delivery_status"], "failed")
+        self.assertIsNone(job["next_delivery_at"])
         self.assertIsNone(job["delivery_worker_id"])
         self.assertIsNone(job["delivery_heartbeat_at"])
+        self.assertIn("manuelle Prüfung", job["delivery_error"])
 
     def test_fresh_delivery_is_not_recovered(self):
         job_id = self._claim_delivery()
