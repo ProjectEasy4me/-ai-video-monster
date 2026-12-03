@@ -244,11 +244,13 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaisesRegex(RuntimeError, "Statusantwort|Auftragsstatus"):
                             await generate_video("Test prompt", "unused.mp4")
 
-    async def test_provider_error_details_are_limited_to_500_characters(self):
+    async def test_provider_error_body_is_never_exposed(self):
+        secret = "token=provider-secret https://private.example/internal"
+
         async def fake_to_thread(function, *args):
             if args[0] == "POST":
                 return {"video_id": "valid-id"}
-            return {"status": "failed", "error": "x" * 1000}
+            return {"status": "failed", "error": secret}
 
         with patch(
             "engines.agnes_engine.asyncio.to_thread",
@@ -257,9 +259,13 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
                 with self.assertRaises(RuntimeError) as caught:
                     await generate_video("Test prompt", "unused.mp4")
-        self.assertEqual(len(str(caught.exception).split(": ", 1)[1]), 500)
+        message = str(caught.exception)
+        self.assertIn("Status: failed", message)
+        self.assertNotIn("provider-secret", message)
+        self.assertNotIn("private.example", message)
+        self.assertNotIn("internal", message)
 
-    async def test_non_string_provider_error_uses_safe_fallback(self):
+    async def test_non_string_provider_error_uses_generic_failure(self):
         async def fake_to_thread(function, *args):
             if args[0] == "POST":
                 return {"video_id": "valid-id"}
@@ -270,7 +276,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             side_effect=fake_to_thread,
         ):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                with self.assertRaisesRegex(RuntimeError, "Keine Fehlerdetails"):
+                with self.assertRaisesRegex(RuntimeError, "Status: failed"):
                     await generate_video("Test prompt", "unused.mp4")
 
     async def test_poll_request_timeout_is_bounded_by_remaining_deadline(self):
