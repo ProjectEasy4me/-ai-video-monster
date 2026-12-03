@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from engines.delivery_worker import DeliveryWorker, _delivery_retry_delay
+from engines.database import WorkerOwnershipError
 
 
 class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -42,7 +43,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "engines.delivery_worker.database.heartbeat_delivery",
                 side_effect=[
                     RuntimeError("temporary sqlite busy"),
-                    __import__("engines.database", fromlist=["WorkerOwnershipError"]).WorkerOwnershipError("lease lost"),
+                    WorkerOwnershipError("lease lost"),
                 ],
             ) as heartbeat,
             patch(
