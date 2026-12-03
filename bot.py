@@ -188,21 +188,6 @@ async def receive_prompt(
             prompt=prompt,
             input_path=video_path,
         )
-
-        if video_path:
-            context.user_data.pop("video_path", None)
-            job_type = "Videobearbeitung"
-        else:
-            job_type = "KI-Videoerstellung"
-
-        await message.reply_text(
-            "Auftrag erfolgreich gespeichert!\n\n"
-            f"Auftragsnummer: {job_id[:12]}\n"
-            f"Art: {job_type}\n"
-            "Status: Warteschlange\n\n"
-            "Du erhältst dein Video automatisch hier im Chat."
-        )
-
     except database.DatabaseError as exc:
         logger.exception("Job konnte nicht erstellt werden")
         if "Maximal 10 offene Jobs pro Benutzer erlaubt" in str(exc):
@@ -216,11 +201,29 @@ async def receive_prompt(
             await message.reply_text(
                 "Auftrag konnte nicht gespeichert werden. Bitte versuche es später erneut."
             )
+        return
     except Exception:
         logger.exception("Unerwarteter Fehler beim Erstellen des Jobs")
         await message.reply_text(
             "Auftrag konnte nicht gespeichert werden. Bitte versuche es später erneut."
         )
+        return
+
+    if video_path:
+        context.user_data.pop("video_path", None)
+        job_type = "Videobearbeitung"
+    else:
+        job_type = "KI-Videoerstellung"
+
+    # The DB commit is authoritative. Do not report "not saved" if Telegram's
+    # confirmation reply itself fails after the job was already persisted.
+    await message.reply_text(
+        "Auftrag erfolgreich gespeichert!\\n\\n"
+        f"Auftragsnummer: {job_id[:12]}\\n"
+        f"Art: {job_type}\\n"
+        "Status: Warteschlange\\n\\n"
+        "Du erhältst dein Video automatisch hier im Chat."
+    )
 
 
 async def status(
