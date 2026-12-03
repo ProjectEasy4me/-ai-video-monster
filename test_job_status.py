@@ -110,6 +110,17 @@ class JobStatusTests(unittest.TestCase):
         self.assertIn("/retrydelivery AUFTRAGSNUMMER", text)
         self.assertIn("Duplikat möglich", text)
 
+    def test_failed_delivery_shows_owner_scoped_retry_command(self):
+        text = format_job_status([{
+            "id": "abcdef1234567890abcdef1234567890",
+            "status": "completed",
+            "delivery_status": "failed",
+            "delivery_error": "BadRequest: Telegram rejected the upload",
+        }])
+        self.assertIn(
+            "Versand erneut versuchen: /retrydelivery abcdef123456", text
+        )
+
     def test_unstructured_delivery_error_is_hidden(self):
         text = format_job_status([{
             "id": "abcdef123456",
