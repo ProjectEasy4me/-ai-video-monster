@@ -58,6 +58,19 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 )
         self.assertTrue(error.closed)
 
+    def test_additional_client_errors_are_not_retryable(self):
+        for status in (405, 410, 413, 415, 451):
+            with self.subTest(status=status):
+                error = HTTPError(
+                    "https://api.example/v1/videos", status, "client error", None, None
+                )
+                with patch.object(agnes_engine, "_safe_urlopen", side_effect=error):
+                    with self.assertRaises(PermanentJobError):
+                        agnes_engine._request(
+                            "POST", "https://api.example/v1/videos", "test-key", {}
+                        )
+                self.assertTrue(error.closed)
+
     def test_server_error_remains_retryable(self):
         error = HTTPError(
             "https://api.example/v1/videos", 503, "unavailable", None, None
