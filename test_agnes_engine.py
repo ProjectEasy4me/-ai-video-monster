@@ -298,7 +298,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         "engines.agnes_engine.time.monotonic",
                         side_effect=[0.0, 0.0, 3.0],
                     ):
-                        with self.assertRaisesRegex(RuntimeError, "stop"):
+                        with self.assertRaisesRegex(RuntimeError, "Status: failed"):
                             await generate_video(
                                 "Test prompt",
                                 Path(directory) / "video.mp4",
