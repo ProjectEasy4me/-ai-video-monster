@@ -141,14 +141,20 @@ async def receive_video(
         )
 
     except asyncio.CancelledError:
+        if context.user_data.get("video_path") == str(video_path):
+            context.user_data.pop("video_path", None)
         remove_temporary_upload(video_path, VIDEO_DIR)
         raise
     except Exception:
-        logger.exception("Video-Download fehlgeschlagen")
+        logger.exception("Video-Download/Bestätigung fehlgeschlagen")
+        # Do not leave a dangling staged path if the confirmation failed.
+        if context.user_data.get("video_path") == str(video_path):
+            context.user_data.pop("video_path", None)
         remove_temporary_upload(video_path, VIDEO_DIR)
 
         await message.reply_text(
-            "❌ Video konnte nicht heruntergeladen werden."
+            "❌ Video konnte nicht vollständig empfangen/bestätigt werden. "
+            "Bitte sende es erneut."
         )
 
 
