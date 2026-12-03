@@ -131,6 +131,31 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result, str(destination))
             self.assertEqual(destination.read_bytes(), b"generated-video")
 
+    async def test_existing_destination_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "existing.mp4"
+            destination.write_bytes(b"keep-me")
+            with patch("engines.agnes_engine.asyncio.to_thread") as request:
+                with self.assertRaisesRegex(FileExistsError, "existiert bereits"):
+                    await generate_video("Test prompt", destination)
+                request.assert_not_called()
+            self.assertEqual(destination.read_bytes(), b"keep-me")
+
+    async def test_symlink_destination_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "target.mp4"
+            target.write_bytes(b"keep-me")
+            link = Path(directory) / "linked.mp4"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks werden auf diesem System nicht unterstützt")
+            with patch("engines.agnes_engine.asyncio.to_thread") as request:
+                with self.assertRaisesRegex(ValueError, "Symlink-Ausgabepfade"):
+                    await generate_video("Test prompt", link)
+                request.assert_not_called()
+            self.assertEqual(target.read_bytes(), b"keep-me")
+
     async def test_empty_prompt_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "leer"):
             await generate_video("", "unused.mp4")
