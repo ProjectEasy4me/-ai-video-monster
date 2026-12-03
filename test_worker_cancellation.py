@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from engines import database
@@ -38,6 +39,28 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(updated["worker_id"])
         self.assertIsNone(updated["heartbeat_at"])
         self.assertEqual(updated["attempts"], 1)
+
+    async def test_database_failure_does_not_swallow_cancellation(self):
+        job = database.create_job(123, "DB-Fehler beim Abbruch")
+        claimed = database.claim_next_job("worker-test")
+        started = asyncio.Event()
+
+        async def blocked_processor(_job):
+            started.set()
+            await asyncio.Event().wait()
+
+        worker = Worker(blocked_processor, "worker-test")
+        task = asyncio.create_task(worker._process_job(claimed))
+        await started.wait()
+        with patch(
+            "engines.worker.database.update_job",
+            side_effect=RuntimeError("temporary database outage"),
+        ):
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertEqual(database.get_job(job)["status"], "processing")
 
     async def test_cancelled_last_attempt_fails_job(self):
         job_id = database.create_job(
