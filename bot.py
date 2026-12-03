@@ -249,7 +249,10 @@ async def retry_delivery_command(
     )
     if retried:
         await update.effective_message.reply_text(
-            "✅ Der Versand wurde erneut eingereiht. Das Video wird erneut zugestellt."
+            "✅ Der Versand wurde erneut eingereiht.\n\n"
+            "⚠️ Falls Telegram den vorherigen Upload bereits angenommen hatte, "
+            "kann eine erneute Zustellung ein Duplikat erzeugen. "
+            "Bei einem unklaren Abbruch bitte zuerst deinen Chat auf das Video prüfen."
         )
     else:
         await update.effective_message.reply_text(
