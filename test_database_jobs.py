@@ -635,6 +635,21 @@ class CancelJobTests(unittest.TestCase):
         )
 
 
+    def test_history_order_is_stable_for_equal_creation_timestamps(self):
+        with patch.object(database.time, "time", return_value=3456.0):
+            ids = [
+                database.create_job(1001, "History A"),
+                database.create_job(1002, "History B"),
+                database.create_job(1003, "History C"),
+            ]
+
+        jobs = database.list_jobs(limit=10)
+        self.assertEqual(
+            [job["id"] for job in jobs[:3]],
+            sorted(ids, reverse=True),
+        )
+
+
     def test_delivery_claim_order_is_stable_for_tied_timestamps(self):
         outputs = []
         job_ids = []
