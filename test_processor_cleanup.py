@@ -720,7 +720,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-default-720p",
                         "prompt": "Erstelle ein Video im Hochformat 9:16",
@@ -740,7 +740,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-1080p",
                         "prompt": "Erstelle ein Video in 16:9 und 1080p",
