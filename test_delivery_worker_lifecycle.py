@@ -35,6 +35,25 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(recover.call_count, 2)
 
+    async def test_transient_heartbeat_database_error_does_not_stop_heartbeat(self):
+        worker = DeliveryWorker(sender=AsyncMock())
+        with (
+            patch(
+                "engines.delivery_worker.database.heartbeat_delivery",
+                side_effect=[
+                    RuntimeError("temporary sqlite busy"),
+                    __import__("engines.database", fromlist=["WorkerOwnershipError"]).WorkerOwnershipError("lease lost"),
+                ],
+            ) as heartbeat,
+            patch(
+                "engines.delivery_worker.asyncio.sleep",
+                new=AsyncMock(side_effect=[None, None]),
+            ),
+        ):
+            await asyncio.wait_for(worker._heartbeat_loop("job-123"), timeout=1)
+
+        self.assertEqual(heartbeat.call_count, 2)
+
     async def test_transient_recovery_failure_is_retried(self):
         worker = DeliveryWorker(sender=AsyncMock())
         recovery_calls = 0
