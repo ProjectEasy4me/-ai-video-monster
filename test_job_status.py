@@ -97,6 +97,19 @@ class JobStatusTests(unittest.TestCase):
         self.assertNotIn("private.example", text)
         self.assertNotIn("internal", text)
 
+    def test_stale_delivery_status_explains_manual_review_and_duplicate_risk(self):
+        text = format_job_status([{
+            "id": "abcdef123456",
+            "status": "completed",
+            "delivery_status": "failed",
+            "delivery_error": (
+                "DeliveryInterrupted: manuelle Prüfung vor erneutem Senden erforderlich"
+            ),
+        }])
+        self.assertIn("Prüfe zuerst den Chat", text)
+        self.assertIn("/retrydelivery AUFTRAGSNUMMER", text)
+        self.assertIn("Duplikat möglich", text)
+
     def test_unstructured_delivery_error_is_hidden(self):
         text = format_job_status([{
             "id": "abcdef123456",
