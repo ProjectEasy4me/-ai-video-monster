@@ -9,6 +9,13 @@ from engines import processor
 from engines.errors import PermanentJobError
 
 
+async def _fake_agnes_generation(**kwargs):
+    output = Path(kwargs["output_path"])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"mock-generated-video")
+    return str(output)
+
+
 class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
     async def test_partial_local_output_is_removed_when_render_fails(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -537,7 +544,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = "mock-key"
                     try:
                         import engines.agnes_engine as agnes
-                        with patch.object(agnes, "generate_video", return_value="generated.mp4") as generate:
+                        with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                             await processor.process_video_job({
                                 "id": "t2v-duration-8",
                                 "prompt": prompt,
