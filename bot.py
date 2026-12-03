@@ -218,10 +218,10 @@ async def receive_prompt(
     # The DB commit is authoritative. Do not report "not saved" if Telegram's
     # confirmation reply itself fails after the job was already persisted.
     await message.reply_text(
-        "Auftrag erfolgreich gespeichert!\\n\\n"
-        f"Auftragsnummer: {job_id[:12]}\\n"
-        f"Art: {job_type}\\n"
-        "Status: Warteschlange\\n\\n"
+        "Auftrag erfolgreich gespeichert!\n\n"
+        f"Auftragsnummer: {job_id[:12]}\n"
+        f"Art: {job_type}\n"
+        "Status: Warteschlange\n\n"
         "Du erhältst dein Video automatisch hier im Chat."
     )
 
