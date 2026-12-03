@@ -614,6 +614,27 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(third["id"], ids[2])
 
 
+    def test_queued_job_at_retry_limit_is_failed_not_claimed(self):
+        job_id = database.create_job(
+            1001, "Legacy exhausted job", max_attempts=1
+        )
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET attempts=1 WHERE id=?",
+                (job_id,),
+            )
+
+        self.assertIsNone(database.claim_next_job("worker"))
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["attempts"], 1)
+        self.assertIsNone(job["worker_id"])
+        self.assertIsNotNone(job["finished_at"])
+        self.assertEqual(
+            job["error"], "Maximale Versuche bereits ausgeschöpft"
+        )
+
+
     def test_delivery_claim_order_is_stable_for_tied_timestamps(self):
         outputs = []
         job_ids = []
