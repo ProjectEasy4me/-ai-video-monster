@@ -858,8 +858,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         text,
     ))
     malformed_decimal_volume = _matches(text, (
-        r"(?:\\blautstärke\\b|\\blautstaerke\\b|\\bton\\b|\\bvolume\\b)"
-        r"\\s*(?:normalisieren\\s+und\\s+)?(?:auf|to)?\\s*-?\\d+[.,]\\d+\\s*(?:%|prozent|percent)",
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
+        r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*-?\d+[.,]\d+\s*(?:%|prozent|percent)",
     ))
     if malformed_decimal_volume:
         unsupported.append(
