@@ -8,6 +8,40 @@ import engines.agnes_engine as agnes_engine
 from engines.agnes_engine import generate_video
 
 
+class AgnesApiResponseTests(unittest.TestCase):
+    def test_api_response_reads_until_eof_after_short_chunks(self):
+        class FakeResponse:
+            def __init__(self):
+                self.chunks = iter((b'{"status":', b'"ok"}', b""))
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, _size):
+                return next(self.chunks)
+
+        with patch("engines.agnes_engine._safe_urlopen", return_value=FakeResponse()):
+            result = agnes_engine._request(
+                "GET", "https://api.example/status", "test-key"
+            )
+        self.assertEqual(result, {"status": "ok"})
+
+    def test_api_response_limit_is_enforced_across_chunks(self):
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size):
+                return b"x" * size
+
+        with patch("engines.agnes_engine._safe_urlopen", return_value=FakeResponse()):
+            with self.assertRaisesRegex(ValueError, "überschreitet 1 MB"):
+                agnes_engine._request(
+                    "GET", "https://api.example/status", "test-key"
+                )
+
+
 class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.environment = patch.dict(
