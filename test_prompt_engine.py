@@ -1083,5 +1083,28 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["trim_end_seconds"], end)
                 self.assertEqual(result["trim_last_seconds"], last)
 
+    def test_conflicting_speed_requests_never_apply_arbitrary_speed_ten_cases(self):
+        cases = (
+            ("2x und 3x", 1.0),
+            ("2x und normale Geschwindigkeit", 1.0),
+            ("1,5x und 0,5x", 1.0),
+            ("Geschwindigkeit auf 2 und Tempo auf 3", 1.0),
+            ("schneller und langsamer", 1.0),
+            ("faster and slower", 1.0),
+            ("2x und schneller", 1.0),
+            ("0,5-fach und 4-fach", 1.0),
+            ("original speed und 2x", 1.0),
+            ("Zeitlupe und 1,5x", 1.0),
+        )
+        for prompt, expected_speed in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn(
+                    "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
+                    result["unsupported"],
+                )
+                self.assertEqual(result["speed"], expected_speed)
+
 if __name__ == "__main__":
     unittest.main()
