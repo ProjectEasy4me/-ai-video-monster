@@ -898,18 +898,29 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
 
     elif volume_match:
-        percentage = int(volume_match.group(1))
-        if not 0 <= percentage <= 200:
+        relative_volume_requested = _matches(text, (
+            r"\\bton lauter\\b", r"\\blauter machen\\b",
+            r"\\bvolume up\\b", r"\\blouder audio\\b",
+            r"\\bton leiser\\b", r"\\bleiser machen\\b",
+            r"\\bvolume down\\b", r"\\bquieter audio\\b",
+        ))
+        if relative_volume_requested:
             unsupported.append(
-                "Tonlautstärke muss zwischen 0 und 200 Prozent liegen"
+                "Expliziter Lautstärkewert und relative Lautstärkeänderung widersprechen sich"
             )
         else:
-            factor = percentage / 100
-            factor_text = f"{factor:.2f}".rstrip("0").rstrip(".")
-            add_audio(
-                f"Tonlautstärke {percentage} Prozent",
-                f"volume={factor_text}",
-            )
+            percentage = int(volume_match.group(1))
+            if not 0 <= percentage <= 200:
+                unsupported.append(
+                    "Tonlautstärke muss zwischen 0 und 200 Prozent liegen"
+                )
+            else:
+                factor = percentage / 100
+                factor_text = f"{factor:.2f}".rstrip("0").rstrip(".")
+                add_audio(
+                    f"Tonlautstärke {percentage} Prozent",
+                    f"volume={factor_text}",
+                )
 
     elif _matches(text, (
         r"\bton lauter\b",
