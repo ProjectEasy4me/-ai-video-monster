@@ -111,6 +111,87 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     agnes_engine._validate_public_https_url(url, "Video-URL")
 
+    def test_download_rejects_malformed_and_unsupported_transfer_headers(self):
+        class FakeHeaders(dict):
+            def __init__(self, values, all_values=None):
+                super().__init__(values)
+                self._all_values = all_values or {}
+            def get_all(self, name):
+                return self._all_values.get(name)
+
+        class FakeResponse:
+            def __init__(self, headers):
+                self.headers = headers
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return "https://cdn.example/video.mp4"
+            def read(self, _size):
+                return b"video-data"
+
+        cases = (
+            ({"Transfer-Encoding": "gzip"}, {}),
+            (
+                {"Content-Length": "5", "Transfer-Encoding": "chunked"},
+                {},
+            ),
+            (
+                {"Content-Length": "5"},
+                {"Content-Length": ["5", "5"]},
+            ),
+            (
+                {"Transfer-Encoding": "chunked"},
+                {"Transfer-Encoding": ["chunked", "chunked"]},
+            ),
+            ({"Content-Length": "+5"}, {}),
+            ({"Content-Length": "5, 5"}, {}),
+        )
+        for values, all_values in cases:
+            with self.subTest(values=values, all_values=all_values):
+                with tempfile.TemporaryDirectory() as directory:
+                    destination = Path(directory) / "video.mp4"
+                    headers = FakeHeaders(values, all_values)
+                    with patch(
+                        "engines.agnes_engine._safe_urlopen",
+                        return_value=FakeResponse(headers),
+                    ):
+                        with self.assertRaises(ValueError):
+                            agnes_engine._download(
+                                "https://cdn.example/video.mp4", destination
+                            )
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(list(Path(directory).glob("*.part")), [])
+
+    def test_download_rejects_content_length_mismatch_and_cleans_partial_file(self):
+        class FakeResponse:
+            headers = {"Content-Length": "100"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return "https://cdn.example/video.mp4"
+            def read(self, _size):
+                if hasattr(self, "sent"):
+                    return b""
+                self.sent = True
+                return b"short"
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch(
+                "engines.agnes_engine._safe_urlopen",
+                return_value=FakeResponse(),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "unvollständig"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
     def test_text_and_structured_error_payloads_are_rejected(self):
         class FakeResponse:
             def __init__(self, content_type):
