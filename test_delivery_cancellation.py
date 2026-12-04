@@ -265,6 +265,45 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
 
+    async def test_failed_ffmpeg_profile_falls_back_to_next_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.mp4"
+            source.write_bytes(b"s" * 101)
+            ffmpeg_count = 0
+
+            class FakeProcess:
+                def __init__(self, is_probe, failed=False):
+                    self.returncode = 1 if failed else 0
+                    self.is_probe = is_probe
+                    self.failed = failed
+
+                async def communicate(self):
+                    nonlocal ffmpeg_count
+                    if self.is_probe:
+                        return b'{"streams":[{"codec_type":"video"}]}', b""
+                    ffmpeg_count += 1
+                    if not self.failed:
+                        Path(current_command[-1]).write_bytes(b"valid small output")
+                    return b"", b"simulated encoder hiccup" if self.failed else b""
+
+            current_command = []
+
+            async def fake_spawn(*args, **kwargs):
+                current_command[:] = args
+                if args[0] == "ffprobe":
+                    return FakeProcess(True)
+                return FakeProcess(False, failed=(ffmpeg_count == 0))
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 100), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ):
+                result = await compress_for_delivery(source)
+
+            self.assertEqual(ffmpeg_count, 2)
+            self.assertTrue(result.is_file())
+            result.unlink()
+
     async def test_invalid_small_mp4_artifacts_fail_with_accurate_error(self):
         from engines.delivery_worker import PermanentDeliveryError
 
