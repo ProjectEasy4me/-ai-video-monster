@@ -539,6 +539,28 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "ready")
                 self.assertEqual(result["speed"], 1.0)
 
+    def test_numeric_speed_with_unrelated_conjunction_does_not_conflict(self):
+        for prompt in (
+            "2x schneller und heller",
+            "2x schneller and sharpen",
+            "Video auf 1,5x beschleunigen und Schwarz-Weiß",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertFalse(any("Geschwindigkeiten" in item for item in result["unsupported"]))
+                self.assertIn(result["speed"], (1.5, 2.0))
+
+    def test_numeric_speed_conjoined_with_distinct_direction_conflicts(self):
+        for prompt in ("2x und schneller", "1,5x and slower", "schneller und 2x"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn(
+                    "Mehrere unterschiedliche Geschwindigkeiten im selben Auftrag sind widersprüchlich",
+                    result["unsupported"],
+                )
+                self.assertEqual(result["speed"], 1.0)
+
     def test_normal_speed_conflicts_with_fast_speed_request(self):
         result = parse_prompt("Normale Geschwindigkeit und 2x schneller")
         self.assertEqual(result["status"], "partial")
