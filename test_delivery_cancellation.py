@@ -199,7 +199,21 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
                     output.write_bytes(b"x")
                     return b"", b""
 
+            class FakeProbe:
+                returncode = 0
+
+                async def communicate(self):
+                    return b'{"streams":[{"codec_type":"video"}]}', b""
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+
             async def fake_spawn(*args, **kwargs):
+                if args[0] == "ffprobe":
+                    return FakeProbe()
                 paths.append(args[-1])
                 return FakeProcess()
 
