@@ -55,8 +55,10 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
     return metadata
 
 
-def _validate_generated_video_duration(metadata: dict[str, Any]) -> float:
-    """Require a finite, positive and bounded duration for generated artifacts."""
+def _validate_generated_video_duration(
+    metadata: dict[str, Any], expected_seconds: int | None = None
+) -> float:
+    """Require a finite duration that matches the requested generation length."""
     format_info = metadata.get("format")
     raw_duration = format_info.get("duration") if isinstance(format_info, dict) else None
     if isinstance(raw_duration, bool) or not isinstance(raw_duration, (str, int, float)):
@@ -69,6 +71,14 @@ def _validate_generated_video_duration(metadata: dict[str, Any]) -> float:
         raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
     if not math.isfinite(duration) or not 0 < duration <= 600:
         raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
+    if expected_seconds is not None:
+        if type(expected_seconds) is not int or not 4 <= expected_seconds <= 12:
+            raise ValueError("Angeforderte Agnes-Videodauer ist ungültig.")
+        tolerance = max(1.5, expected_seconds * 0.15)
+        if abs(duration - expected_seconds) > tolerance:
+            raise RuntimeError(
+                "Agnes lieferte eine Videodauer außerhalb der angeforderten Länge."
+            )
     return duration
 
 
@@ -255,7 +265,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             generated_metadata = _validate_input_metadata(
                 await probe_video(generated_file)
             )
-            _validate_generated_video_duration(generated_metadata)
+            _validate_generated_video_duration(generated_metadata, generation_seconds)
             generated_video_streams = [
                 stream
                 for stream in generated_metadata["streams"]
