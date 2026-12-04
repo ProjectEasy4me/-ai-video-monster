@@ -1339,5 +1339,28 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Schwarz-Weiß und Farbsättigung widersprechen sich", result["unsupported"])
 
 
+    def test_numeric_sharpness_percent_is_bounded_and_parsed(self):
+        for prompt, expected in (("Schärfe 40%", "unsharp=5:5:0.600:3:3:0"),
+                                ("sharpness 100%", "unsharp=5:5:1.500:3:3:0"),
+                                ("Schärfe 0%", "unsharp=5:5:0.000:3:3:0")):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected, result["video_filters"])
+
+    def test_numeric_sharpness_rejects_out_of_range_and_conflicting_values(self):
+        invalid = parse_prompt("Schärfe 120%")
+        self.assertEqual(invalid["status"], "unsupported")
+        self.assertIn("Numerische Schärfe muss zwischen 0 und 100 Prozent liegen", invalid["unsupported"])
+        conflict = parse_prompt("Schärfe 30% und Schärfe 70%")
+        self.assertEqual(conflict["status"], "unsupported")
+        self.assertIn("Mehrere unterschiedliche Schärfewerte sind widersprüchlich", conflict["unsupported"])
+
+    def test_numeric_sharpness_conflicts_with_blur(self):
+        result = parse_prompt("Schärfe 50% und weichzeichnen")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("Numerische Schärfe und Weichzeichnen widersprechen sich", result["unsupported"])
+
+
 if __name__ == "__main__":
     unittest.main()
