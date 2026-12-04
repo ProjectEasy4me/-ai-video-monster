@@ -418,6 +418,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
         elif (value > 0 and lower_contrast_requested) or (value < 0 and higher_contrast_requested):
             unsupported.append("Numerischer Kontrastwert widerspricht der Richtungsanweisung")
+            recognized.append("Widersprüchliche numerische und verbale Kontrastkorrektur erkannt")
         else:
             multiplier = 1 + value / 100
             add_video(f"Kontrast {value:+d} Prozent", f"eq=contrast={multiplier:.2f}")
