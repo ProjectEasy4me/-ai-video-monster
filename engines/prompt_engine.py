@@ -468,6 +468,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             recognized.append("Widersprüchliche Schwarz-Weiß-/Sättigungswünsche erkannt")
         elif (value > 0 and less_saturation_requested) or (value < 0 and more_saturation_requested):
             unsupported.append("Numerischer Sättigungswert widerspricht der Richtungsanweisung")
+            recognized.append("Widersprüchliche numerische und verbale Sättigungsanweisung erkannt")
         else:
             multiplier = 1 + value / 100
             add_video(f"Farbsättigung {value:+d} Prozent", f"eq=saturation={multiplier:.2f}")
