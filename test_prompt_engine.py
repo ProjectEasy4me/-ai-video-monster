@@ -438,6 +438,19 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["audio_filters"].count("volume=0.8"), 1)
 
+    def test_explicit_and_relative_volume_commands_are_rejected_as_conflicts(self):
+        for prompt in (
+            "Ton auf 80 Prozent und lauter machen",
+            "Volume 120% and volume down",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn(
+                    "Expliziter Lautstärkewert und relative Lautstärkeänderung widersprechen sich",
+                    result["unsupported"],
+                )
+                self.assertFalse(any(item.startswith("volume=") for item in result["audio_filters"]))
+
     def test_horizontal_flip_prompts_are_supported(self):
         for prompt in (
             "Video horizontal spiegeln",
