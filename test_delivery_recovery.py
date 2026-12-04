@@ -5,6 +5,33 @@ from pathlib import Path
 from engines import database
 
 
+class DeliveryRetryDelayTests(unittest.TestCase):
+    def test_delivery_retry_delay_is_bounded_and_increases_gradually(self):
+        from engines.delivery_worker import _delivery_retry_delay
+
+        expected = {
+            1: 10,
+            2: 20,
+            3: 30,
+            4: 40,
+            5: 50,
+            6: 60,
+            7: 60,
+            100: 60,
+        }
+        for attempts, delay in expected.items():
+            with self.subTest(attempts=attempts):
+                self.assertEqual(_delivery_retry_delay(attempts), delay)
+
+    def test_delivery_retry_delay_rejects_invalid_attempt_counts(self):
+        from engines.delivery_worker import _delivery_retry_delay
+
+        for attempts in (0, -1, True, 1.5, "2", None):
+            with self.subTest(attempts=attempts):
+                with self.assertRaises(ValueError):
+                    _delivery_retry_delay(attempts)
+
+
 class StaleDeliveryRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH
