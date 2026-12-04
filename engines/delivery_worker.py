@@ -253,6 +253,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
         f"{output.stem}.{uuid.uuid4().hex}.delivery.mp4"
     )
 
+    invalid_video_artifact = False
     try:
         compression_profiles = (
             (23, "128k"),
@@ -334,6 +335,12 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 _cleanup_compressed_copy(compressed, "compression")
                 continue
 
+            # Kandidaten oberhalb des Limits werden ohnehin verworfen;
+            # ffprobe darauf zu starten wäre nur zusätzlicher Aufwand.
+            if compressed_size > MAX_UPLOAD_BYTES:
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
+
             # FFmpeg kann eine nicht-leere MP4-Datei hinterlassen, die
             # trotzdem keinen dekodierbaren Videostream enthält. Prüfe den
             # Container vor Übergabe an Telegram mit ffprobe.
@@ -379,6 +386,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 )
             )
             if not has_video:
+                invalid_video_artifact = True
                 logger.warning(
                     "Komprimierungsprofil CRF %s erzeugte keinen validen Videostream",
                     crf,
@@ -389,6 +397,10 @@ async def compress_for_delivery(output: Path) -> Path | None:
             if compressed_size <= MAX_UPLOAD_BYTES:
                 return compressed
 
+        if invalid_video_artifact:
+            raise PermanentDeliveryError(
+                "Keine der sechs Komprimierungsstufen lieferte eine valide MP4 mit Videostream unter dem Upload-Limit"
+            )
         raise PermanentDeliveryError(
             "Video bleibt auch nach sechs Komprimierungsstufen größer als das Telegram-Upload-Limit"
         )
