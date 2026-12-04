@@ -42,6 +42,35 @@ class AgnesApiResponseTests(unittest.TestCase):
                 )
 
 
+    def test_permanent_client_errors_are_not_retried(self):
+        from urllib.error import HTTPError
+        from engines.errors import PermanentJobError
+
+        error = HTTPError(
+            "https://api.example/status", 401, "Unauthorized", {}, None
+        )
+        with patch("engines.agnes_engine._safe_urlopen", side_effect=error):
+            with self.assertRaisesRegex(PermanentJobError, "HTTP 401"):
+                agnes_engine._request(
+                    "GET", "https://api.example/status", "test-key"
+                )
+
+    def test_rate_limit_and_server_errors_remain_retryable(self):
+        from urllib.error import HTTPError
+
+        for status in (408, 429, 500, 503):
+            with self.subTest(status=status):
+                error = HTTPError(
+                    "https://api.example/status", status, "Temporary", {}, None
+                )
+                with patch("engines.agnes_engine._safe_urlopen", side_effect=error):
+                    with self.assertRaises(HTTPError) as caught:
+                        agnes_engine._request(
+                            "GET", "https://api.example/status", "test-key"
+                        )
+                self.assertEqual(caught.exception.code, status)
+
+
 class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.environment = patch.dict(
