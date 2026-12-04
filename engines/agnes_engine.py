@@ -176,7 +176,14 @@ def _download(url: str, destination: Path):
             content_type = response.headers.get("Content-Type")
             if isinstance(content_type, str):
                 media_type = content_type.split(";", 1)[0].strip().lower()
-                if media_type in ("text/html", "application/json", "text/json", "application/xml", "text/xml"):
+                # CDNs may return structured error documents with vendor-specific
+                # media types (for example application/problem+json). Reject
+                # text and structured JSON/XML responses, not just common names.
+                if (
+                    media_type.startswith("text/")
+                    or media_type in ("application/json", "application/xml")
+                    or media_type.endswith(("+json", "+xml"))
+                ):
                     raise ValueError(
                         "Agnes-Video-Download lieferte statt Videodaten eine Fehlerantwort."
                     )
