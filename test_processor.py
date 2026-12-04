@@ -75,7 +75,7 @@ async def main():
                     "input_path": "",
                 })
             except RuntimeError as exc:
-                assert "Videodatei fehlt oder ist leer" in str(exc)
+                assert "Videodatei fehlt, ist leer oder kein reguläres Artefakt" in str(exc)
             else:
                 raise AssertionError("Fehlendes Agnes-Artefakt wurde akzeptiert")
             assert len(list(Path(folder).glob("*.mp4"))) == 1
