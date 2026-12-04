@@ -429,7 +429,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     # Keep the complete capture expression grouped: German and English prompt forms.
     numeric_saturation_matches = list(re.finditer(
-        r"\b(?:farb)?sättigung\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%|\bsaturation\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%",
+        r"\b(?:farb)?(?:sättigung|saettigung)\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%|\bsaturation\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%",
         text,
     ))
     numeric_saturation_values = {
@@ -667,7 +667,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\\bsoft focus\\b",
     ))
     numeric_sharpness = list(re.finditer(
-        r"\\b(?:schärfe|schaerfe|sharpness)\\s*(?:auf|um|=)?\\s*(\\d{1,3})\\s*%",
+        r"\\b(?:schärfe|schaerfe|sharpness)\\s*(?:auf|um|=)?\\s*(\\d{1,6})\\s*%",
         text,
     ))
     sharpness_values = {int(match.group(1)) for match in numeric_sharpness}
