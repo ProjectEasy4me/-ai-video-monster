@@ -1106,5 +1106,30 @@ class PromptEngineTests(unittest.TestCase):
                 )
                 self.assertEqual(result["speed"], expected_speed)
 
+    def test_speed_bounds_and_duplicate_values_ten_case_matrix(self):
+        valid_cases = (
+            ("0,1x", 0.1),
+            ("0.5x", 0.5),
+            ("1x", 1.0),
+            ("1,25x", 1.25),
+            ("2x", 2.0),
+            ("4x", 4.0),
+            ("2x und mit 2x Geschwindigkeit", 2.0),
+        )
+        invalid_cases = ("0x", "0,09x", "4,1x")
+        for prompt, expected in valid_cases:
+            with self.subTest(valid_prompt=prompt):
+                result = parse_prompt("Geschwindigkeit " + prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["speed"], expected)
+        for prompt in invalid_cases:
+            with self.subTest(invalid_prompt=prompt):
+                result = parse_prompt("Geschwindigkeit " + prompt)
+                self.assertIn(
+                    "Geschwindigkeit muss zwischen 0,1 und 4,0 liegen",
+                    result["unsupported"],
+                )
+                self.assertEqual(result["speed"], 1.0)
+
 if __name__ == "__main__":
     unittest.main()
