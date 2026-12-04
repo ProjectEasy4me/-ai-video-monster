@@ -119,10 +119,13 @@ class PromptEngineTests(unittest.TestCase):
             ("Landscape video", (1920, 1080), "Querformat 16:9"),
             ("Landscape format", (1920, 1080), "Querformat 16:9"),
             ("Landscape", (1920, 1080), "Querformat 16:9"),
+            ("Wide format", (1920, 1080), "Querformat 16:9"),
+            ("Horizontal", (1920, 1080), "Querformat 16:9"),
             ("Portrait video", (1080, 1920), "Hochformat 9:16"),
             ("Portrait format", (1080, 1920), "Hochformat 9:16"),
             ("Portrait", (1080, 1920), "Hochformat 9:16"),
             ("Vertical", (1080, 1920), "Hochformat 9:16"),
+            ("Tall format", (1080, 1920), "Hochformat 9:16"),
         )
         for prompt, dimensions, label in cases:
             with self.subTest(prompt=prompt):
