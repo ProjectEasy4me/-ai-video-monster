@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 Sender = Callable[[dict], Awaitable[None]]
 
 
-class PermanentDeliveryError(Exception):
+class PermanentDeliveryError(RuntimeError):
     """A delivery failure that cannot succeed by retrying unchanged."""
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
@@ -254,6 +254,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
     )
 
     invalid_video_artifact = False
+    ffmpeg_errors = []
     try:
         compression_profiles = (
             (23, "128k"),
@@ -314,9 +315,15 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 raise
 
             if process.returncode != 0:
-                raise RuntimeError(
-                    error.decode(errors="replace")[-1000:]
+                error_text = error.decode(errors="replace")[-1000:]
+                ffmpeg_errors.append(error_text)
+                logger.warning(
+                    "FFmpeg-Profil CRF %s fehlgeschlagen; nächstes Profil: %s",
+                    crf,
+                    error_text[-300:],
                 )
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
 
             try:
                 _require_regular_file(compressed, "Komprimierte Ausgabe")
@@ -400,6 +407,11 @@ async def compress_for_delivery(output: Path) -> Path | None:
         if invalid_video_artifact:
             raise PermanentDeliveryError(
                 "Keine der sechs Komprimierungsstufen lieferte eine valide MP4 mit Videostream unter dem Upload-Limit"
+            )
+        if ffmpeg_errors:
+            raise PermanentDeliveryError(
+                "Alle sechs FFmpeg-Komprimierungsprofile scheiterten; letzter Fehler: "
+                + ffmpeg_errors[-1]
             )
         raise PermanentDeliveryError(
             "Video bleibt auch nach sechs Komprimierungsstufen größer als das Telegram-Upload-Limit"
