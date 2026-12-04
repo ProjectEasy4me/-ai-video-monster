@@ -43,6 +43,13 @@ async def main():
     agnes.generate_video = fake_generate_video
 
     try:
+        original_probe = processor.probe_video
+        async def fake_probe_video(_path):
+            return {
+                "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+                "format": {"duration": "12.0", "format_name": "mp4"},
+            }
+        processor.probe_video = fake_probe_video
         with tempfile.TemporaryDirectory() as folder:
             processor.OUTPUT_DIR = Path(folder)
             result = await processor.process_video_job({
@@ -72,9 +79,31 @@ async def main():
             else:
                 raise AssertionError("Fehlendes Agnes-Artefakt wurde akzeptiert")
             assert len(list(Path(folder).glob("*.mp4"))) == 1
+
+            async def fake_file_without_video(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.write_bytes(b"not a video")
+                return str(output)
+
+            agnes.generate_video = fake_file_without_video
+            async def probe_without_video(_path):
+                return {"streams": [], "format": {"duration": "5", "format_name": "mp4"}}
+            processor.probe_video = probe_without_video
+            try:
+                await processor.process_video_job({
+                    "id": "NO-VIDEO-STREAM",
+                    "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
+                    "input_path": "",
+                })
+            except RuntimeError as exc:
+                assert "ohne gültigen Videostream" in str(exc)
+            else:
+                raise AssertionError("Agnes-Artefakt ohne Videostream wurde akzeptiert")
+            assert len(list(Path(folder).glob("*.mp4"))) == 1
             print("AGNES-ARTEFAKTVALIDIERUNG BESTANDEN")
             print("PROCESSOR-SIMULATION BESTANDEN")
     finally:
+        processor.probe_video = original_probe
         agnes.generate_video = old_generate
         if old_api_key is None:
             os.environ.pop('AGNES_API_KEY', None)
