@@ -342,6 +342,28 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"video-bytes")
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
+    def test_download_does_not_overwrite_destination_created_mid_transfer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+
+            class RacingResponse(FakeResponse):
+                def read(self, size=-1):
+                    chunk = super().read(size)
+                    if not chunk and not destination.exists():
+                        destination.write_bytes(b"other-job-output")
+                    return chunk
+
+            response = RacingResponse([b"downloaded-video"])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"other-job-output")
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
     def test_downloads_use_unique_temporary_files(self):
         with tempfile.TemporaryDirectory() as directory:
             opened = []
