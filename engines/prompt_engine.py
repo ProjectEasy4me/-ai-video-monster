@@ -523,6 +523,27 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         for match in fade_duration_matches
     }
     fade_duration = next(iter(requested_fade_seconds), 1)
+
+    # Channel-scoped wording must not accidentally apply a video-only
+    # duration to audio (or vice versa). Generic "fade out in 2 seconds"
+    # still intentionally applies to whichever channels are requested.
+    scoped_video_fade = re.search(
+        r"\\bvideo\\s+(?:in\\s*)?(\\d{1,2})\\s*(?:sekunden?|secs?|s)\\s+ausblend(?:en|ung)\\b",
+        text,
+    )
+    scoped_audio_fade = re.search(
+        r"\\b(?:ton|audio|sound)\\s+(?:in\\s*)?(\\d{1,2})\\s*(?:sekunden?|secs?|s)\\s+ausblend(?:en|ung)\\b",
+        text,
+    )
+    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
+    video_fade_duration = (
+        int(scoped_video_fade.group(1)) if scoped_video_fade
+        else (1 if scoped_fade_present else fade_duration)
+    )
+    audio_fade_duration = (
+        int(scoped_audio_fade.group(1)) if scoped_audio_fade
+        else (1 if scoped_fade_present else fade_duration)
+    )
     if len(requested_fade_seconds) > 1:
         unsupported.append("Mehrere unterschiedliche Fade-out-Dauern sind widersprüchlich")
     elif fade_duration < 1 or fade_duration > 5:
@@ -535,7 +556,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if audio_fade_requested:
             add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
         if audio_fade_out_requested:
-            add_audio("Audio-Fade-out", f"AUDIO_FADE_OUT_{fade_duration}S")
+            add_audio("Audio-Fade-out", f"AUDIO_FADE_OUT_{audio_fade_duration}S")
 
     if video_fade_in_requested and video_fade_out_requested:
         unsupported.append("Widersprüchliche Ein- und Ausblendung des Videos")
@@ -544,7 +565,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if video_fade_in_requested:
             add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
         if video_fade_out_requested:
-            add_video("Video-Fade-out", f"VIDEO_FADE_OUT_{fade_duration}S")
+            add_video("Video-Fade-out", f"VIDEO_FADE_OUT_{video_fade_duration}S")
 
     # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
     # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
