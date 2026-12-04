@@ -228,6 +228,33 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_timed_out_ffmpeg_process_is_killed_and_reaped(self):
+        class FakeProcess:
+            def __init__(self):
+                self.killed = False
+                self.waited = False
+
+            async def communicate(self):
+                raise asyncio.TimeoutError()
+
+            def kill(self):
+                self.killed = True
+
+            async def wait(self):
+                self.waited = True
+                return -9
+
+        process = FakeProcess()
+        with patch(
+            "engines.video_engine.asyncio.create_subprocess_exec",
+            return_value=process,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
+                await _run(["ffmpeg", "-version"], timeout=0)
+
+        self.assertTrue(process.killed)
+        self.assertTrue(process.waited)
+
     async def test_cancelled_ffmpeg_process_is_terminated(self):
         class FakeProcess:
             def __init__(self):
