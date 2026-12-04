@@ -17,6 +17,41 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         database.DB_PATH = Path(self.temp_dir.name) / "worker-test.sqlite3"
         database.initialize()
 
+    async def test_transient_failures_stop_at_configured_attempt_limit(self):
+        job_id = database.create_job(
+            123,
+            "Begrenzte Wiederholungen",
+            max_attempts=3,
+        )
+        worker = Worker(
+            lambda _job: asyncio.sleep(0, result="unused"),
+            "retry-worker",
+        )
+
+        for expected_attempt in (1, 2, 3):
+            job = database.claim_next_job("retry-worker")
+            self.assertIsNotNone(job)
+            self.assertEqual(job["id"], job_id)
+
+            async def failing_processor(_job):
+                raise RuntimeError("temporärer Providerfehler")
+
+            worker.processor = failing_processor
+            await worker._process_job(job)
+
+            result = database.get_job(job_id)
+            self.assertEqual(result["attempts"], expected_attempt)
+            self.assertEqual(
+                result["status"],
+                "queued" if expected_attempt < 3 else "failed",
+            )
+
+        self.assertIsNone(database.claim_next_job("retry-worker"))
+        final = database.get_job(job_id)
+        self.assertEqual(final["attempts"], 3)
+        self.assertIsNotNone(final["finished_at"])
+        self.assertIsNone(final["worker_id"])
+
     async def test_cancelled_processing_job_is_requeued(self):
         job_id = database.create_job(123, "Unterbrechbarer Auftrag")
         job = database.claim_next_job("worker-test")
