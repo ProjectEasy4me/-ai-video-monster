@@ -1308,10 +1308,14 @@ class PromptEngineTests(unittest.TestCase):
 
 
     def test_numeric_saturation_percent_is_bounded_and_parsed(self):
-        cases = (("Sättigung +20%", "eq=saturation=1.20"),
-                 ("Farbsättigung -25%", "eq=saturation=0.75"),
-                 ("saturation 0%", "eq=saturation=1.00"),
-                 ("Sättigung -100%", "eq=saturation=0.00"),\n                 ("saturation +200%", "eq=saturation=3.00"),\n                 ("saturation -100%", "eq=saturation=0.00"))
+        cases = (
+            ("Sättigung +20%", "eq=saturation=1.20"),
+            ("Farbsättigung -25%", "eq=saturation=0.75"),
+            ("saturation 0%", "eq=saturation=1.00"),
+            ("Sättigung -100%", "eq=saturation=0.00"),
+            ("saturation +200%", "eq=saturation=3.00"),
+            ("saturation -100%", "eq=saturation=0.00"),
+        )
         for prompt, expected_filter in cases:
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
@@ -1320,12 +1324,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertFalse(result["unsupported"])
 
     def test_numeric_saturation_rejects_out_of_range_and_conflicts(self):
-        out_of_range = parse_prompt("Sättigung +250%")
-        self.assertEqual(out_of_range["status"], "unsupported")
-        self.assertIn(
-            "Numerische Sättigung muss zwischen -100 und +200 Prozent liegen",
-            out_of_range["unsupported"],
-        )
+        for prompt in ("Sättigung +250%", "saturation 999999%"):
+            with self.subTest(prompt=prompt):
+                out_of_range = parse_prompt(prompt)
+                self.assertEqual(out_of_range["status"], "unsupported")
+                self.assertIn(
+                    "Numerische Sättigung muss zwischen -100 und +200 Prozent liegen",
+                    out_of_range["unsupported"],
+                )
         conflict = parse_prompt("Sättigung +20% und Sättigung -30%")
         self.assertEqual(conflict["status"], "partial")
         self.assertIn(
