@@ -55,8 +55,10 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
     return metadata
 
 
-def _validate_generated_video_duration(metadata: dict[str, Any]) -> float:
+def _validate_generated_video_duration(metadata: Any) -> float:
     """Require a finite, positive and bounded duration for generated artifacts."""
+    if not isinstance(metadata, dict):
+        raise RuntimeError("Agnes lieferte ungültige Videometadaten.")
     format_info = metadata.get("format")
     raw_duration = format_info.get("duration") if isinstance(format_info, dict) else None
     if isinstance(raw_duration, bool) or not isinstance(raw_duration, (str, int, float)):
