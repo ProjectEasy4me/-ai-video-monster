@@ -489,6 +489,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     video_fade_in_requested = explicit_video_fade or generic_video_fade
 
     audio_fade_out_requested = _matches(text, (
+        r"\bton(?:\s+in)?\s+\d{1,2}\s*(?:sekunden?|secs?|s)\s+ausblenden\b",
         r"\bton ausblenden\b",
         r"\baudio fade[- ]?out\b",
         r"\bsound fade[- ]?out\b",
@@ -496,6 +497,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     explicit_video_fade_out = _matches(text, (
         r"\bvideo fade[- ]?out\b",
+        r"\bvideo(?:\s+in)?\s+\d{1,2}\s*(?:sekunden?|secs?|s)\s+ausblenden\b",
         r"\bvideo ausblenden\b",
         r"\bsanft ausblenden\b",
     ))
