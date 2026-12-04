@@ -28,6 +28,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
             outputs = []
             calls = 0
+            cleaned_before_retry = []
 
             class FakeProcess:
                 returncode = 0
@@ -46,6 +47,8 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls += 1
                 output = Path(command[-1])
                 outputs.append(output)
+                if calls == 2:
+                    cleaned_before_retry.append(not output.exists())
                 output.write_bytes(b"" if calls == 1 else b"v" * 2048)
                 return FakeProcess()
 
@@ -57,7 +60,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(calls, 2)
             self.assertEqual(compressed.stat().st_size, 2048)
-            self.assertFalse(outputs[0].exists())
+            self.assertTrue(cleaned_before_retry[0])
             compressed.unlink()
 
     async def test_stopped_worker_can_be_started_again(self):
