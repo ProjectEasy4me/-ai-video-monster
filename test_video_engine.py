@@ -45,6 +45,20 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "Symbolische Links"):
             await render_video(link, self.output)
 
+    async def test_fifo_output_target_is_rejected_before_render(self):
+        import os
+
+        fifo = Path(self.temp_dir.name) / "output-fifo.mp4"
+        try:
+            os.mkfifo(fifo)
+        except (AttributeError, OSError, NotImplementedError):
+            self.skipTest("FIFO special files are not supported")
+
+        with patch("engines.video_engine._run") as run:
+            with self.assertRaisesRegex(ValueError, "reguläre Datei"):
+                await render_video(self.source, fifo)
+        run.assert_not_called()
+
     async def test_symlink_output_is_rejected_without_touching_target(self):
         target = Path(self.temp_dir.name) / "important.mp4"
         target.write_bytes(b"keep")
