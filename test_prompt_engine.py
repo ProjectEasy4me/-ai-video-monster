@@ -1323,6 +1323,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_numeric_saturation_conflicting_direction_is_partial(self):
+        result = parse_prompt("saturation +20% and less saturation")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Numerischer Sättigungswert widerspricht der Richtungsanweisung",
+            result["unsupported"],
+        )
+
     def test_numeric_saturation_rejects_out_of_range_and_conflicts(self):
         for prompt in ("Sättigung +250%", "saturation 999999%"):
             with self.subTest(prompt=prompt):
