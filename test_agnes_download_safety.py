@@ -321,6 +321,18 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
             agnes_engine._remove_temporary_file(path)
 
+    def test_rejects_html_or_json_error_body_as_video(self):
+        for content_type in ("text/html; charset=utf-8", "application/json", "text/xml"):
+            with self.subTest(content_type=content_type), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                response = FakeResponse([b"<html>error</html>"], {"Content-Type": content_type})
+                with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                    with self.assertRaisesRegex(ValueError, "statt Videodaten eine Fehlerantwort"):
+                        agnes_engine._download("https://cdn.example/video.mp4", destination)
+                self.assertTrue(response.closed)
+                self.assertFalse(destination.exists())
+                self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
     def test_downloads_valid_https_video_atomically(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
