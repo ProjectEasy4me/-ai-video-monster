@@ -320,7 +320,19 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 _require_regular_file(compressed, "Komprimierte Ausgabe")
             except FileNotFoundError:
                 continue
-            if compressed.stat().st_size <= MAX_UPLOAD_BYTES:
+
+            # A zero/truncated MP4 can be reported as a successful FFmpeg
+            # exit in edge cases (e.g. mocked/abrupt storage failures). Do not
+            # hand an obviously incomplete artifact to Telegram as "compressed".
+            compressed_size = compressed.stat().st_size
+            if compressed_size < 1024:
+                logger.warning(
+                    "Komprimierungsprofil CRF %s lieferte eine unvollständige Datei",
+                    crf,
+                )
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
+            if compressed_size <= MAX_UPLOAD_BYTES:
                 return compressed
 
         raise PermanentDeliveryError(
