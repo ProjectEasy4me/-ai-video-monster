@@ -789,6 +789,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     if remove_audio:
         recognized.append("Ton entfernen")
+        # Bei rückwärts abgespieltem, anschließend stummgeschaltetem Video
+        # ist areverse redundant und darf den Auftrag nicht blockieren.
+        if audio_filters == ["areverse"] and "reverse" in video_filters:
+            audio_filters.clear()
+            recognized = [
+                item for item in recognized
+                if item != "Ton rückwärts abspielen"
+            ]
         if audio_filters or volume_match or _matches(text, (
             r"\bauf\s+\d{1,3}\s*(?:%|prozent|percent)\b",
             r"\bton lauter\b", r"\blauter machen\b",
