@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import socket
@@ -332,6 +333,59 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 )
                 _cleanup_compressed_copy(compressed, "compression")
                 continue
+
+            # FFmpeg kann eine nicht-leere MP4-Datei hinterlassen, die
+            # trotzdem keinen dekodierbaren Videostream enthält. Prüfe den
+            # Container vor Übergabe an Telegram mit ffprobe.
+            probe = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error",
+                "-select_streams", "v:0",
+                "-show_entries", "stream=codec_type",
+                "-of", "json",
+                str(compressed),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                probe_stdout, _ = await asyncio.wait_for(
+                    probe.communicate(),
+                    timeout=30,
+                )
+            except asyncio.TimeoutError:
+                try:
+                    probe.kill()
+                except ProcessLookupError:
+                    pass
+                await probe.wait()
+                _cleanup_compressed_copy(compressed, "compression")
+                logger.warning(
+                    "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
+                    crf,
+                )
+                continue
+
+            try:
+                probe_data = json.loads(probe_stdout.decode(errors="replace"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                probe_data = None
+            has_video = (
+                probe.returncode == 0
+                and isinstance(probe_data, dict)
+                and isinstance(probe_data.get("streams"), list)
+                and any(
+                    isinstance(stream, dict)
+                    and stream.get("codec_type") == "video"
+                    for stream in probe_data["streams"]
+                )
+            )
+            if not has_video:
+                logger.warning(
+                    "Komprimierungsprofil CRF %s erzeugte keinen validen Videostream",
+                    crf,
+                )
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
+
             if compressed_size <= MAX_UPLOAD_BYTES:
                 return compressed
 
