@@ -231,6 +231,26 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(PermanentJobError):
                     processor._validate_input_metadata(metadata)
 
+    def test_generated_video_duration_must_be_finite_positive_and_bounded(self):
+        valid = {"format": {"duration": "8.5"}}
+        self.assertEqual(processor._validate_generated_video_duration(valid), 8.5)
+
+        for metadata in (
+            {},
+            {"format": {}},
+            {"format": {"duration": None}},
+            {"format": {"duration": True}},
+            {"format": {"duration": "nan"}},
+            {"format": {"duration": "inf"}},
+            {"format": {"duration": "unknown"}},
+            {"format": {"duration": "0"}},
+            {"format": {"duration": "-1"}},
+            {"format": {"duration": "601"}},
+        ):
+            with self.subTest(metadata=metadata):
+                with self.assertRaisesRegex(RuntimeError, "gültige Videodauer"):
+                    processor._validate_generated_video_duration(metadata)
+
     def test_input_metadata_validation_accepts_valid_probe_results(self):
         metadata = {
             "streams": [{"codec_type": "video", "width": 640, "height": 480}],
