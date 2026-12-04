@@ -450,7 +450,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     # Keep the complete capture expression grouped: German and English prompt forms.
     numeric_saturation_matches = list(re.finditer(
-        r"\b(?:farb)?(?:sättigung|saettigung)\s*(?:auf|um|=)?\s*([+-]?\d{1,6})\s*%|\bsaturation\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%",
+        r"\b(?:farb)?(?:sättigung|saettigung)\s*(?:auf|um|=)?\s*([+-]?\d{1,6})\s*%|\bsaturation\s*(?:auf|um|=)?\s*([+-]?\d{1,6})\s*%",
         text,
     ))
     numeric_saturation_values = {
