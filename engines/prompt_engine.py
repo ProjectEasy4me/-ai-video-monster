@@ -799,10 +799,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         raw_speed = (speed_match.group(1) or speed_match.group(2)).replace(",", ".")
         speed = float(raw_speed)
         if not 0.1 <= speed <= 4.0:
+            speed = 1.0  # Invalid input must never leak into the render configuration.
             unsupported.append("Geschwindigkeit muss zwischen 0,1 und 4,0 liegen")
         else:
-            speed = round(speed, 1)
-            recognized.append(f"{speed:.1f}".replace(".", ",") + "-fache Geschwindigkeit")
+            speed = round(speed, 2)
+            recognized.append(f"{speed:g}".replace(".", ",") + "-fache Geschwindigkeit")
 
     elif normal_speed_requested:
         speed = 1.0
