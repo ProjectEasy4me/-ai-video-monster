@@ -244,7 +244,11 @@ def _download(url: str, destination: Path):
                 "Der Video-Download ist unvollständig: Content-Length stimmt nicht."
             )
 
-        temporary.replace(destination)
+        # Publish without replacing a file that may have appeared after the
+        # initial destination check. A same-directory hard link is atomic and
+        # fails with FileExistsError instead of clobbering another job's output.
+        os.link(temporary, destination)
+        temporary.unlink()
 
     except BaseException:
         _remove_temporary_file(temporary)
