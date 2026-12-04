@@ -118,8 +118,11 @@ class PromptEngineTests(unittest.TestCase):
         cases = (
             ("Landscape video", (1920, 1080), "Querformat 16:9"),
             ("Landscape format", (1920, 1080), "Querformat 16:9"),
+            ("Landscape", (1920, 1080), "Querformat 16:9"),
             ("Portrait video", (1080, 1920), "Hochformat 9:16"),
             ("Portrait format", (1080, 1920), "Hochformat 9:16"),
+            ("Portrait", (1080, 1920), "Hochformat 9:16"),
+            ("Vertical", (1080, 1920), "Hochformat 9:16"),
         )
         for prompt, dimensions, label in cases:
             with self.subTest(prompt=prompt):
@@ -133,8 +136,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertTrue(any("Seitenverhältnisse" in item for item in result["unsupported"]))
 
+    def test_bare_english_landscape_and_portrait_are_conflicting_orientations(self):
+        result = parse_prompt("Landscape and portrait")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
     def test_english_square_terms_select_one_to_one(self):
-        for prompt in ("Square video", "Square format"):
+        for prompt in ("Square", "Square video", "Square format"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "ready")
