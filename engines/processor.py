@@ -231,9 +231,36 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 raise RuntimeError(
                     "Agnes lieferte einen unerwarteten Ausgabepfad."
                 )
-            if not generated_file.is_file() or generated_file.stat().st_size <= 0:
+            if generated_file.is_symlink() or not generated_file.is_file() or generated_file.stat().st_size <= 0:
                 raise RuntimeError(
-                    "Agnes meldete Erfolg, aber die Videodatei fehlt oder ist leer."
+                    "Agnes meldete Erfolg, aber die Videodatei fehlt, ist leer oder kein reguläres Artefakt."
+                )
+            generated_metadata = _validate_input_metadata(
+                await probe_video(generated_file)
+            )
+            generated_video_streams = [
+                stream
+                for stream in generated_metadata["streams"]
+                if stream.get("codec_type") == "video"
+            ]
+            if not generated_video_streams:
+                raise RuntimeError(
+                    "Agnes lieferte eine Datei ohne gültigen Videostream."
+                )
+            generated_stream = generated_video_streams[0]
+            generated_width = generated_stream.get("width")
+            generated_height = generated_stream.get("height")
+            if not (
+                isinstance(generated_width, int)
+                and not isinstance(generated_width, bool)
+                and isinstance(generated_height, int)
+                and not isinstance(generated_height, bool)
+                and 0 < generated_width <= 7680
+                and 0 < generated_height <= 7680
+                and generated_width * generated_height <= 33_177_600
+            ):
+                raise RuntimeError(
+                    "Agnes lieferte ungültige oder übergroße Videodimensionen."
                 )
             return str(generated_file)
         except BaseException:
