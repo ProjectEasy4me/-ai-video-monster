@@ -1060,5 +1060,28 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["trim_last_seconds"], 10.0)
 
+    def test_trim_bounds_matrix_of_ten_boundary_cases(self):
+        # Batch regression matrix: valid inclusive limits and invalid zero,
+        # reversed, and over-limit requests must never produce a trim silently.
+        cases = (
+            ("von 0 bis 10 Sekunden schneiden", "ready", 0.0, 10.0, None),
+            ("von 10 bis 10 Sekunden schneiden", "unsupported", 0.0, None, None),
+            ("von 11 bis 10 Sekunden schneiden", "unsupported", 0.0, None, None),
+            ("von 0 bis 601 Sekunden schneiden", "unsupported", 0.0, None, None),
+            ("von 601 bis 602 Sekunden schneiden", "unsupported", 0.0, None, None),
+            ("erste 0 Sekunden behalten", "unsupported", 0.0, None, None),
+            ("erste 600 Sekunden behalten", "ready", 0.0, 600.0, None),
+            ("erste 601 Sekunden behalten", "unsupported", 0.0, None, None),
+            ("letzten 0 Sekunden behalten", "unsupported", 0.0, None, None),
+            ("letzten 601 Sekunden behalten", "unsupported", 0.0, None, None),
+        )
+        for prompt, status, start, end, last in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["trim_start_seconds"], start)
+                self.assertEqual(result["trim_end_seconds"], end)
+                self.assertEqual(result["trim_last_seconds"], last)
+
 if __name__ == "__main__":
     unittest.main()
