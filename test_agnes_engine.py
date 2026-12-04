@@ -164,6 +164,38 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(destination.exists())
                     self.assertEqual(list(Path(directory).glob("*.part")), [])
 
+    def test_download_never_overwrites_destination_created_during_transfer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+
+            class FakeResponse:
+                headers = {}
+                def __enter__(self):
+                    self.read_count = 0
+                    return self
+                def __exit__(self, *args):
+                    return False
+                def geturl(self):
+                    return "https://cdn.example/video.mp4"
+                def read(self, _size):
+                    self.read_count += 1
+                    if self.read_count == 1:
+                        return b"downloaded-video"
+                    destination.write_bytes(b"other-job-output")
+                    return b""
+
+            with patch(
+                "engines.agnes_engine._safe_urlopen",
+                return_value=FakeResponse(),
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertEqual(destination.read_bytes(), b"other-job-output")
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
     def test_download_rejects_content_length_mismatch_and_cleans_partial_file(self):
         class FakeResponse:
             headers = {"Content-Length": "100"}
