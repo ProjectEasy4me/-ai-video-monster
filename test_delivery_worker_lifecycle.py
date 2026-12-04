@@ -42,8 +42,22 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 def kill(self):
                     pass
 
+            class FakeProbe:
+                returncode = 0
+
+                async def communicate(self):
+                    return b'{"streams":[{"codec_type":"video"}]}', b""
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+
             async def spawn(*command, **kwargs):
                 nonlocal calls
+                if command[0] == "ffprobe":
+                    return FakeProbe()
                 calls += 1
                 output = Path(command[-1])
                 outputs.append(output)
