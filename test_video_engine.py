@@ -657,7 +657,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         with patch("engines.video_engine._run", side_effect=fake_run), patch(
             "engines.video_engine.probe_video", side_effect=fake_probe
         ):
-            with self.assertRaisesRegex(RuntimeError, "Videodauer"):
+            with self.assertRaisesRegex(RuntimeError, "gültige Dauer"):
                 await render_video(self.source, self.output)
 
         self.assertEqual(self.output.read_bytes(), previous)
