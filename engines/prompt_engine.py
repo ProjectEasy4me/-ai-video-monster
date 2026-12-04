@@ -100,6 +100,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Querformat 16:9")
     elif _matches(text, (
         r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b",
+        r"\bsquare video\b", r"\bsquare format\b",
         r"\b1\s*:\s*1\b",
     )):
         result["width"], result["height"] = 1080, 1080
@@ -120,7 +121,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         ("2:3", (r"(?:^|\D)2\s*:\s*3(?:\D|$)", r"\b2 zu 3\b")),
         ("4:3", (r"(?:^|\D)4\s*:\s*3(?:\D|$)", r"\b4 zu 3\b", r"\bklassisch(?:es|en) querformat\b")),
         ("16:9", (r"\b16\s*:\s*9\b", r"\blandscape video\b", r"\blandscape format\b")),
-        ("1:1", (r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b", r"\b1\s*:\s*1\b")),
+        ("1:1", (r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b", r"\bsquare video\b", r"\bsquare format\b", r"\b1\s*:\s*1\b")),
         ("9:16", (r"\bhochformat\b", r"\bvertikal(?:es)? video\b", r"\bportrait video\b", r"\bportrait format\b", r"\b9\s*:\s*16\b")),
     )
     requested_aspects = {
