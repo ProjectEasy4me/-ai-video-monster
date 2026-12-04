@@ -13,6 +13,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("areverse", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_reverse_video_can_be_combined_with_muting(self):
+        result = parse_prompt("Video rückwärts abspielen und Ton entfernen")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("reverse", result["video_filters"])
+        self.assertTrue(result["remove_audio"])
+        self.assertEqual(result["audio_filters"], [])
+        self.assertFalse(result["unsupported"])
+
     def test_unavailable_greenscreen_compositing_is_reported(self):
         for prompt in ("Greenscreen entfernen", "Chroma key einsetzen"):
             with self.subTest(prompt=prompt):
