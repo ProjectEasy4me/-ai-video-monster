@@ -357,7 +357,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # FFmpeg's brightness range is normalized around 0; percentages are
     # interpreted conservatively as percentage points / 100.
     brightness_matches = list(re.finditer(
-        r"\\b(?:helligkeit|brightness)\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        r"\b(?:helligkeit|brightness)\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%",
         text,
     ))
     brightness_values = {int(match.group(1)) for match in brightness_matches}
@@ -428,12 +428,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bfarben blasser machen\b", r"\bsaturation down\b",
     ))
     numeric_saturation_matches = list(re.finditer(
-        r"\\b(?:farb)?sättigung|saturation\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        ,
         text,
     ))
     # Keep the complete capture expression grouped: German and English prompt forms.
     numeric_saturation_matches = list(re.finditer(
-        r"\\b(?:farb)?sättigung\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%|\\bsaturation\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        r"\b(?:farb)?sättigung\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%|\bsaturation\s*(?:auf|um|=)?\s*([+-]?\d{1,3})\s*%",
         text,
     ))
     numeric_saturation_values = {
