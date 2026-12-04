@@ -304,6 +304,38 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_file())
             result.unlink()
 
+    async def test_missing_ffprobe_fails_permanently_and_cleans_artifact(self):
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.mp4"
+            source.write_bytes(b"s" * 101)
+            current_command = []
+
+            class FakeFFmpeg:
+                returncode = 0
+
+                async def communicate(self):
+                    Path(current_command[-1]).write_bytes(b"small output")
+                    return b"", b""
+
+            async def fake_spawn(*args, **kwargs):
+                current_command[:] = args
+                if args[0] == "ffprobe":
+                    raise FileNotFoundError("ffprobe missing")
+                return FakeFFmpeg()
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 100), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ):
+                with self.assertRaisesRegex(
+                    PermanentDeliveryError, "ffprobe ist nicht verfügbar"
+                ):
+                    await compress_for_delivery(source)
+
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
+
     async def test_invalid_small_mp4_artifacts_fail_with_accurate_error(self):
         from engines.delivery_worker import PermanentDeliveryError
 
