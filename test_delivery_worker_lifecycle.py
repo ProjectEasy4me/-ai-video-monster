@@ -18,6 +18,48 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     _delivery_retry_delay(invalid)
 
 
+    async def test_compression_skips_truncated_successful_artifact(self):
+        import tempfile
+        from pathlib import Path
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            outputs = []
+            calls = 0
+
+            class FakeProcess:
+                returncode = 0
+
+                async def communicate(self):
+                    return b"", b""
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+
+            async def spawn(*command, **kwargs):
+                nonlocal calls
+                calls += 1
+                output = Path(command[-1])
+                outputs.append(output)
+                output.write_bytes(b"tiny" if calls == 1 else b"v" * 2048)
+                return FakeProcess()
+
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ):
+                compressed = await compress_for_delivery(source)
+
+            self.assertEqual(calls, 2)
+            self.assertEqual(compressed.stat().st_size, 2048)
+            self.assertFalse(outputs[0].exists())
+            compressed.unlink()
+
     async def test_stopped_worker_can_be_started_again(self):
         worker = DeliveryWorker(sender=AsyncMock())
 
