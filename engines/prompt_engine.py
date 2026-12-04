@@ -519,7 +519,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         text,
     ))
     requested_fade_seconds = {
-        int(match.group(1) or match.group(2))
+        int(next(group for group in match.groups() if group is not None))
         for match in fade_duration_matches
     }
     fade_duration = next(iter(requested_fade_seconds), 1)
