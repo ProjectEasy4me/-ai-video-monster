@@ -659,12 +659,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Numeric sharpness is bounded and translated to a fixed safe filter shape.
     sharpen_requested = _matches(text, (
-        r"\\bschärfer\\b", r"\\bschaerfer\\b", r"\\bschärfen\\b",
-        r"\\bschärfe\\b", r"\\bsharpen\\b",
+        r"\bschärfer\b", r"\bschaerfer\b", r"\bschärfen\b",
+        r"\bschärfe\b", r"\bsharpen\b",
     ))
     blur_requested = _matches(text, (
-        r"\\bweichzeichnen\\b", r"\\bunscharf\\b", r"\\bblur\\b",
-        r"\\bsoft focus\\b",
+        r"\bweichzeichnen\b", r"\bunscharf\b", r"\bblur\b",
+        r"\bsoft focus\b",
     ))
     numeric_sharpness = list(re.finditer(
         r"\b(?:schärfe|schaerfe|sharpness)\s*(?:auf|um|=)?\s*(\d{1,6})\s*%",
