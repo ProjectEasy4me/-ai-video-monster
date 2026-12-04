@@ -505,6 +505,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     )
     video_fade_out_requested = explicit_video_fade_out or generic_video_fade_out
 
+    # Fade-out-Längen werden als begrenzte Marker kodiert; keine Promptwerte
+    # gelangen direkt in einen FFmpeg-Filtergraphen. Ohne Angabe bleibt 1s.
+    fade_duration_matches = list(re.finditer(
+        r"\b(\d{1,2})\s*(?:sekunden?|secs?|s)\s*(?:lang\s*)?"
+        r"(?:fade[- ]?out|ausblend(?:en|ung))\b"
+        r"|\b(?:fade[- ]?out|ausblend(?:en|ung))\s*(?:in\s*)?"
+        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\b",
+        text,
+    ))
+    requested_fade_seconds = {
+        int(match.group(1) or match.group(2))
+        for match in fade_duration_matches
+    }
+    fade_duration = next(iter(requested_fade_seconds), 1)
+    if len(requested_fade_seconds) > 1:
+        unsupported.append("Mehrere unterschiedliche Fade-out-Dauern sind widersprüchlich")
+    elif fade_duration < 1 or fade_duration > 5:
+        unsupported.append("Fade-out-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+
     if audio_fade_requested and audio_fade_out_requested:
         unsupported.append("Widersprüchliche Ein- und Ausblendung des Tons")
         recognized.append("Widersprüchliche Audio-Fades erkannt")
@@ -512,7 +531,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if audio_fade_requested:
             add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
         if audio_fade_out_requested:
-            add_audio("Audio-Fade-out", "AUDIO_FADE_OUT_1S")
+            add_audio("Audio-Fade-out", f"AUDIO_FADE_OUT_{fade_duration}S")
 
     if video_fade_in_requested and video_fade_out_requested:
         unsupported.append("Widersprüchliche Ein- und Ausblendung des Videos")
@@ -521,7 +540,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if video_fade_in_requested:
             add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
         if video_fade_out_requested:
-            add_video("Video-Fade-out", "VIDEO_FADE_OUT_1S")
+            add_video("Video-Fade-out", f"VIDEO_FADE_OUT_{fade_duration}S")
 
     # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
     # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
