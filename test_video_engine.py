@@ -614,6 +614,25 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(list(Path(self.temp_dir.name).glob("*.processing.mp4")))
 
+    async def test_render_rejects_missing_or_zero_duration_artifact(self):
+        for metadata in (
+            {"streams": [{"codec_type": "video", "width": 1080, "height": 1920}]},
+            {"format": {"duration": "0"}, "streams": [{"codec_type": "video", "width": 1080, "height": 1920}]},
+        ):
+            async def fake_run(command, timeout=1800):
+                Path(command[-1]).write_bytes(b"x" * 2048)
+                return ""
+
+            async def fake_probe(_path, payload=metadata):
+                return payload
+
+            with self.subTest(metadata=metadata), patch(
+                "engines.video_engine._run", side_effect=fake_run
+            ), patch("engines.video_engine.probe_video", side_effect=fake_probe):
+                with self.assertRaisesRegex(RuntimeError, "gültige Dauer"):
+                    await render_video(self.source, self.output)
+                self.assertFalse(self.output.exists())
+
     async def test_render_uses_lanczos_scaling(self):
         captured = {}
 
