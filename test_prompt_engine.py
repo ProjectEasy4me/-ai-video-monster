@@ -1277,5 +1277,35 @@ class PromptEngineTests(unittest.TestCase):
                     )
 
 
+    def test_numeric_brightness_percent_is_bounded_and_parsed(self):
+        cases = (("Helligkeit +20%", "eq=brightness=0.20"),
+                 ("brightness -15%", "eq=brightness=-0.15"),
+                 ("Helligkeit 0%", "eq=brightness=0.00"))
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+                self.assertFalse(result["unsupported"])
+
+    def test_numeric_brightness_outside_safe_range_is_rejected(self):
+        for prompt in ("Helligkeit +80%", "brightness -99%"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn(
+                    "Numerische Helligkeit muss zwischen -50 und +50 Prozent liegen",
+                    result["unsupported"],
+                )
+
+    def test_conflicting_numeric_brightness_values_are_rejected(self):
+        result = parse_prompt("Helligkeit +10% und brightness -20%")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Mehrere unterschiedliche numerische Helligkeitswerte sind widersprüchlich",
+            result["unsupported"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
