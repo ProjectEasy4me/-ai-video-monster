@@ -261,7 +261,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         text,
     ))
     requested_fps = {
-        int(match.group(1) or match.group(2))
+        int(match.group(1) or match.group(2) or match.group(3))
         for match in fps_matches
     }
     if len(requested_fps) > 1:
@@ -513,7 +513,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(\d{1,2})\s*(?:sekunden?|secs?|s)\s*(?:lang\s*)?"
         r"(?:fade[- ]?out|ausblend(?:en|ung))\b"
         r"|\b(?:fade[- ]?out|ausblend(?:en|ung))\s*(?:in\s*)?"
-        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\b",
+        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\b"
+        r"|\b(?:video|ton|audio|sound)\s+(?:in\s*)?"
+        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
         text,
     ))
     requested_fade_seconds = {
