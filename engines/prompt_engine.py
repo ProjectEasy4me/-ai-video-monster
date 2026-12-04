@@ -427,7 +427,34 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bless saturation\b", r"\bfarbe (?:rausnehmen|entfernen)\b",
         r"\bfarben blasser machen\b", r"\bsaturation down\b",
     ))
-    if grayscale_requested and (more_saturation_requested or less_saturation_requested):
+    numeric_saturation_matches = list(re.finditer(
+        r"\\b(?:farb)?sättigung|saturation\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        text,
+    ))
+    # Keep the complete capture expression grouped: German and English prompt forms.
+    numeric_saturation_matches = list(re.finditer(
+        r"\\b(?:farb)?sättigung\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%|\\bsaturation\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        text,
+    ))
+    numeric_saturation_values = {
+        int(match.group(1) or match.group(2)) for match in numeric_saturation_matches
+    }
+    if len(numeric_saturation_values) > 1:
+        unsupported.append("Mehrere unterschiedliche numerische Sättigungswerte sind widersprüchlich")
+        recognized.append("Widersprüchliche numerische Sättigungswerte erkannt")
+    elif numeric_saturation_values:
+        value = next(iter(numeric_saturation_values))
+        if not -100 <= value <= 200:
+            unsupported.append("Numerische Sättigung muss zwischen -100 und +200 Prozent liegen")
+        elif grayscale_requested:
+            unsupported.append("Schwarz-Weiß und Farbsättigung widersprechen sich")
+            recognized.append("Widersprüchliche Schwarz-Weiß-/Sättigungswünsche erkannt")
+        elif (value > 0 and less_saturation_requested) or (value < 0 and more_saturation_requested):
+            unsupported.append("Numerischer Sättigungswert widerspricht der Richtungsanweisung")
+        else:
+            multiplier = 1 + value / 100
+            add_video(f"Farbsättigung {value:+d} Prozent", f"eq=saturation={multiplier:.2f}")
+    elif grayscale_requested and (more_saturation_requested or less_saturation_requested):
         unsupported.append("Schwarz-Weiß und Farbsättigung widersprechen sich")
         recognized.append("Widersprüchliche Schwarz-Weiß-/Sättigungswünsche erkannt")
     elif more_saturation_requested and less_saturation_requested:
