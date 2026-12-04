@@ -796,8 +796,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         # Conflicting values are reported above; do not silently apply the first.
         pass
     elif speed_match:
-        raw_speed = speed_match.group(1) or speed_match.group(2)
-        speed = float(raw_speed.replace(",", "."))
+        raw_speed = (speed_match.group(1) or speed_match.group(2)).replace(",", ".")
+        speed = float(raw_speed)
         if not 0.1 <= speed <= 4.0:
             unsupported.append("Geschwindigkeit muss zwischen 0,1 und 4,0 liegen")
         else:
