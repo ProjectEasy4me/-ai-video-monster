@@ -114,6 +114,25 @@ class PromptEngineTests(unittest.TestCase):
                     result["unsupported"],
                 )
 
+    def test_english_landscape_and_portrait_terms_select_correct_aspect(self):
+        cases = (
+            ("Landscape video", (1920, 1080), "Querformat 16:9"),
+            ("Landscape format", (1920, 1080), "Querformat 16:9"),
+            ("Portrait video", (1080, 1920), "Hochformat 9:16"),
+            ("Portrait format", (1080, 1920), "Hochformat 9:16"),
+        )
+        for prompt, dimensions, label in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), dimensions)
+                self.assertIn(label, result["recognized"])
+
+    def test_english_landscape_term_conflicts_with_explicit_portrait_ratio(self):
+        result = parse_prompt("Landscape video, output 9:16")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(any("Seitenverhältnisse" in item for item in result["unsupported"]))
+
     def test_generic_landscape_still_accepts_classic_4_by_3(self):
         result = parse_prompt("Klassisches Querformat 4:3")
         self.assertEqual(result["status"], "ready")
