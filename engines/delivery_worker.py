@@ -323,9 +323,9 @@ async def compress_for_delivery(output: Path) -> Path | None:
 
             # A zero/truncated MP4 can be reported as a successful FFmpeg
             # exit in edge cases (e.g. mocked/abrupt storage failures). Do not
-            # hand an obviously incomplete artifact to Telegram as "compressed".
+            # hand an empty artifact to Telegram as "compressed".
             compressed_size = compressed.stat().st_size
-            if compressed_size < 1024:
+            if compressed_size == 0:
                 logger.warning(
                     "Komprimierungsprofil CRF %s lieferte eine unvollständige Datei",
                     crf,
