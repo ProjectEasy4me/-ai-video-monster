@@ -357,6 +357,12 @@ async def render_video(
 
     output.parent.mkdir(parents=True, exist_ok=True)
 
+    # Avoid rendering over the source and reject existing special files.
+    if output.exists():
+        output_mode = output.lstat().st_mode
+        if not stat.S_ISREG(output_mode):
+            raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
+
     # Jede Render-Instanz bekommt eine eigene temporäre Datei. So können
     # parallele Jobs mit gleichem Ziel sich nicht gegenseitig überschreiben.
     temporary = output.with_name(
