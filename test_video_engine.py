@@ -432,8 +432,40 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             )
 
         command = commands[-1]
+        input_index = command.index("-i")
+        self.assertLess(command.index("-ss"), input_index)
+        self.assertLess(command.index("-t"), input_index)
         self.assertEqual(command[command.index("-ss") + 1], "5")
         self.assertEqual(command[command.index("-t") + 1], "15")
+
+    async def test_trim_is_source_duration_before_speedup(self):
+        commands = []
+
+        async def fake_run(command, timeout=1800):
+            commands.append(command)
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "30"},
+                "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(
+                self.source, self.output,
+                speed=2.0, trim_start_seconds=4, trim_end_seconds=14,
+            )
+
+        command = commands[-1]
+        self.assertLess(command.index("-ss"), command.index("-i"))
+        self.assertLess(command.index("-t"), command.index("-i"))
+        graph = command[command.index("-vf") + 1]
+        self.assertIn("setpts=PTS/2.0", graph)
+        self.assertIn("atempo=2", command[command.index("-af") + 1])
 
     async def test_invalid_trim_range_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Endzeitpunkt"):
