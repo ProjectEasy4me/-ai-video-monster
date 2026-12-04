@@ -663,6 +663,38 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                     await render_video(self.source, self.output)
                 self.assertFalse(self.output.exists())
 
+    async def test_encoder_timeout_falls_back_and_cleans_partial_artifact(self):
+        calls = []
+
+        async def fake_run(command, timeout=1800):
+            encoder = command[command.index("-c:v") + 1]
+            calls.append(encoder)
+            Path(command[-1]).write_bytes(b"partial" * 300)
+            if encoder == "h264_mediacodec":
+                raise RuntimeError("Rendering-Zeitlimit überschritten")
+            Path(command[-1]).write_bytes(b"valid-output" * 200)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "8.0"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(self.source, self.output)
+
+        self.assertEqual(calls, ["h264_mediacodec", "libx264"])
+        self.assertEqual(result["encoder"], "libx264")
+        self.assertTrue(self.output.is_file())
+        self.assertFalse(list(Path(self.temp_dir.name).glob("*.processing.mp4")))
+
     async def test_invalid_render_keeps_previous_output_untouched(self):
         self.output.write_bytes(b"previous-good-video" * 128)
 
