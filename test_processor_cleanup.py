@@ -251,6 +251,25 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "gültige Videodauer"):
                     processor._validate_generated_video_duration(metadata)
 
+    def test_generated_video_duration_must_match_requested_length(self):
+        for actual, expected in ((8.5, 8), ("8.5", 8), (9.5, 8)):
+            with self.subTest(actual=actual, expected=expected):
+                self.assertAlmostEqual(
+                    processor._validate_generated_video_duration(
+                        {"format": {"duration": actual}}, expected
+                    ),
+                    float(actual),
+                )
+
+        for actual, expected in ((11, 8), (5, 8), (8, 3), (8, 13), (8, True)):
+            with self.subTest(actual=actual, expected=expected):
+                with self.assertRaisesRegex(
+                    (RuntimeError, ValueError), "Videodauer|Videodauer"
+                ):
+                    processor._validate_generated_video_duration(
+                        {"format": {"duration": actual}}, expected
+                    )
+
     def test_input_metadata_validation_accepts_valid_probe_results(self):
         metadata = {
             "streams": [{"codec_type": "video", "width": 640, "height": 480}],
