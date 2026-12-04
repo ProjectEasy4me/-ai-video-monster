@@ -470,6 +470,27 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_audio_volume_parser_rejects_overlong_signed_and_decimal_values(self):
+        cases = (
+            ("Ton auf 1000%", "Tonlautstärke muss zwischen 0 und 200 Prozent liegen"),
+            ("Ton auf -10%", "Tonlautstärke muss zwischen 0 und 200 Prozent liegen"),
+            ("Ton auf 50,5%", "Tonlautstärke muss als ganze Prozentzahl zwischen 0 und 200 angegeben werden"),
+            ("Volume 50.5 percent", "Tonlautstärke muss als ganze Prozentzahl zwischen 0 und 200 angegeben werden"),
+        )
+        for prompt, diagnostic in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertIn(diagnostic, result["unsupported"])
+                self.assertFalse(any(item.startswith("volume=") for item in result["audio_filters"]))
+
+    def test_audio_volume_parser_keeps_zero_and_upper_boundary(self):
+        for prompt, expected in (("Ton auf 0%", "volume=0"), ("Ton auf 200%", "volume=2")):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected, result["audio_filters"])
+
     def test_trim_range_is_parsed(self):
         result = parse_prompt("Schneide von 5 bis 20 Sekunden")
         self.assertEqual(result["status"], "ready")
