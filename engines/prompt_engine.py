@@ -755,7 +755,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ]
     speed_match = speed_matches[0] if speed_matches else None
     requested_speeds = {
-        round(float(match.group(1) or match.group(2).replace(",", ".")), 3)
+        round(float((match.group(1) or match.group(2)).replace(",", ".")), 3)
         for match in speed_matches
     }
     normal_speed_requested = _matches(text, (
