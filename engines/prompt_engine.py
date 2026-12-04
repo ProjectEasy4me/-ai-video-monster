@@ -353,7 +353,33 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bmake (?:the )?(?:video|footage|image) darker\b",
         r"\bdim (?:the )?(?:video|footage|image)\b",
     ))
-    if brighter_requested and darker_requested:
+    # Explicit brightness percentages map to bounded FFmpeg eq values.
+    # FFmpeg's brightness range is normalized around 0; percentages are
+    # interpreted conservatively as percentage points / 100.
+    brightness_matches = list(re.finditer(
+        r"\\b(?:helligkeit|brightness)\\s*(?:auf|um|=)?\\s*([+-]?\\d{1,3})\\s*%",
+        text,
+    ))
+    brightness_values = {int(match.group(1)) for match in brightness_matches}
+    if len(brightness_values) > 1:
+        unsupported.append("Mehrere unterschiedliche numerische Helligkeitswerte sind widersprüchlich")
+        recognized.append("Widersprüchliche Helligkeitswerte erkannt")
+    elif brightness_values:
+        value = next(iter(brightness_values))
+        if not -50 <= value <= 50:
+            unsupported.append("Numerische Helligkeit muss zwischen -50 und +50 Prozent liegen")
+        elif brighter_requested and darker_requested:
+            unsupported.append("Widersprüchliche Anweisungen zur Helligkeit")
+            recognized.append("Widersprüchliche Helligkeitskorrekturen erkannt")
+        elif (value > 0 and darker_requested) or (value < 0 and brighter_requested):
+            unsupported.append("Numerischer Helligkeitswert widerspricht der Richtungsanweisung")
+        else:
+            normalized = value / 100
+            add_video(
+                f"Helligkeit {value:+d} Prozent",
+                f"eq=brightness={normalized:.2f}",
+            )
+    elif brighter_requested and darker_requested:
         unsupported.append("Widersprüchliche Anweisungen zur Helligkeit")
         recognized.append("Widersprüchliche Helligkeitskorrekturen erkannt")
     elif brighter_requested:
