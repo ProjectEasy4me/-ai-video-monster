@@ -1353,7 +1353,7 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(invalid["status"], "unsupported")
         self.assertIn("Numerische Schärfe muss zwischen 0 und 100 Prozent liegen", invalid["unsupported"])
         conflict = parse_prompt("Schärfe 30% und Schärfe 70%")
-        self.assertEqual(conflict["status"], "unsupported")
+        self.assertEqual(conflict["status"], "partial")
         self.assertIn("Mehrere unterschiedliche Schärfewerte sind widersprüchlich", conflict["unsupported"])
 
     def test_numeric_sharpness_conflicts_with_blur(self):
