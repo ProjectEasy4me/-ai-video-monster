@@ -544,7 +544,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = "mock-key"
                     try:
                         import engines.agnes_engine as agnes
-                        with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                        with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                             await processor.process_video_job({
                                 "id": "t2v-duration-8",
                                 "prompt": prompt,
@@ -570,7 +570,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = "mock-key"
                     try:
                         import engines.agnes_engine as agnes
-                        with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                        with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                             await processor.process_video_job({
                                 "id": "t2v-duration-compact",
                                 "prompt": prompt,
@@ -590,7 +590,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-duration-default",
                         "prompt": "Ein futuristischer Sportwagen im Format 16:9",
@@ -610,7 +610,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "4 bis 12 ganzen Sekunden"):
                         await processor.process_video_job({
                             "id": "t2v-duration-15",
@@ -636,7 +636,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = "mock-key"
                     try:
                         import engines.agnes_engine as agnes
-                        with patch.object(agnes, "generate_video") as generate:
+                        with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                             with self.assertRaisesRegex(PermanentJobError, "4 bis 12 ganzen Sekunden"):
                                 await processor.process_video_job({
                                     "id": "t2v-duration-minute",
@@ -657,7 +657,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "4 bis 12 ganzen Sekunden"):
                         await processor.process_video_job({
                             "id": "t2v-duration-huge",
@@ -678,7 +678,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "ganzen Sekunden"):
                         await processor.process_video_job({
                             "id": "t2v-duration-fraction",
@@ -699,7 +699,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "widersprüchlich"):
                         await processor.process_video_job({
                             "id": "t2v-duration-conflict",
@@ -720,7 +720,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-default-720p",
                         "prompt": "Erstelle ein Video im Hochformat 9:16",
@@ -740,7 +740,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-1080p",
                         "prompt": "Erstelle ein Video in 16:9 und 1080p",
@@ -761,7 +761,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
                         await processor.process_video_job({
                             "id": "t2v-local-filter",
@@ -787,7 +787,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = "mock-key"
                     try:
                         import engines.agnes_engine as agnes
-                        with patch.object(agnes, "generate_video") as generate:
+                        with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                             with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
                                 await processor.process_video_job({
                                     "id": "t2v-quality-profile",
@@ -808,7 +808,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
                         await processor.process_video_job({
                             "id": "t2v-fps",
@@ -829,7 +829,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "noch nicht unterstützt"):
                         await processor.process_video_job({
                             "id": "t2v-speed",
@@ -850,7 +850,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "widersprüchlich"):
                         await processor.process_video_job({
                             "id": "t2v-resolution-conflict",
@@ -871,7 +871,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "ausdrücklich angeforderte"):
                         await processor.process_video_job({
                             "id": "t2v-unrecognized-ratio",
@@ -892,7 +892,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video") as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
                     with self.assertRaisesRegex(PermanentJobError, "nur 16:9, 9:16 oder 1:1"):
                         await processor.process_video_job({
                             "id": "t2v-unsupported-ratio",
@@ -918,7 +918,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
 
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(agnes, "generate_video", side_effect=failed_generate):
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=failed_generate):
                     with self.assertRaisesRegex(RuntimeError, "simulated provider failure"):
                         await processor.process_video_job({
                             "id": "t2v-fail",
