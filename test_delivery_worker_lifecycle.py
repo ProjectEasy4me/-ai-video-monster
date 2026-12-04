@@ -46,7 +46,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls += 1
                 output = Path(command[-1])
                 outputs.append(output)
-                output.write_bytes(b"tiny" if calls == 1 else b"v" * 2048)
+                output.write_bytes(b"" if calls == 1 else b"v" * 2048)
                 return FakeProcess()
 
             with patch(
