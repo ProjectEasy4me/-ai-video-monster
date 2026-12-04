@@ -657,21 +657,34 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if vertical_mirror_requested:
         add_video("Vertikal spiegeln", "vflip")
 
-    # Schärfen und Weichzeichnen sind gegensätzliche Bearbeitungen.
+    # Numeric sharpness is bounded and translated to a fixed safe filter shape.
     sharpen_requested = _matches(text, (
-        r"\bschärfer\b",
-        r"\bschaerfer\b",
-        r"\bschärfen\b",
-        r"\bschärfe\b",
-        r"\bsharpen\b",
+        r"\\bschärfer\\b", r"\\bschaerfer\\b", r"\\bschärfen\\b",
+        r"\\bschärfe\\b", r"\\bsharpen\\b",
     ))
     blur_requested = _matches(text, (
-        r"\bweichzeichnen\b",
-        r"\bunscharf\b",
-        r"\bblur\b",
-        r"\bsoft focus\b",
+        r"\\bweichzeichnen\\b", r"\\bunscharf\\b", r"\\bblur\\b",
+        r"\\bsoft focus\\b",
     ))
-    if sharpen_requested and blur_requested:
+    numeric_sharpness = list(re.finditer(
+        r"\\b(?:schärfe|schaerfe|sharpness)\\s*(?:auf|um|=)?\\s*(\\d{1,3})\\s*%",
+        text,
+    ))
+    sharpness_values = {int(match.group(1)) for match in numeric_sharpness}
+    if len(sharpness_values) > 1:
+        unsupported.append("Mehrere unterschiedliche Schärfewerte sind widersprüchlich")
+        recognized.append("Widersprüchliche numerische Schärfewerte erkannt")
+    elif sharpness_values:
+        value = next(iter(sharpness_values))
+        if not 0 <= value <= 100:
+            unsupported.append("Numerische Schärfe muss zwischen 0 und 100 Prozent liegen")
+        elif blur_requested:
+            unsupported.append("Numerische Schärfe und Weichzeichnen widersprechen sich")
+            recognized.append("Widersprüchliche Schärfeeffekte erkannt")
+        else:
+            amount = value * 0.015
+            add_video(f"Schärfe {value} Prozent", f"unsharp=5:5:{amount:.3f}:3:3:0")
+    elif sharpen_requested and blur_requested:
         unsupported.append("Schärfen und Weichzeichnen widersprechen sich")
         recognized.append("Widersprüchliche Schärfeeffekte erkannt")
     elif sharpen_requested:
