@@ -38,7 +38,7 @@ ALLOWED_VIDEO = (
     "transpose=2",
     "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
     "fade=t=in:st=0:d=1",
-    "VIDEO_FADE_OUT_1S",
+    *(f"VIDEO_FADE_OUT_{seconds}S" for seconds in range(1, 6)),
     "unsharp=5:5:0.8:3:3:0",
     "gblur=sigma=2",
     "vignette",
@@ -50,7 +50,7 @@ ALLOWED_VIDEO = (
 ALLOWED_AUDIO = (
     "afade=t=in:st=0:d=1",
     "areverse",
-    "AUDIO_FADE_OUT_1S",
+    *(f"AUDIO_FADE_OUT_{seconds}S" for seconds in range(1, 6)),
     "loudnorm=I=-16:TP=-1.5:LRA=11",
 )
 
@@ -368,7 +368,11 @@ async def render_video(
 
     # Fade-out braucht die tatsächliche Medienlänge. Die Prompt-Engine
     # liefert deshalb nur feste Marker, niemals frei zusammengesetzte Filter.
-    if "VIDEO_FADE_OUT_1S" in vf or "AUDIO_FADE_OUT_1S" in af:
+    fade_markers = [
+        item for item in (*vf, *af)
+        if re.fullmatch(r"(?:VIDEO|AUDIO)_FADE_OUT_[1-5]S", item)
+    ]
+    if fade_markers:
         source_metadata = await probe_video(source)
         try:
             source_duration = float(source_metadata["format"]["duration"])
@@ -382,21 +386,22 @@ async def render_video(
         if effective_duration <= 0:
             raise ValueError("Schnittbereich liegt außerhalb des Videos")
 
-        # Die Fades laufen auf der Ausgab timeline. Bei 2x ist das Video
-        # halb so lang, bei 0.5x doppelt so lang.
+        # Fade-Zeit liegt auf der Ausgabe-Timeline (Geschwindigkeit inklusive).
         output_duration = effective_duration / speed
-        fade_start = max(0.0, output_duration - 1.0)
-        fade_start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".")
-        vf = [
-            f"fade=t=out:st={fade_start_text}:d=1"
-            if item == "VIDEO_FADE_OUT_1S" else item
-            for item in vf
-        ]
-        af = [
-            f"afade=t=out:st={fade_start_text}:d=1"
-            if item == "AUDIO_FADE_OUT_1S" else item
-            for item in af
-        ]
+
+        def resolve_fade(marker: str, prefix: str, filter_name: str) -> str:
+            match = re.fullmatch(rf"{prefix}_FADE_OUT_([1-5])S", marker)
+            if not match:
+                return marker
+            requested = float(match.group(1))
+            fade_duration = min(requested, output_duration)
+            fade_start = max(0.0, output_duration - fade_duration)
+            start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".") or "0"
+            duration_text = f"{fade_duration:.3f}".rstrip("0").rstrip(".") or "0"
+            return f"{filter_name}=t=out:st={start_text}:d={duration_text}"
+
+        vf = [resolve_fade(item, "VIDEO", "fade") for item in vf]
+        af = [resolve_fade(item, "AUDIO", "afade") for item in af]
 
     # Rotationsfilter müssen vor Skalierung und Crop laufen, damit
     # Quer-/Hochformat nach der Drehung korrekt zugeschnitten wird.
