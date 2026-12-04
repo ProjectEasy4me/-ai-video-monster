@@ -528,11 +528,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # duration to audio (or vice versa). Generic "fade out in 2 seconds"
     # still intentionally applies to whichever channels are requested.
     scoped_video_fade = re.search(
-        r"\\bvideo\\s+(?:in\\s*)?(\\d{1,2})\\s*(?:sekunden?|secs?|s)\\s+ausblend(?:en|ung)\\b",
+        r"\bvideo\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
         text,
     )
     scoped_audio_fade = re.search(
-        r"\\b(?:ton|audio|sound)\\s+(?:in\\s*)?(\\d{1,2})\\s*(?:sekunden?|secs?|s)\\s+ausblend(?:en|ung)\\b",
+        r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
         text,
     )
     scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
