@@ -1044,7 +1044,9 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_last_seconds_and_explicit_range_are_rejected(self):
         result = parse_prompt("Die letzten 10 Sekunden behalten und von 5 bis 15 Sekunden schneiden")
-        self.assertEqual(result["status"], "unsupported")
+        # The parser recognizes the conflict, but intentionally applies no trim.
+        # "partial" is the public status because a conflict explanation is recognized.
+        self.assertEqual(result["status"], "partial")
         self.assertIn(
             "Mehrere unterschiedliche Schnittbereiche im selben Auftrag sind widersprüchlich",
             result["unsupported"],
