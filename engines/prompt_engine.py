@@ -261,7 +261,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         text,
     ))
     requested_fps = {
-        int(match.group(1) or match.group(2) or match.group(3))
+        int(match.group(1) or match.group(2))
         for match in fps_matches
     }
     if len(requested_fps) > 1:
