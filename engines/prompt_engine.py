@@ -401,7 +401,27 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bkontrast verstärken\b", r"\bkontrast verstaerken\b",
         r"\bkontrast erhöhen\b", r"\bkontrast erhoehen\b",
     ))
-    if lower_contrast_requested and higher_contrast_requested:
+    numeric_contrast_matches = list(re.finditer(
+        r"\b(?:kontrast|contrast)\s*(?:auf|um|=)?\s*([+-]?\d{1,6})\s*%",
+        text,
+    ))
+    numeric_contrast_values = {int(match.group(1)) for match in numeric_contrast_matches}
+    if len(numeric_contrast_values) > 1:
+        unsupported.append("Mehrere unterschiedliche numerische Kontrastwerte sind widersprüchlich")
+        recognized.append("Widersprüchliche numerische Kontrastwerte erkannt")
+    elif numeric_contrast_values:
+        value = next(iter(numeric_contrast_values))
+        if not -100 <= value <= 200:
+            unsupported.append("Numerischer Kontrast muss zwischen -100 und +200 Prozent liegen")
+        elif lower_contrast_requested and higher_contrast_requested:
+            unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
+            recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
+        elif (value > 0 and lower_contrast_requested) or (value < 0 and higher_contrast_requested):
+            unsupported.append("Numerischer Kontrastwert widerspricht der Richtungsanweisung")
+        else:
+            multiplier = 1 + value / 100
+            add_video(f"Kontrast {value:+d} Prozent", f"eq=contrast={multiplier:.2f}")
+    elif lower_contrast_requested and higher_contrast_requested:
         unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
         recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
     elif lower_contrast_requested:
