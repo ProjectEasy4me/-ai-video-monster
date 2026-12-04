@@ -124,6 +124,9 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             '{"streams": [], "format": {"duration": "inf"}}',
             '{"streams": [], "format": {"duration": "unknown"}}',
             '{"streams": [], "format": {"size": "-1"}}',
+            '{"streams": [], "format": {"size": 1.5}}',
+            '{"streams": [], "format": {"size": true}}',
+            '{"streams": [], "format": {"duration": true}}',
             '{"streams": [{"codec_type": "video", "width": "1920"}]}',
             '{"streams": [{"codec_type": "video", "height": 0}]}',
         )
