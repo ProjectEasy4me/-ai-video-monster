@@ -118,6 +118,22 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(RuntimeError):
                         await probe_video(self.source)
 
+    async def test_probe_rejects_nonfinite_or_malformed_numeric_metadata(self):
+        invalid_payloads = (
+            '{"streams": [], "format": {"duration": "nan"}}',
+            '{"streams": [], "format": {"duration": "inf"}}',
+            '{"streams": [], "format": {"duration": "unknown"}}',
+            '{"streams": [], "format": {"size": "-1"}}',
+            '{"streams": [{"codec_type": "video", "width": "1920"}]}',
+            '{"streams": [{"codec_type": "video", "height": 0}]}',
+        )
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload), patch(
+                "engines.video_engine._run", return_value=payload
+            ):
+                with self.assertRaisesRegex(RuntimeError, "ungültig"):
+                    await probe_video(self.source)
+
     async def test_probe_returns_validated_metadata(self):
         payload = '{"streams": [{"codec_type": "video"}], "format": {"duration": "3"}}'
         with patch("engines.video_engine._run", return_value=payload):
