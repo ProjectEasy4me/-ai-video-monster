@@ -697,6 +697,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         unsupported.append(
             "Mehrere unterschiedliche Schnittbereiche im selben Auftrag sind widersprüchlich"
         )
+        recognized.append("Widersprüchliche Schnittwünsche erkannt; kein Schnitt wird angewendet")
     range_match = range_matches[0] if range_matches else None
     first_match = first_matches[0] if first_matches else None
     last_match = last_matches[0] if last_matches else None
