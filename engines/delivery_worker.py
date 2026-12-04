@@ -351,15 +351,20 @@ async def compress_for_delivery(output: Path) -> Path | None:
             # FFmpeg kann eine nicht-leere MP4-Datei hinterlassen, die
             # trotzdem keinen dekodierbaren Videostream enthält. Prüfe den
             # Container vor Übergabe an Telegram mit ffprobe.
-            probe = await asyncio.create_subprocess_exec(
-                "ffprobe", "-v", "error",
-                "-select_streams", "v:0",
-                "-show_entries", "stream=codec_type",
-                "-of", "json",
-                str(compressed),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            try:
+                probe = await asyncio.create_subprocess_exec(
+                    "ffprobe", "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=codec_type",
+                    "-of", "json",
+                    str(compressed),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            except OSError as exc:
+                raise PermanentDeliveryError(
+                    "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
+                ) from exc
             try:
                 probe_stdout, _ = await asyncio.wait_for(
                     probe.communicate(),
