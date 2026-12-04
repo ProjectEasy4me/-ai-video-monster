@@ -1311,7 +1311,7 @@ class PromptEngineTests(unittest.TestCase):
         cases = (("Sättigung +20%", "eq=saturation=1.20"),
                  ("Farbsättigung -25%", "eq=saturation=0.75"),
                  ("saturation 0%", "eq=saturation=1.00"),
-                 ("Sättigung -100%", "eq=saturation=0.00"))
+                 ("Sättigung -100%", "eq=saturation=0.00"),\n                 ("saturation +200%", "eq=saturation=3.00"),\n                 ("saturation -100%", "eq=saturation=0.00"))
         for prompt, expected_filter in cases:
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
