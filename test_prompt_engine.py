@@ -1292,7 +1292,7 @@ class PromptEngineTests(unittest.TestCase):
         for prompt in ("Helligkeit +80%", "brightness -99%"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["status"], "unsupported")
                 self.assertIn(
                     "Numerische Helligkeit muss zwischen -50 und +50 Prozent liegen",
                     result["unsupported"],
@@ -1321,7 +1321,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_numeric_saturation_rejects_out_of_range_and_conflicts(self):
         out_of_range = parse_prompt("Sättigung +250%")
-        self.assertEqual(out_of_range["status"], "partial")
+        self.assertEqual(out_of_range["status"], "unsupported")
         self.assertIn(
             "Numerische Sättigung muss zwischen -100 und +200 Prozent liegen",
             out_of_range["unsupported"],
