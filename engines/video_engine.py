@@ -462,8 +462,13 @@ async def render_video(
                 logger.info("Rendering startet mit %s", encoder)
                 await _run(command)
 
+                # Validate the render artifact without following a symlink.
+                try:
+                    artifact_mode = temporary.lstat().st_mode
+                except FileNotFoundError as exc:
+                    raise RuntimeError("Ungültige Ausgabedatei") from exc
                 if (
-                    not temporary.is_file()
+                    not stat.S_ISREG(artifact_mode)
                     or temporary.stat().st_size < 1024
                 ):
                     raise RuntimeError("Ungültige Ausgabedatei")
