@@ -163,6 +163,13 @@ def _download(url: str, destination: Path):
             # urllib follows redirects automatically; validate the final URL too.
             final_url = response.geturl() if hasattr(response, "geturl") else url
             _validate_public_https_url(final_url, "Weiterleitungsziel")
+            content_type = response.headers.get("Content-Type")
+            if isinstance(content_type, str):
+                media_type = content_type.split(";", 1)[0].strip().lower()
+                if media_type in ("text/html", "application/json", "text/json", "application/xml", "text/xml"):
+                    raise ValueError(
+                        "Agnes-Video-Download lieferte statt Videodaten eine Fehlerantwort."
+                    )
             header_values = getattr(response.headers, "get_all", None)
             if callable(header_values):
                 content_lengths = header_values("Content-Length") or []
