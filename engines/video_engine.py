@@ -135,6 +135,28 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         for stream in metadata["streams"]
     ):
         raise RuntimeError("FFprobe-Streamtypen sind ungültig")
+
+    media_format = metadata.get("format", {})
+    if "duration" in media_format:
+        try:
+            duration = float(media_format["duration"])
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("FFprobe-Videodauer ist ungültig") from exc
+        if not math.isfinite(duration) or duration < 0:
+            raise RuntimeError("FFprobe-Videodauer ist ungültig")
+    if "size" in media_format:
+        try:
+            size = int(media_format["size"])
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("FFprobe-Dateigröße ist ungültig") from exc
+        if size < 0:
+            raise RuntimeError("FFprobe-Dateigröße ist ungültig")
+    for stream in metadata["streams"]:
+        for dimension in ("width", "height"):
+            if dimension in stream and (
+                type(stream[dimension]) is not int or stream[dimension] <= 0
+            ):
+                raise RuntimeError("FFprobe-Streamabmessungen sind ungültig")
     return metadata
 
 
