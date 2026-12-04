@@ -107,6 +107,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Quadratformat 1:1")
     elif _matches(text, (
         r"\bhochformat\b", r"\bvertikal(?:es)? video\b",
+        r"\bvertical video\b", r"\bvertical format\b",
         r"\bportrait video\b", r"\bportrait format\b",
         r"\b9\s*:\s*16\b",
     )):
@@ -122,7 +123,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         ("4:3", (r"(?:^|\D)4\s*:\s*3(?:\D|$)", r"\b4 zu 3\b", r"\bklassisch(?:es|en) querformat\b")),
         ("16:9", (r"\b16\s*:\s*9\b", r"\blandscape video\b", r"\blandscape format\b")),
         ("1:1", (r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b", r"\bsquare video\b", r"\bsquare format\b", r"\b1\s*:\s*1\b")),
-        ("9:16", (r"\bhochformat\b", r"\bvertikal(?:es)? video\b", r"\bportrait video\b", r"\bportrait format\b", r"\b9\s*:\s*16\b")),
+        ("9:16", (r"\bhochformat\b", r"\bvertikal(?:es)? video\b", r"\bvertical video\b", r"\bvertical format\b", r"\bportrait video\b", r"\bportrait format\b", r"\b9\s*:\s*16\b")),
     )
     requested_aspects = {
         ratio for ratio, patterns in aspect_patterns if _matches(text, patterns)
