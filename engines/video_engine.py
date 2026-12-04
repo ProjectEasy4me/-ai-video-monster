@@ -160,13 +160,15 @@ def _build_command(
         "-hide_banner",
         "-loglevel", "error",
         "-y",
-        "-i", str(source),
     ]
 
+    # Seeking and duration are input options: trim the source timeline first,
+    # then let setpts/atempo change the duration of the selected segment.
     if trim_start_seconds > 0:
         command.extend(["-ss", f"{trim_start_seconds:.3f}".rstrip("0").rstrip(".")])
     if trim_duration_seconds is not None:
         command.extend(["-t", f"{trim_duration_seconds:.3f}".rstrip("0").rstrip(".")])
+    command.extend(["-i", str(source)])
 
     command.extend([
         "-map", "0:v:0",
