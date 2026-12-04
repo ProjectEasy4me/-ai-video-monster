@@ -141,6 +141,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual((result["width"], result["height"]), (1080, 1080))
                 self.assertIn("Quadratformat 1:1", result["recognized"])
 
+    def test_english_vertical_terms_select_nine_sixteen(self):
+        for prompt in ("Vertical video", "Vertical format"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), (1080, 1920))
+                self.assertIn("Hochformat 9:16", result["recognized"])
+
     def test_generic_landscape_still_accepts_classic_4_by_3(self):
         result = parse_prompt("Klassisches Querformat 4:3")
         self.assertEqual(result["status"], "ready")
