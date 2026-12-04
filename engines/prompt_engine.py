@@ -685,7 +685,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         for match in range_matches
     }
     trim_requests.update(
-        ("first", 0.0, round(float(match.group(1).replace(",", ".")), 3))
+        ("range", 0.0, round(float(match.group(1).replace(",", ".")), 3))
         for match in first_matches
     )
     trim_requests.update(
