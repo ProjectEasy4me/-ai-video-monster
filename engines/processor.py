@@ -55,6 +55,23 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
     return metadata
 
 
+def _validate_generated_video_duration(metadata: dict[str, Any]) -> float:
+    """Require a finite, positive and bounded duration for generated artifacts."""
+    format_info = metadata.get("format")
+    raw_duration = format_info.get("duration") if isinstance(format_info, dict) else None
+    if isinstance(raw_duration, bool) or not isinstance(raw_duration, (str, int, float)):
+        raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
+    if isinstance(raw_duration, str) and not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", raw_duration):
+        raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
+    try:
+        duration = float(raw_duration)
+    except (TypeError, ValueError, OverflowError):
+        raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
+    if not math.isfinite(duration) or not 0 < duration <= 600:
+        raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
+    return duration
+
+
 def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
     if not isinstance(metadata, dict):
         raise RuntimeError("FFprobe lieferte ungültige Ausgabemetadaten.")
@@ -238,6 +255,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             generated_metadata = _validate_input_metadata(
                 await probe_video(generated_file)
             )
+            _validate_generated_video_duration(generated_metadata)
             generated_video_streams = [
                 stream
                 for stream in generated_metadata["streams"]
