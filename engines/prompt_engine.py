@@ -544,9 +544,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         int(scoped_audio_fade.group(1)) if scoped_audio_fade
         else (1 if scoped_fade_present else fade_duration)
     )
-    if len(requested_fade_seconds) > 1:
+    independent_channel_fades = bool(
+        scoped_video_fade
+        and scoped_audio_fade
+        and requested_fade_seconds
+        == {int(scoped_video_fade.group(1)), int(scoped_audio_fade.group(1))}
+    )
+    if len(requested_fade_seconds) > 1 and not independent_channel_fades:
         unsupported.append("Mehrere unterschiedliche Fade-out-Dauern sind widersprüchlich")
-    elif fade_duration < 1 or fade_duration > 5:
+    elif any(value < 1 or value > 5 for value in requested_fade_seconds):
         unsupported.append("Fade-out-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
 
     if audio_fade_requested and audio_fade_out_requested:
