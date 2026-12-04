@@ -511,6 +511,16 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_equivalent_first_seconds_and_zero_based_range_are_not_conflicting(self):
+        result = parse_prompt(
+            "von 0 bis 10 Sekunden schneiden und die ersten 10 Sekunden behalten"
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_start_seconds"], 0.0)
+        self.assertEqual(result["trim_end_seconds"], 10.0)
+        self.assertIsNone(result["trim_last_seconds"])
+        self.assertFalse(any("Schnittbereiche" in item for item in result["unsupported"]))
+
     def test_repeated_identical_trim_ranges_are_accepted(self):
         result = parse_prompt("Schneide von 5 bis 20 Sekunden und von 5 bis 20 Sekunden")
         self.assertEqual(result["status"], "ready")
