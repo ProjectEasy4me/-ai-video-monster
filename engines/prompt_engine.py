@@ -775,16 +775,26 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
     if normal_speed_requested:
         requested_speeds.add(1.0)
-    # Explicit numeric speed combined with a distinct natural-language
-    # direction joined by "and" is ambiguous; treat the implicit preset as
-    # another requested value instead of silently choosing the numeric one.
-    if faster_requested and (
-        not speed_matches or re.search(r"\b(?:und|and)\b", text)
-    ):
+    # Only treat a numeric speed and a natural-language speed direction as
+    # conflicting when an explicit conjunction connects those speed clauses.
+    # A global "und/and" elsewhere (e.g. "2x schneller und heller") must not
+    # create a phantom second speed request.
+    conjunction = re.compile(r"\b(?:und|and)\b")
+    faster_spans = [m.span() for m in re.finditer(
+        r"\b(?:schneller|beschleunigen|speed up|faster)\b", text
+    )]
+    slower_spans = [m.span() for m in re.finditer(
+        r"\b(?:langsamer|verlangsamen|slow motion|zeitlupe|slow down|slower)\b", text
+    )]
+    def direction_is_conjoined(spans: list[tuple[int, int]]) -> bool:
+        return any(
+            conjunction.search(text[min(speed_match.end(), span[0]):max(speed_match.start(), span[1])])
+            for speed_match in speed_matches
+            for span in spans
+        )
+    if faster_requested and (not speed_matches or direction_is_conjoined(faster_spans)):
         requested_speeds.add(1.25)
-    if slower_requested and (
-        not speed_matches or re.search(r"\b(?:und|and)\b", text)
-    ):
+    if slower_requested and (not speed_matches or direction_is_conjoined(slower_spans)):
         requested_speeds.add(0.8)
     if len(requested_speeds) > 1:
         unsupported.append(
