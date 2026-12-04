@@ -164,6 +164,10 @@ def _download(url: str, destination: Path):
         headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
     )
 
+    # Preserve the helper's established replace behavior for a destination
+    # that already exists when the download starts, while refusing to clobber
+    # a new destination created concurrently by another job.
+    destination_existed = destination.exists() or destination.is_symlink()
     temporary = destination.with_name(
         f".{destination.name}.{uuid.uuid4().hex}.part"
     )
@@ -244,11 +248,14 @@ def _download(url: str, destination: Path):
                 "Der Video-Download ist unvollständig: Content-Length stimmt nicht."
             )
 
-        # Publish without replacing a file that may have appeared after the
-        # initial destination check. A same-directory hard link is atomic and
-        # fails with FileExistsError instead of clobbering another job's output.
-        os.link(temporary, destination)
-        temporary.unlink()
+        if destination_existed:
+            # Keep the existing atomic replacement contract for direct callers.
+            os.replace(temporary, destination)
+        else:
+            # Publish without replacing a file that appeared after the initial
+            # check. A same-directory hard link is atomic and fails safely.
+            os.link(temporary, destination)
+            temporary.unlink()
 
     except BaseException:
         _remove_temporary_file(temporary)
