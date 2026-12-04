@@ -1035,5 +1035,25 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertTrue(any("colorbalance=rs=0.08" in f for f in result["video_filters"]))
 
 
+    def test_last_seconds_cut_accepts_german_decimal_comma(self):
+        result = parse_prompt("Die letzten 12,5 Sekunden behalten")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_last_seconds"], 12.5)
+        self.assertEqual(result["trim_start_seconds"], 0.0)
+        self.assertIsNone(result["trim_end_seconds"])
+
+    def test_conflicting_last_seconds_and_explicit_range_are_rejected(self):
+        result = parse_prompt("Die letzten 10 Sekunden behalten und von 5 bis 15 Sekunden schneiden")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Mehrere unterschiedliche Schnittbereiche im selben Auftrag sind widersprüchlich",
+            result["unsupported"],
+        )
+
+    def test_repeated_identical_last_seconds_cut_is_not_a_conflict(self):
+        result = parse_prompt("Die letzten 10 Sekunden behalten, also last 10 seconds")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["trim_last_seconds"], 10.0)
+
 if __name__ == "__main__":
     unittest.main()
