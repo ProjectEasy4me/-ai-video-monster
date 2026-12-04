@@ -133,6 +133,14 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertTrue(any("Seitenverhältnisse" in item for item in result["unsupported"]))
 
+    def test_english_square_terms_select_one_to_one(self):
+        for prompt in ("Square video", "Square format"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual((result["width"], result["height"]), (1080, 1080))
+                self.assertIn("Quadratformat 1:1", result["recognized"])
+
     def test_generic_landscape_still_accepts_classic_4_by_3(self):
         result = parse_prompt("Klassisches Querformat 4:3")
         self.assertEqual(result["status"], "ready")
