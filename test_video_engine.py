@@ -561,13 +561,11 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def test_render_rejects_symlink_artifact_and_preserves_target(self):
         target = Path(self.temp_dir.name) / "artifact-target.mp4"
         target.write_bytes(b"x" * 2048)
-        try:
-            Path(self.output.with_suffix(".processing-placeholder")).symlink_to(target)
-        except (OSError, NotImplementedError):
-            self.skipTest("Symlinks are not supported")
-
         async def fake_run(command, timeout=1800):
-            Path(command[-1]).symlink_to(target)
+            try:
+                Path(command[-1]).symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
             return ""
 
         async def fake_probe(_path):
