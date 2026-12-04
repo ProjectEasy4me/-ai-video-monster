@@ -111,6 +111,38 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     agnes_engine._validate_public_https_url(url, "Video-URL")
 
+    def test_text_and_structured_error_payloads_are_rejected(self):
+        class FakeResponse:
+            def __init__(self, content_type):
+                self.headers = {"Content-Type": content_type}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def geturl(self):
+                return "https://cdn.example/video.mp4"
+            def read(self, _size):
+                return b'{"error":"not a video"}'
+
+        for content_type in (
+            "text/plain; charset=utf-8",
+            "application/problem+json",
+            "application/vnd.provider.error+xml",
+        ):
+            with self.subTest(content_type=content_type):
+                with tempfile.TemporaryDirectory() as directory:
+                    destination = Path(directory) / "video.mp4"
+                    with patch(
+                        "engines.agnes_engine._safe_urlopen",
+                        return_value=FakeResponse(content_type),
+                    ):
+                        with self.assertRaisesRegex(ValueError, "Fehlerantwort"):
+                            agnes_engine._download(
+                                "https://cdn.example/video.mp4", destination
+                            )
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(list(Path(directory).glob("*.part")), [])
+
     def test_redirect_to_private_host_is_rejected_before_download(self):
         class FakeResponse:
             headers = {}
