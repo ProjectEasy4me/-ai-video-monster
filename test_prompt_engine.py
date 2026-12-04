@@ -332,6 +332,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("VIDEO_FADE_OUT_2S", result["video_filters"])
 
+    def test_video_specific_fade_duration_does_not_change_audio_default(self):
+        result = parse_prompt("Video 3 Sekunden ausblenden und Ton ausblenden")
+        self.assertIn("VIDEO_FADE_OUT_3S", result["video_filters"])
+        self.assertIn("AUDIO_FADE_OUT_1S", result["audio_filters"])
+
+    def test_audio_specific_fade_duration_does_not_change_video_default(self):
+        result = parse_prompt("Ton 4 Sekunden ausblenden und Video ausblenden")
+        self.assertIn("AUDIO_FADE_OUT_4S", result["audio_filters"])
+        self.assertIn("VIDEO_FADE_OUT_1S", result["video_filters"])
+
     def test_explicit_three_second_audio_fade_out(self):
         result = parse_prompt("Ton 3 Sekunden ausblenden")
         self.assertEqual(result["status"], "ready")
