@@ -93,10 +93,20 @@ def _request(method: str, url: str, key: str, payload=None, timeout: float = 90)
 
     try:
         with _safe_urlopen(request, timeout=timeout, allow_cross_host=False) as response:
-            body = response.read(MAX_API_RESPONSE_BYTES + 1)
-            if len(body) > MAX_API_RESPONSE_BYTES:
+            # Read in bounded chunks: HTTP responses are allowed to return fewer
+            # bytes than requested before EOF, so a single read can truncate JSON.
+            chunks = []
+            total = 0
+            while total <= MAX_API_RESPONSE_BYTES:
+                remaining = MAX_API_RESPONSE_BYTES + 1 - total
+                chunk = response.read(min(64 * 1024, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+            if total > MAX_API_RESPONSE_BYTES:
                 raise ValueError("Agnes-API-Antwort überschreitet 1 MB.")
-            return json.loads(body)
+            return json.loads(b"".join(chunks))
     except HTTPError as exc:
         # HTTPError hält die Antwortverbindung offen, bis sie geschlossen wird.
         exc.close()
