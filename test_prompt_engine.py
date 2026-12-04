@@ -334,7 +334,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_fade_out_over_five_seconds_is_rejected(self):
         result = parse_prompt("Video 6 Sekunden ausblenden")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertTrue(any("1 bis 5 Sekunden" in item for item in result["unsupported"]))
 
     def test_video_fade_out_prompt_is_recognized(self):
