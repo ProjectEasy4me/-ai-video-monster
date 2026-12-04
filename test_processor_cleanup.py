@@ -236,6 +236,9 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor._validate_generated_video_duration(valid), 8.5)
 
         for metadata in (
+            None,
+            [],
+            {"format": []},
             {},
             {"format": {}},
             {"format": {"duration": None}},
