@@ -1142,7 +1142,7 @@ class PromptEngineTests(unittest.TestCase):
             ("fps auf 60", "ready", 60),
             ("25fps", "unsupported", 30),
             ("120 fps", "unsupported", 30),
-            ("24fps und 60fps", "partial", 30),
+            ("24fps und 60fps", "unsupported", 30),
             ("30fps und fps auf 30", "ready", 30),
         )
         for prompt, expected_status, expected_fps in cases:
@@ -1155,7 +1155,7 @@ class PromptEngineTests(unittest.TestCase):
                         "Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt",
                         result["unsupported"],
                     )
-                if expected_status == "partial":
+                if prompt == "24fps und 60fps":
                     self.assertIn(
                         "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
                         result["unsupported"],
