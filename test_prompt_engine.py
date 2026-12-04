@@ -1339,6 +1339,31 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Schwarz-Weiß und Farbsättigung widersprechen sich", result["unsupported"])
 
 
+    def test_numeric_contrast_percent_is_bounded_and_parsed(self):
+        cases = (("Kontrast +20%", "eq=contrast=1.20"),
+                 ("contrast -25%", "eq=contrast=0.75"),
+                 ("Kontrast 0%", "eq=contrast=1.00"),
+                 ("Kontrast -100%", "eq=contrast=0.00"))
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["video_filters"])
+                self.assertFalse(result["unsupported"])
+
+    def test_numeric_contrast_rejects_out_of_range_and_conflicting_values(self):
+        invalid = parse_prompt("Kontrast +250%")
+        self.assertEqual(invalid["status"], "unsupported")
+        self.assertIn("Numerischer Kontrast muss zwischen -100 und +200 Prozent liegen", invalid["unsupported"])
+        conflict = parse_prompt("Kontrast +20% und contrast -30%")
+        self.assertEqual(conflict["status"], "partial")
+        self.assertIn("Mehrere unterschiedliche numerische Kontrastwerte sind widersprüchlich", conflict["unsupported"])
+
+    def test_numeric_contrast_conflicts_with_directional_request(self):
+        result = parse_prompt("Kontrast +20% und weniger Kontrast")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("Numerischer Kontrastwert widerspricht der Richtungsanweisung", result["unsupported"])
+
     def test_numeric_sharpness_percent_is_bounded_and_parsed(self):
         for prompt, expected in (("Schärfe 40%", "unsharp=5:5:0.600:3:3:0"),
                                 ("sharpness 100%", "unsharp=5:5:1.500:3:3:0"),
