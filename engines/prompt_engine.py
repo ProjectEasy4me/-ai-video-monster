@@ -854,7 +854,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     volume_matches = list(re.finditer(
         r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
-        r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(\d{1,3})\s*(?:%|prozent|percent)",
+        r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(-?\d+)(?![\d.,])\s*(?:%|prozent|percent)",
         text,
     ))
     volume_values = {
