@@ -502,6 +502,12 @@ async def render_video(
                     raise RuntimeError("Ungültige Ausgabedatei")
 
                 metadata = await probe_video(temporary)
+                try:
+                    rendered_duration = float(metadata["format"]["duration"])
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise RuntimeError("Render-Ausgabe enthält keine gültige Dauer") from exc
+                if not math.isfinite(rendered_duration) or rendered_duration <= 0:
+                    raise RuntimeError("Render-Ausgabe enthält keine gültige Dauer")
 
                 video_streams = [
                     stream
