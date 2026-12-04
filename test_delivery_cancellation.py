@@ -265,6 +265,49 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
 
+    async def test_invalid_small_mp4_artifacts_fail_with_accurate_error(self):
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.mp4"
+            source.write_bytes(b"source")
+            ffmpeg_calls = 0
+            ffprobe_calls = 0
+
+            class FakeProcess:
+                def __init__(self, is_probe):
+                    self.returncode = 0
+                    self.is_probe = is_probe
+
+                async def communicate(self):
+                    nonlocal ffmpeg_calls, ffprobe_calls
+                    if self.is_probe:
+                        ffprobe_calls += 1
+                        return b'{"streams":[]}', b""
+                    ffmpeg_calls += 1
+                    # Reuse the unique path from this invocation.
+                    Path(current_command[-1]).write_bytes(b"small artifact")
+                    return b"", b""
+
+            current_command = []
+
+            async def fake_spawn(*args, **kwargs):
+                current_command[:] = args
+                return FakeProcess(args[0] == "ffprobe")
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 100), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ):
+                with self.assertRaisesRegex(
+                    PermanentDeliveryError, "valide MP4 mit Videostream"
+                ):
+                    await compress_for_delivery(source)
+
+            self.assertEqual(ffmpeg_calls, 6)
+            self.assertEqual(ffprobe_calls, 6)
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
+
     async def test_cleanup_failure_does_not_mask_ffmpeg_error(self):
         class FailedProcess:
             returncode = 1
