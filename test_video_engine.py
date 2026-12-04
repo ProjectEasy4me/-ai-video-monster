@@ -633,6 +633,33 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                     await render_video(self.source, self.output)
                 self.assertFalse(self.output.exists())
 
+    async def test_invalid_render_keeps_previous_output_untouched(self):
+        self.output.write_bytes(b"previous-good-video" * 128)
+
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "nan"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        previous = self.output.read_bytes()
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Videodauer"):
+                await render_video(self.source, self.output)
+
+        self.assertEqual(self.output.read_bytes(), previous)
+        self.assertFalse(list(Path(self.temp_dir.name).glob("*.processing.mp4")))
+
     async def test_render_uses_lanczos_scaling(self):
         captured = {}
 
