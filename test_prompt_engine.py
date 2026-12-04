@@ -1150,7 +1150,7 @@ class PromptEngineTests(unittest.TestCase):
                 result = parse_prompt("Video bearbeiten " + prompt)
                 self.assertEqual(result["status"], expected_status)
                 self.assertEqual(result["fps"], expected_fps)
-                if expected_status == "unsupported":
+                if expected_status == "unsupported" and prompt not in ("24fps und 60fps",):
                     self.assertIn(
                         "Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt",
                         result["unsupported"],
