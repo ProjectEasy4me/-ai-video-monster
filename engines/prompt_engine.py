@@ -92,7 +92,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Querformat 4:3")
     elif _matches(text, (
         r"\bquerformat\b", r"\blandschaftsformat\b",
-        r"\blandscape video\b", r"\blandscape format\b",
+        r"\blandscape\b", r"\blandscape video\b", r"\blandscape format\b",
         r"\bhorizontal(?:es)? video\b", r"\b16\s*:\s*9\b",
         r"\b16:9\b",
     )):
@@ -100,15 +100,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Querformat 16:9")
     elif _matches(text, (
         r"\bquadratisch(?:es)? video\b", r"\bquadratisches format\b",
-        r"\bsquare video\b", r"\bsquare format\b",
+        r"\bsquare\b", r"\bsquare video\b", r"\bsquare format\b",
         r"\b1\s*:\s*1\b",
     )):
         result["width"], result["height"] = 1080, 1080
         recognized.append("Quadratformat 1:1")
     elif _matches(text, (
         r"\bhochformat\b", r"\bvertikal(?:es)? video\b",
-        r"\bvertical video\b", r"\bvertical format\b",
-        r"\bportrait video\b", r"\bportrait format\b",
+        r"\bvertical\b", r"\bvertical video\b", r"\bvertical format\b",
+        r"\bportrait\b", r"\bportrait video\b", r"\bportrait format\b",
         r"\b9\s*:\s*16\b",
     )):
         result["width"], result["height"] = 1080, 1920
@@ -134,7 +134,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bquerformat\b",
         r"\blandschaftsformat\b",
         r"\bhorizontal(?:es)? video\b",
-        r"\blandscape video\b",
+        r"\blandscape\b",
     ))
     portrait_or_square_requested = bool(
         requested_aspects.intersection({"4:5", "3:4", "2:3", "1:1", "9:16"})
