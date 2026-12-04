@@ -270,7 +270,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.mp4"
-            source.write_bytes(b"source")
+            source.write_bytes(b"s" * 101)
             ffmpeg_calls = 0
             ffprobe_calls = 0
 
