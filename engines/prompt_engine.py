@@ -857,6 +857,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(-?\d+)(?![\d.,])\s*(?:%|prozent|percent)",
         text,
     ))
+    malformed_decimal_volume = _matches(text, (
+        r"(?:\\blautstärke\\b|\\blautstaerke\\b|\\bton\\b|\\bvolume\\b)"
+        r"\\s*(?:normalisieren\\s+und\\s+)?(?:auf|to)?\\s*-?\\d+[.,]\\d+\\s*(?:%|prozent|percent)",
+    ))
+    if malformed_decimal_volume:
+        unsupported.append(
+            "Tonlautstärke muss als ganze Prozentzahl zwischen 0 und 200 angegeben werden"
+        )
+
     volume_values = {
         int(match.group(1)) for match in volume_matches
     }
