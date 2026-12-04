@@ -327,6 +327,11 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("VIDEO_FADE_OUT_2S", result["video_filters"])
 
+    def test_video_fade_duration_without_in_word_is_parsed(self):
+        result = parse_prompt("Video 2 Sekunden ausblenden")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("VIDEO_FADE_OUT_2S", result["video_filters"])
+
     def test_explicit_three_second_audio_fade_out(self):
         result = parse_prompt("Ton 3 Sekunden ausblenden")
         self.assertEqual(result["status"], "ready")
