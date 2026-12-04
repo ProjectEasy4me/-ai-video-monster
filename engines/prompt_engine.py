@@ -785,7 +785,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
         recognized.append("Widersprüchliche Geschwindigkeiten erkannt")
 
-    if speed_match:
+    if len(requested_speeds) > 1:
+        # Conflicting values are reported above; do not silently apply the first.
+        pass
+    elif speed_match:
         raw_speed = speed_match.group(1) or speed_match.group(2)
         speed = float(raw_speed.replace(",", "."))
         if not 0.1 <= speed <= 4.0:
