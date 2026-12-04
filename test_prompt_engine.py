@@ -1131,5 +1131,36 @@ class PromptEngineTests(unittest.TestCase):
                 )
                 self.assertEqual(result["speed"], 1.0)
 
+    def test_fps_parser_supported_forms_and_conflicts(self):
+        cases = (
+            ("24fps", "ready", 24),
+            ("30 fps", "ready", 30),
+            ("60 frames per second", "ready", 60),
+            ("24 bilder pro sekunde", "ready", 24),
+            ("30 bilder/s", "ready", 30),
+            ("fps auf 24", "ready", 24),
+            ("fps auf 60", "ready", 60),
+            ("25fps", "unsupported", 30),
+            ("120 fps", "unsupported", 30),
+            ("24fps und 60fps", "partial", 30),
+            ("30fps und fps auf 30", "ready", 30),
+        )
+        for prompt, expected_status, expected_fps in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt("Video bearbeiten " + prompt)
+                self.assertEqual(result["status"], expected_status)
+                self.assertEqual(result["fps"], expected_fps)
+                if expected_status == "unsupported":
+                    self.assertIn(
+                        "Bildrate wird nur mit 24, 30 oder 60 FPS unterstützt",
+                        result["unsupported"],
+                    )
+                if expected_status == "partial":
+                    self.assertIn(
+                        "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
+                        result["unsupported"],
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
