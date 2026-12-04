@@ -779,7 +779,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # direction joined by "and" is ambiguous; treat the implicit preset as
     # another requested value instead of silently choosing the numeric one.
     if faster_requested and (
-        not speed_matches or re.search(r"\\b(?:und|and)\\b", text)
+        not speed_matches or re.search(r"\b(?:und|and)\b", text)
     ):
         requested_speeds.add(1.25)
     if slower_requested and (
