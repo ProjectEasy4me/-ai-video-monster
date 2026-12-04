@@ -558,6 +558,34 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_render_rejects_symlink_artifact_and_preserves_target(self):
+        target = Path(self.temp_dir.name) / "artifact-target.mp4"
+        target.write_bytes(b"x" * 2048)
+        try:
+            Path(self.output.with_suffix(".processing-placeholder")).symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).symlink_to(target)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "12"},
+                "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Ungültige Ausgabedatei"):
+                await render_video(self.source, self.output)
+
+        self.assertEqual(target.read_bytes(), b"x" * 2048)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(list(Path(self.temp_dir.name).glob("*.processing.mp4")))
+
     async def test_render_uses_lanczos_scaling(self):
         captured = {}
 
