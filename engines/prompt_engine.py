@@ -883,8 +883,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # it literally would speed the clip up in the opposite direction. Reject
     # this ambiguous formulation rather than silently producing the inverse.
     ambiguous_numeric_slower = _matches(text, (
-        r"\b\d+(?:[.,]\d+)?\s*x\s*(?:langsamer|slower)\b",
-        r"\b(?:langsamer|slower)\s*(?:(?:um|by|to)\s*)?\d+(?:[.,]\d+)?\s*x\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:x|×|fach)\s*(?:langsamer|slower)\b",
+        r"\b(?:langsamer|slower)\s*(?:(?:um|by|to)\s*)?\d+(?:[.,]\d+)?\s*(?:x|×|fach)\b",
     ))
     if ambiguous_numeric_slower:
         unsupported.append(
