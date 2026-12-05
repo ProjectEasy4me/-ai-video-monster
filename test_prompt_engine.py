@@ -1556,6 +1556,18 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported")
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
+    def test_fixed_treble_presets_are_recognized_and_conflicts_rejected(self):
+        boost = parse_prompt("Höhen verstärken")
+        self.assertEqual(boost["status"], "ready")
+        self.assertIn("treble=g=3:f=4000:width_type=q:width=1", boost["audio_filters"])
+        reduce = parse_prompt("weniger Höhen")
+        self.assertEqual(reduce["status"], "ready")
+        self.assertIn("treble=g=-3:f=4000:width_type=q:width=1", reduce["audio_filters"])
+        conflict = parse_prompt("Treble boost und Höhen reduzieren")
+        self.assertEqual(conflict["status"], "partial")
+        self.assertIn("Widersprüchliche Höhen-Anweisungen", conflict["unsupported"])
+        self.assertFalse(any(item.startswith("treble=") for item in conflict["audio_filters"]))
+
     def test_fixed_bass_presets_are_recognized_and_conflicts_rejected(self):
         boost = parse_prompt("Bass verstärken")
         self.assertEqual(boost["status"], "ready")
