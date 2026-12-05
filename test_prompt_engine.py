@@ -1511,7 +1511,7 @@ class PromptEngineTests(unittest.TestCase):
 
 
     def test_non_speed_multipliers_are_not_parsed_as_playback_speed(self):
-        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker"):
+        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker", "2× lauter", "2 fach größer", "2fach größer"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["speed"], 1.0)
