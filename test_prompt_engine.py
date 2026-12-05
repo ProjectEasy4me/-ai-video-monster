@@ -1556,6 +1556,15 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported")
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
+    def test_fixed_voice_clarity_preset_adds_only_allowlisted_filters(self):
+        for prompt in ("Stimme klarer", "Dialog verständlicher", "voice clarity", "make speech clearer"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("highpass=f=90", result["audio_filters"])
+                self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
+
     def test_fixed_treble_presets_are_recognized_and_conflicts_rejected(self):
         boost = parse_prompt("Höhen verstärken")
         self.assertEqual(boost["status"], "ready")
