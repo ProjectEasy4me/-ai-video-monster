@@ -618,7 +618,7 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["trim_end_seconds"], 20.0)
 
     def test_numeric_multiplier_with_slower_word_is_rejected_as_ambiguous(self):
-        for prompt in ("Video 2x langsamer", "Make the clip 2x slower", "slower by 1.5x"):
+        for prompt in ("Video 2x langsamer", "Make the clip 2x slower", "slower by 1.5x", "langsamer um 1,5x", "slower to 1.5x"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "unsupported")
