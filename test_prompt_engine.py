@@ -1392,6 +1392,12 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_repeated_identical_numeric_contrast_is_deduplicated(self):
+        result = parse_prompt("Kontrast +20% und contrast +20%")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["video_filters"].count("eq=contrast=1.20"), 1)
+        self.assertFalse(result["unsupported"])
+
     def test_zero_contrast_conflicts_with_directional_change(self):
         result = parse_prompt("Kontrast 0% und mehr Kontrast")
         self.assertEqual(result["status"], "partial")
