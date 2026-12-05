@@ -1288,6 +1288,15 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_zero_brightness_conflicts_with_directional_change(self):
+        result = parse_prompt("Helligkeit 0% und heller")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Numerischer Helligkeitswert widerspricht der Richtungsanweisung",
+            result["unsupported"],
+        )
+        self.assertFalse(any(f.startswith("eq=brightness=") for f in result["video_filters"]))
+
     def test_numeric_brightness_outside_safe_range_is_rejected(self):
         for prompt in ("Helligkeit +80%", "brightness -99%"):
             with self.subTest(prompt=prompt):
@@ -1332,6 +1341,15 @@ class PromptEngineTests(unittest.TestCase):
         )
         self.assertFalse(result["unsupported"])
 
+    def test_zero_saturation_conflicts_with_directional_change(self):
+        result = parse_prompt("Sättigung 0% und mehr Sättigung")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Numerischer Sättigungswert widerspricht der Richtungsanweisung",
+            result["unsupported"],
+        )
+        self.assertFalse(any(f.startswith("eq=saturation=") for f in result["video_filters"]))
+
     def test_numeric_saturation_conflicting_direction_is_partial(self):
         result = parse_prompt("saturation +20% and less saturation")
         self.assertEqual(result["status"], "partial")
@@ -1373,6 +1391,15 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "ready")
                 self.assertIn(expected_filter, result["video_filters"])
                 self.assertFalse(result["unsupported"])
+
+    def test_zero_contrast_conflicts_with_directional_change(self):
+        result = parse_prompt("Kontrast 0% und mehr Kontrast")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Numerischer Kontrastwert widerspricht der Richtungsanweisung",
+            result["unsupported"],
+        )
+        self.assertFalse(any(f.startswith("eq=contrast=") for f in result["video_filters"]))
 
     def test_numeric_contrast_rejects_out_of_range_and_conflicting_values(self):
         invalid = parse_prompt("Kontrast +250%")
