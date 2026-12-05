@@ -1143,6 +1143,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Funktionen, die echte KI oder weitere Module benötigen.
     unsupported_rules = (
+        (r"\\b(?:echo|hall|reverb)\\b.*\\b(?:entfernen|reduzieren|remove|reduce|cancel)\\b|\\b(?:echo|hall) cancellation\\b", "Echo- oder Hallentfernung"),
         (r"\bwidebody\b|\bfahrzeug.?styling\b", "Fahrzeugkarosserie per KI verändern"),
         (r"\b(?:hintergrund|background)\b.*\b(?:entfernen|löschen|loeschen|ersetzen|austauschen|remove|replace|swap)\b|\b(?:entferne|entfern|lösche|loesche|ersetze|tausche)\b.*\b(?:hintergrund|background)\b", "Hintergrund entfernen oder ersetzen"),
         (r"\blippen.?sync\b|\blip sync\b|\blippensynchron\b", "Lippensynchronisation"),
