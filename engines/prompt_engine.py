@@ -373,6 +373,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             recognized.append("Widersprüchliche Helligkeitskorrekturen erkannt")
         elif (value == 0 and (brighter_requested or darker_requested)) or (value > 0 and darker_requested) or (value < 0 and brighter_requested):
             unsupported.append("Numerischer Helligkeitswert widerspricht der Richtungsanweisung")
+            recognized.append("Widersprüchliche numerische und verbale Helligkeitskorrektur erkannt")
         else:
             normalized = value / 100
             add_video(
