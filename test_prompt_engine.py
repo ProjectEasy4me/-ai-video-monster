@@ -4,6 +4,13 @@ from engines.prompt_engine import parse_prompt
 
 
 class PromptEngineTests(unittest.TestCase):
+    def test_unavailable_aspect_ratios_are_reported_instead_of_silently_ignored(self):
+        for prompt, ratio in (("Ausgabe im 21:9-Format", "21:9"), ("Video in 5 : 4", "5:4"), ("2.35:1 widescreen", "2.35:1")):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertTrue(any(ratio in item for item in result["unsupported"]))
+
     def test_reverse_playback_adds_safe_video_and_audio_filters(self):
         for prompt in ("Video rückwärts abspielen", "Reverse video clip"):
             with self.subTest(prompt=prompt):
