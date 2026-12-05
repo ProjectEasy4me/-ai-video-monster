@@ -996,6 +996,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif treble_reduce_requested:
         add_audio("Höhen moderat reduzieren", "treble=g=-3:f=4000:width_type=q:width=1")
 
+    # Festes Sprachverständlichkeit-Preset: tieffrequentes Rumpeln sanft filtern
+    # und Präsenz anheben; keine behauptete KI-Rauschunterdrückung.
+    voice_clarity_requested = _matches(text, (
+        r"\\bstimme\\s+(?:klarer|verständlicher|verstaendlicher)\\b",
+        r"\\b(?:dialog|sprache)\\s+(?:klarer|verständlicher|verstaendlicher)\\b",
+        r"\\b(?:voice|speech|dialogue)\\s+clarity\\b",
+        r"\\bmake (?:the )?(?:voice|speech|dialogue) clearer\\b",
+        r"\\bclearer speech\\b",
+    ))
+    if voice_clarity_requested:
+        add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
+        add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
+
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
     if _matches(text, (
         r"\bton normalisieren\b",
