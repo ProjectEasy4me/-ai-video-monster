@@ -1462,5 +1462,18 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Numerische Schärfe und Weichzeichnen widersprechen sich", result["unsupported"])
 
 
+
+    def test_compound_export_specs_keep_independent_settings(self):
+        result = parse_prompt(
+            "TikTok Hochformat 9:16 in 720p mit 30 fps, heller und schärfer exportieren"
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual((result["width"], result["height"]), (720, 1280))
+        self.assertEqual(result["fps"], 30)
+        self.assertIn("eq=brightness=0.08", result["video_filters"])
+        self.assertTrue(any(f.startswith("unsharp=") for f in result["video_filters"]))
+        self.assertFalse(result["unsupported"])
+
+
 if __name__ == "__main__":
     unittest.main()
