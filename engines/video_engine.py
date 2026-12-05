@@ -54,6 +54,8 @@ ALLOWED_AUDIO = (
     "loudnorm=I=-16:TP=-1.5:LRA=11",
     "bass=g=4.5:f=100:width_type=q:width=1",
     "bass=g=-4:f=100:width_type=q:width=1",
+    "treble=g=3:f=4000:width_type=q:width=1",
+    "treble=g=-3:f=4000:width_type=q:width=1",
 )
 
 
