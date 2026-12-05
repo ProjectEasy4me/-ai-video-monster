@@ -128,6 +128,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     requested_aspects = {
         ratio for ratio, patterns in aspect_patterns if _matches(text, patterns)
     }
+    unsupported_aspects = ("21:9", "5:4", "2.35:1", "2.39:1")
+    for ratio in unsupported_aspects:
+        ratio_pattern = re.escape(ratio).replace(r"\\:", r"\\s*:\\s*").replace(r"\\.", r"\\.?")
+        if re.search(r"(?<!\\d)" + ratio_pattern + r"(?!\\d)", text):
+            unsupported.append(
+                f"Ausgabe-Seitenverhältnis {ratio} wird derzeit nicht unterstützt"
+            )
+
     # Allgemeine Querformat-Wünsche widersprechen konkreten Hochformat- oder
     # Quadratformaten, auch wenn kein explizites 16:9 genannt wurde.
     generic_landscape_requested = _matches(text, (
