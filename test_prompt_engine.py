@@ -1297,6 +1297,12 @@ class PromptEngineTests(unittest.TestCase):
         )
         self.assertFalse(any(f.startswith("eq=brightness=") for f in result["video_filters"]))
 
+    def test_repeated_identical_numeric_brightness_is_deduplicated(self):
+        result = parse_prompt("Helligkeit +10% und brightness +10%")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["video_filters"].count("eq=brightness=0.10"), 1)
+        self.assertFalse(result["unsupported"])
+
     def test_numeric_brightness_outside_safe_range_is_rejected(self):
         for prompt in ("Helligkeit +80%", "brightness -99%"):
             with self.subTest(prompt=prompt):
