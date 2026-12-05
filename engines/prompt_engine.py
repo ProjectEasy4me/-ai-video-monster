@@ -851,11 +851,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             text,
         )
     ]
+    # Multipliers attached to non-speed qualities (e.g. "2x louder") must
+    # not accidentally become playback speed.
+    non_speed_multiplier_spans = [
+        match.span() for match in re.finditer(
+            r"\\b\\d+(?:[.,]\\d+)?\\s*x\\s*"
+            r"(?:lauter|leiser|louder|quieter|größer|groesser|larger|smaller|"
+            r"stärker|staerker|weaker|higher|lower)\\b",
+            text,
+        )
+    ]
     speed_matches = [
         match for match in re.finditer(speed_pattern, text)
         if not any(
             match.start() < end and match.end() > start
-            for start, end in dimension_spans + zoom_multiplier_spans
+            for start, end in (
+                dimension_spans + zoom_multiplier_spans + non_speed_multiplier_spans
+            )
         )
     ]
     speed_match = speed_matches[0] if speed_matches else None
