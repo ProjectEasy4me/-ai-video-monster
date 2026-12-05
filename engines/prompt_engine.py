@@ -980,6 +980,22 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif bass_reduce_requested:
         add_audio("Bass moderat reduzieren", "bass=g=-4:f=100:width_type=q:width=1")
 
+    treble_boost_requested = _matches(text, (
+        r"\\b(?:höhen|hohen|treble)\\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\\b",
+        r"\\bmehr höhen\\b", r"\\btreble boost\\b", r"\\bboost the treble\\b",
+    ))
+    treble_reduce_requested = _matches(text, (
+        r"\\b(?:höhen|hohen|treble)\\s*(?:reduzieren|absenken|senken)\\b",
+        r"\\bweniger höhen\\b", r"\\breduce the treble\\b",
+    ))
+    if treble_boost_requested and treble_reduce_requested:
+        unsupported.append("Widersprüchliche Höhen-Anweisungen")
+        recognized.append("Widersprüchliche Höhenkorrektur erkannt")
+    elif treble_boost_requested:
+        add_audio("Höhen moderat verstärken", "treble=g=3:f=4000:width_type=q:width=1")
+    elif treble_reduce_requested:
+        add_audio("Höhen moderat reduzieren", "treble=g=-3:f=4000:width_type=q:width=1")
+
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
     if _matches(text, (
         r"\bton normalisieren\b",
