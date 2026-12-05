@@ -999,11 +999,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Festes Sprachverständlichkeit-Preset: tieffrequentes Rumpeln sanft filtern
     # und Präsenz anheben; keine behauptete KI-Rauschunterdrückung.
     voice_clarity_requested = _matches(text, (
-        r"\\bstimme\\s+(?:klarer|verständlicher|verstaendlicher)\\b",
-        r"\\b(?:dialog|sprache)\\s+(?:klarer|verständlicher|verstaendlicher)\\b",
-        r"\\b(?:voice|speech|dialogue)\\s+clarity\\b",
-        r"\\bmake (?:the )?(?:voice|speech|dialogue) clearer\\b",
-        r"\\bclearer speech\\b",
+        r"\bstimme\s+(?:klarer|verständlicher|verstaendlicher)\b",
+        r"\b(?:dialog|sprache)\s+(?:klarer|verständlicher|verstaendlicher)\b",
+        r"\b(?:voice|speech|dialogue)\s+clarity\b",
+        r"\bmake (?:the )?(?:voice|speech|dialogue) clearer\b",
+        r"\bclearer speech\b",
     ))
     if voice_clarity_requested:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
