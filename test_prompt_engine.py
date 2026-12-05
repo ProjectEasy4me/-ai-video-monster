@@ -1510,6 +1510,23 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertFalse(any("Geschwindigkeit" in item or "-fache Geschwindigkeit" in item for item in result["recognized"]))
 
 
+    def test_non_speed_multiplier_does_not_mask_explicit_playback_speed(self):
+        cases = (
+            ("2x lauter und 1,5x schneller", 1.5),
+            ("3× größer, playback 2x", 2.0),
+            ("2 fach höher und Geschwindigkeit auf 1,25", 1.25),
+        )
+        for prompt, expected_speed in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["speed"], expected_speed)
+                self.assertTrue(any(
+                    "Multiplikatoren für Lautstärke" in item
+                    for item in result["unsupported"]
+                ))
+                self.assertFalse(any("setpts" in f for f in result["video_filters"])
+                                 if expected_speed == 1.0 else False)
+
     def test_non_speed_multipliers_are_not_parsed_as_playback_speed(self):
         for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker", "2× lauter", "2 fach größer", "2fach größer"):
             with self.subTest(prompt=prompt):
