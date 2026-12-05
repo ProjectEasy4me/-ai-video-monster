@@ -1483,5 +1483,23 @@ class PromptEngineTests(unittest.TestCase):
         self.assertFalse(result["unsupported"])
 
 
+
+    def test_ambiguous_slower_multiplier_never_applies_speed_but_keeps_safe_edits(self):
+        cases = (
+            "2x langsamer und heller",
+            "1,5x slower and brighten the video",
+            "langsamer um 1,5x, bitte schärfer",
+            "slower to 2x and black and white",
+        )
+        for prompt in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["speed"], 1.0)
+                self.assertTrue(result["unsupported"])
+                self.assertTrue(result["recognized"])
+                self.assertFalse(any("setpts" in f for f in result["video_filters"]))
+                self.assertFalse(result["audio_filters"])
+
 if __name__ == "__main__":
     unittest.main()
