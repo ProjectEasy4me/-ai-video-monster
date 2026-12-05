@@ -1565,6 +1565,12 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_echo_removal_is_reported_as_unavailable(self):
+        for prompt in ("Echo entfernen", "Remove echo", "Hall reduzieren"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("Echo- oder Hallentfernung", result["unsupported"])
+
     def test_fixed_echo_preset_is_allowlisted_and_recognized(self):
         for prompt in ("Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo"):
             with self.subTest(prompt=prompt):
