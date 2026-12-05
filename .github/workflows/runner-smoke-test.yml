@@ -1,0 +1,22 @@
+name: Runner smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/runner-smoke-test.yml"
+permissions:
+  contents: read
+jobs:
+  runner:
+    name: Verify GitHub-hosted runner starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Confirm runner and shell
+        run: |
+          echo "Runner startup succeeded."
+          echo "OS: $(uname -a)"
+          echo "UTC: $(date -u)"
