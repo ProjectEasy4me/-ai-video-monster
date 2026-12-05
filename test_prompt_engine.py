@@ -1511,7 +1511,7 @@ class PromptEngineTests(unittest.TestCase):
 
 
     def test_non_speed_multipliers_are_not_parsed_as_playback_speed(self):
-        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher"):
+        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["speed"], 1.0)
@@ -1519,6 +1519,8 @@ class PromptEngineTests(unittest.TestCase):
                     "Geschwindigkeit" in item or "-fache Geschwindigkeit" in item
                     for item in result["recognized"]
                 ))
+                self.assertEqual(result["status"], "unsupported")
+                self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
 if __name__ == "__main__":
     unittest.main()
