@@ -856,6 +856,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         round(float((match.group(1) or match.group(2)).replace(",", ".")), 3)
         for match in speed_matches
     }
+    # "2x langsamer/slower" is not a playback multiplier of 2x; applying
+    # it literally would speed the clip up in the opposite direction. Reject
+    # this ambiguous formulation rather than silently producing the inverse.
+    ambiguous_numeric_slower = _matches(text, (
+        r"\\b\\d+(?:[.,]\\d+)?\\s*x\\s*(?:langsamer|slower)\\b",
+        r"\\b(?:langsamer|slower)\\s*(?:um\\s*)?\\d+(?:[.,]\\d+)?\\s*x\\b",
+    ))
+    if ambiguous_numeric_slower:
+        unsupported.append(
+            "Numerischer Multiplikator mit 'langsamer/slower' ist mehrdeutig; bitte die gewünschte Wiedergabegeschwindigkeit direkt als Faktor angeben (z. B. 0,5x)"
+        )
+        recognized.append("Mehrdeutige numerische Verlangsamung erkannt")
     normal_speed_requested = _matches(text, (
         r"\bnormale geschwindigkeit\b",
         r"\boriginalgeschwindigkeit\b",
@@ -903,7 +915,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if len(requested_speeds) > 1:
         # Conflicting values are reported above; do not silently apply the first.
         pass
-    elif speed_match:
+    elif speed_match and not ambiguous_numeric_slower:
         raw_speed = (speed_match.group(1) or speed_match.group(2)).replace(",", ".")
         speed = float(raw_speed)
         if not 0.1 <= speed <= 4.0:
