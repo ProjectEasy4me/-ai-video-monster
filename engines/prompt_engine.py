@@ -961,16 +961,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Feste, moderate Bass-Presets: keine freien Filterparameter aus Prompts.
     bass_boost_requested = _matches(text, (
-        r"\\b(?:bass|bässe|baesse)\\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\\b",
-        r"\\bmehr bass\\b",
-        r"\\bbass boost\\b",
-        r"\\bboost the bass\\b",
+        r"\b(?:bass|bässe|baesse)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
+        r"\bmehr bass\b",
+        r"\bbass boost\b",
+        r"\bboost the bass\b",
     ))
     bass_reduce_requested = _matches(text, (
-        r"\\b(?:bass|bässe|baesse)\\s*(?:reduzieren|absenken|senken)\\b",
-        r"\\bweniger bass\\b",
-        r"\\breduce the bass\\b",
-        r"\\bbass reduction\\b",
+        r"\b(?:bass|bässe|baesse)\s*(?:reduzieren|absenken|senken)\b",
+        r"\bweniger bass\b",
+        r"\breduce the bass\b",
+        r"\bbass reduction\b",
     ))
     if bass_boost_requested and bass_reduce_requested:
         unsupported.append("Widersprüchliche Bass-Anweisungen")
