@@ -1014,7 +1014,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     noise_reduction_requested = _matches(text, (
         r"\\bhintergrundrauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
         r"\\brauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
-        r"\\b(?:noise reduction|reduce background noise|remove background noise)\\b",
+        r"\\b(?:noise reduction|reduce background noise|remove background noise|audio noise reduction)\\b",
+        r"\\b(?:audio|ton)\\s+(?:rauschen|noise)\\s+(?:reduzieren|entfernen|mindern|reduce|remove)\\b",
         r"\\bdenoise audio\\b",
     ))
     if noise_reduction_requested:
