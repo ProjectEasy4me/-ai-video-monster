@@ -1565,6 +1565,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_fixed_echo_preset_is_allowlisted_and_recognized(self):
+        for prompt in ("Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
+
     def test_fixed_noise_reduction_preset_is_allowlisted_and_recognized(self):
         for prompt in (
             "Hintergrundrauschen reduzieren",
