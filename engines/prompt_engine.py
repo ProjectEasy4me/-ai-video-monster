@@ -847,7 +847,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     zoom_multiplier_spans = [
         match.span() for match in re.finditer(
             r"\b(?:zoom|zoomen|zooming)\s*\d+(?:[.,]\d+)?\s*(?:x|×|fach)\b"
-            r"|\b\d+(?:[.,]\d+)?\s*-?\s*(?:x|×|fach)\s*(?:zoom|zoomen|zooming)\b",
+            r"|\b\d+(?:[.,]\d+)?\s*(?:-\s*fach|x|×|fach)\s*(?:zoom|zoomen|zooming)\b",
             text,
         )
     ]
@@ -855,7 +855,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # not accidentally become playback speed.
     non_speed_multiplier_spans = [
         match.span() for match in re.finditer(
-            r"\b\d+(?:[.,]\d+)?\s*-?\s*(?:x|×|fach)\s*"
+            r"\b\d+(?:[.,]\d+)?\s*(?:-\s*fach|x|×|fach)\s*"
             r"(?:lauter|leiser|louder|quieter|größer|groesser|larger|smaller|"
             r"stärker|staerker|weaker|higher|lower)\b",
             text,
@@ -883,8 +883,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # it literally would speed the clip up in the opposite direction. Reject
     # this ambiguous formulation rather than silently producing the inverse.
     ambiguous_numeric_slower = _matches(text, (
-        r"\b\d+(?:[.,]\d+)?\s*-?\s*(?:x|×|fach)\s*(?:langsamer|slower)\b",
-        r"\b(?:langsamer|slower)\s*(?:(?:um|by|to)\s*)?\d+(?:[.,]\d+)?\s*-?\s*(?:x|×|fach)\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:-\s*fach|x|×|fach)\s*(?:langsamer|slower)\b",
+        r"\b(?:langsamer|slower)\s*(?:(?:um|by|to)\s*)?\d+(?:[.,]\d+)?\s*(?:-\s*fach|x|×|fach)\b",
     ))
     if ambiguous_numeric_slower:
         unsupported.append(
