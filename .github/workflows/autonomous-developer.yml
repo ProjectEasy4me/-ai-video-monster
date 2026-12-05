@@ -3,7 +3,7 @@ name: AI VIDEO MONSTER — Autonomous Developer
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
   develop:
     name: Scheduled autonomous improvement proposal
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
