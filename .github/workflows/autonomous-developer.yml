@@ -21,7 +21,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
@@ -40,7 +40,6 @@ jobs:
 
       - name: Run autonomous Codex developer (optional)
         if: steps.mode.outputs.ai_enabled == 'true'
-        id: codex
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -49,7 +48,7 @@ jobs:
           safety-strategy: drop-sudo
           output-file: codex-summary.md
 
-      - name: Run keyless repository checks
+      - name: Set up Python for keyless checks
         if: steps.mode.outputs.ai_enabled == 'false'
         uses: actions/setup-python@v5
         with:
@@ -62,10 +61,8 @@ jobs:
           python -m unittest discover -v
           cat > codex-summary.md <<'EOF'
           ## Keyless scheduled check
-
-          This run had no OPENAI_API_KEY configured. It ran Python compilation and unittest discovery only.
-          No AI-generated code changes or pull request were produced. To enable AI-driven autonomous proposals,
-          configure OPENAI_API_KEY as a repository Actions secret. API usage may incur charges.
+          No OPENAI_API_KEY was configured. Python compilation and unittest discovery ran only.
+          No AI-generated code changes or pull request were produced.
           EOF
 
       - name: Export proposed changes
@@ -92,14 +89,14 @@ jobs:
   propose:
     name: Open reviewable pull request
     needs: develop
-    if: always() && needs.develop.result == 'success'
+    if: needs.develop.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Download proposed patch
         uses: actions/download-artifact@v4
@@ -110,11 +107,7 @@ jobs:
       - name: Apply non-empty proposal
         id: apply
         run: |
-          if [ ! -s proposal/proposed.patch ]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! grep -q '^diff --git ' proposal/proposed.patch; then
+          if [ ! -s proposal/proposed.patch ] || ! grep -q '^diff --git ' proposal/proposed.patch; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -132,5 +125,4 @@ jobs:
           title: "AI VIDEO MONSTER: autonomous improvement"
           body-path: proposal/codex-summary.md
           commit-message: "Improve AI VIDEO MONSTER (autonomous proposal)"
-          add-paths: |
-            .
+          add-paths: .
