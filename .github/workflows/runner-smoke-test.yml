@@ -20,3 +20,5 @@ jobs:
           echo "Runner startup succeeded."
           echo "OS: $(uname -a)"
           echo "UTC: $(date -u)"
+
+# Trigger a fresh smoke run after workflow registration.
