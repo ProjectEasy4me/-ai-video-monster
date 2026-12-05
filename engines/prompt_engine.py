@@ -867,7 +867,6 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         unsupported.append(
             "Numerischer Multiplikator mit 'langsamer/slower' ist mehrdeutig; bitte die gewünschte Wiedergabegeschwindigkeit direkt als Faktor angeben (z. B. 0,5x)"
         )
-        recognized.append("Mehrdeutige numerische Verlangsamung erkannt")
     normal_speed_requested = _matches(text, (
         r"\bnormale geschwindigkeit\b",
         r"\boriginalgeschwindigkeit\b",
