@@ -1501,5 +1501,13 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertFalse(any("setpts" in f for f in result["video_filters"]))
                 self.assertFalse(result["audio_filters"])
 
+
+    def test_zoom_multipliers_are_not_misread_as_playback_speed(self):
+        for prompt in ("Zoom 2x", "2x zoom", "Bitte 1,5x zoomen", "zooming 3x"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["speed"], 1.0)
+                self.assertFalse(any("Geschwindigkeit" in item or "-fache Geschwindigkeit" in item for item in result["recognized"]))
+
 if __name__ == "__main__":
     unittest.main()
