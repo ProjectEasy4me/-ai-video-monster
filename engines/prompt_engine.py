@@ -371,7 +371,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         elif brighter_requested and darker_requested:
             unsupported.append("Widersprüchliche Anweisungen zur Helligkeit")
             recognized.append("Widersprüchliche Helligkeitskorrekturen erkannt")
-        elif (value > 0 and darker_requested) or (value < 0 and brighter_requested):
+        elif (value == 0 and (brighter_requested or darker_requested)) or (value > 0 and darker_requested) or (value < 0 and brighter_requested):
             unsupported.append("Numerischer Helligkeitswert widerspricht der Richtungsanweisung")
         else:
             normalized = value / 100
@@ -416,7 +416,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         elif lower_contrast_requested and higher_contrast_requested:
             unsupported.append("Widersprüchliche Anweisungen zum Kontrast")
             recognized.append("Widersprüchliche Kontrastkorrekturen erkannt")
-        elif (value > 0 and lower_contrast_requested) or (value < 0 and higher_contrast_requested):
+        elif (value == 0 and (lower_contrast_requested or higher_contrast_requested)) or (value > 0 and lower_contrast_requested) or (value < 0 and higher_contrast_requested):
             unsupported.append("Numerischer Kontrastwert widerspricht der Richtungsanweisung")
             recognized.append("Widersprüchliche numerische und verbale Kontrastkorrektur erkannt")
         else:
@@ -466,7 +466,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         elif grayscale_requested:
             unsupported.append("Schwarz-Weiß und Farbsättigung widersprechen sich")
             recognized.append("Widersprüchliche Schwarz-Weiß-/Sättigungswünsche erkannt")
-        elif (value > 0 and less_saturation_requested) or (value < 0 and more_saturation_requested):
+        elif (value == 0 and (more_saturation_requested or less_saturation_requested)) or (value > 0 and less_saturation_requested) or (value < 0 and more_saturation_requested):
             unsupported.append("Numerischer Sättigungswert widerspricht der Richtungsanweisung")
             recognized.append("Widersprüchliche numerische und verbale Sättigungsanweisung erkannt")
         else:
