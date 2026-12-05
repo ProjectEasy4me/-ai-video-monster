@@ -981,12 +981,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Bass moderat reduzieren", "bass=g=-4:f=100:width_type=q:width=1")
 
     treble_boost_requested = _matches(text, (
-        r"\\b(?:höhen|hohen|treble)\\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\\b",
-        r"\\bmehr höhen\\b", r"\\btreble boost\\b", r"\\bboost the treble\\b",
+        r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
+        r"\bmehr höhen\b", r"\btreble boost\b", r"\bboost the treble\b",
     ))
     treble_reduce_requested = _matches(text, (
-        r"\\b(?:höhen|hohen|treble)\\s*(?:reduzieren|absenken|senken)\\b",
-        r"\\bweniger höhen\\b", r"\\breduce the treble\\b",
+        r"\b(?:höhen|hohen|treble)\s*(?:reduzieren|absenken|senken)\b",
+        r"\bweniger höhen\b", r"\breduce the treble\b",
     ))
     if treble_boost_requested and treble_reduce_requested:
         unsupported.append("Widersprüchliche Höhen-Anweisungen")
