@@ -1508,6 +1508,8 @@ class PromptEngineTests(unittest.TestCase):
             "1,5 fach slower and brighten",
             "langsamer um 2 fach, bitte schärfer",
             "slower by 1,5× and black and white",
+            "2-fach langsamer und heller",
+            "langsamer um 1,5-fach, bitte schärfer",
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
@@ -1517,7 +1519,7 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertFalse(any("setpts" in item for item in result["video_filters"]))
 
     def test_zoom_multipliers_are_not_misread_as_playback_speed(self):
-        for prompt in ("Zoom 2x", "2x zoom", "Bitte 1,5x zoomen", "zooming 3x"):
+        for prompt in ("Zoom 2x", "2x zoom", "Bitte 1,5x zoomen", "zooming 3x", "2-fach Zoom", "Zoom 2-fach"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["speed"], 1.0)
@@ -1534,6 +1536,7 @@ class PromptEngineTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["speed"], expected_speed)
+                self.assertEqual(result["status"], "partial")
                 self.assertTrue(any(
                     "Multiplikatoren für Lautstärke" in item
                     for item in result["unsupported"]
@@ -1542,7 +1545,7 @@ class PromptEngineTests(unittest.TestCase):
                                     for item in result["recognized"]))
 
     def test_non_speed_multipliers_are_not_parsed_as_playback_speed(self):
-        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker", "2× lauter", "2 fach größer", "2fach größer"):
+        for prompt in ("2x lauter", "1,5x louder", "2x größer", "3x higher", "2x leiser", "2x smaller", "1,5x stärker", "2× lauter", "2 fach größer", "2fach größer", "2-fach größer", "2-fach lauter", "2-fach höher"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["speed"], 1.0)
