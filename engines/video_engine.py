@@ -56,6 +56,8 @@ ALLOWED_AUDIO = (
     "bass=g=-4:f=100:width_type=q:width=1",
     "treble=g=3:f=4000:width_type=q:width=1",
     "treble=g=-3:f=4000:width_type=q:width=1",
+    "highpass=f=90",
+    "treble=g=2.5:f=3500:width_type=q:width=1",
 )
 
 
