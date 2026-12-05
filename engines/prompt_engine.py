@@ -1009,6 +1009,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
         add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
 
+    # Festes FFT-Denoise-Preset für moderates Hintergrundrauschen.
+    # Kein KI-Enhancement und kein Ersatz für saubere Aufnahmebedingungen.
+    noise_reduction_requested = _matches(text, (
+        r"\\bhintergrundrauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
+        r"\\brauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
+        r"\\b(?:noise reduction|reduce background noise|remove background noise)\\b",
+        r"\\bdenoise audio\\b",
+    ))
+    if noise_reduction_requested:
+        add_audio("Moderate FFT-Rauschminderung", "afftdn=nf=-25:tn=1")
+
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
     if _matches(text, (
         r"\bton normalisieren\b",
