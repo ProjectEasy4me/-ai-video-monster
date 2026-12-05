@@ -893,7 +893,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             try:
                 import engines.agnes_engine as agnes
                 with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
-                    with self.assertRaisesRegex(PermanentJobError, "ausdrücklich angeforderte"):
+                    with self.assertRaisesRegex(PermanentJobError, "Seitenverhältnis 5:4 wird derzeit nicht unterstützt"):
                         await processor.process_video_job({
                             "id": "t2v-unrecognized-ratio",
                             "prompt": "Erstelle ein Video im Seitenverhältnis 5:4",
