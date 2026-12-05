@@ -45,6 +45,8 @@ ALLOWED_VIDEO = (
     "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:gm=0.01:bm=-0.06",
     "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
     "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+    "drawbox=x=0:y=0:w=iw:h=ih*0.10:color=black:t=fill",
+    "drawbox=x=0:y=ih*0.90:w=iw:h=ih*0.10:color=black:t=fill",
 )
 
 ALLOWED_AUDIO = (
