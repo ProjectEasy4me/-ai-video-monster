@@ -846,8 +846,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ]
     zoom_multiplier_spans = [
         match.span() for match in re.finditer(
-            r"\\b(?:zoom|zoomen|zooming)\\s*\\d+(?:[.,]\\d+)?\\s*x\\b"
-            r"|\\b\\d+(?:[.,]\\d+)?\\s*x\\s*(?:zoom|zoomen|zooming)\\b",
+            r"\b(?:zoom|zoomen|zooming)\s*\d+(?:[.,]\d+)?\s*x\b"
+            r"|\b\d+(?:[.,]\d+)?\s*x\s*(?:zoom|zoomen|zooming)\b",
             text,
         )
     ]
