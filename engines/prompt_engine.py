@@ -932,7 +932,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         speed = 1.25
         recognized.append("1,25-fache Geschwindigkeit")
 
-    elif slower_requested:
+    elif slower_requested and not ambiguous_numeric_slower:
         speed = 0.8
         recognized.append("0,8-fache Geschwindigkeit")
 
