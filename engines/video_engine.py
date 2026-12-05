@@ -59,6 +59,7 @@ ALLOWED_AUDIO = (
     "highpass=f=90",
     "treble=g=2.5:f=3500:width_type=q:width=1",
     "afftdn=nf=-25:tn=1",
+    "aecho=0.8:0.88:60:0.4",
 )
 
 
