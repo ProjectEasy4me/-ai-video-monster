@@ -213,6 +213,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif crop_requested:
         recognized.append("Video zuschneiden")
 
+    # Cinematic letterbox: feste schwarze Balken oben und unten.
+    cinematic_bars_requested = _matches(text, (
+        r"\\b(?:cinematic|film)\\s+(?:black\\s+)?bars?\\b",
+        r"\\bblack bars? (?:for|to) (?:a )?cinematic look\\b",
+        r"\\bletterbox(?:ing)?\\b",
+    ))
+    if cinematic_bars_requested:
+        add_video("Cinematic Letterbox-Balken", "drawbox=x=0:y=0:w=iw:h=ih*0.10:color=black:t=fill")
+        add_video("Cinematic Letterbox-Balken", "drawbox=x=0:y=ih*0.90:w=iw:h=ih*0.10:color=black:t=fill")
+
     # Farbe der Letterbox-Balken: ausschließlich feste, sichere Presets.
     pad_color_patterns = (
         ("white", (r"\bwei(?:ß|ss)(?:e|en)\b(?=.*\bbalken\b)", r"\bweißer hintergrund\b", r"\bwhite bars?\b")),
