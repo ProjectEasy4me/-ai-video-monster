@@ -52,6 +52,8 @@ ALLOWED_AUDIO = (
     "areverse",
     *(f"AUDIO_FADE_OUT_{seconds}S" for seconds in range(1, 6)),
     "loudnorm=I=-16:TP=-1.5:LRA=11",
+    "bass=g=4.5:f=100:width_type=q:width=1",
+    "bass=g=-4:f=100:width_type=q:width=1",
 )
 
 
