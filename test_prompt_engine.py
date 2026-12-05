@@ -1502,6 +1502,20 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertFalse(result["audio_filters"])
 
 
+    def test_alternate_ambiguous_slower_multipliers_are_rejected(self):
+        for prompt in (
+            "2× langsamer und heller",
+            "1,5 fach slower and brighten",
+            "langsamer um 2 fach, bitte schärfer",
+            "slower by 1,5× and black and white",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["speed"], 1.0)
+                self.assertTrue(any("mehrdeutig" in item for item in result["unsupported"]))
+                self.assertFalse(any("setpts" in item for item in result["video_filters"]))
+
     def test_zoom_multipliers_are_not_misread_as_playback_speed(self):
         for prompt in ("Zoom 2x", "2x zoom", "Bitte 1,5x zoomen", "zooming 3x"):
             with self.subTest(prompt=prompt):
