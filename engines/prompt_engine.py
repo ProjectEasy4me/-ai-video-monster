@@ -855,7 +855,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # not accidentally become playback speed.
     non_speed_multiplier_spans = [
         match.span() for match in re.finditer(
-            r"\b\d+(?:[.,]\d+)?\s*(?:x|×|fach)\s*"
+            r"\b\d+(?:[.,]\d+)?\s*-?\s*(?:x|×|fach)\s*"
             r"(?:lauter|leiser|louder|quieter|größer|groesser|larger|smaller|"
             r"stärker|staerker|weaker|higher|lower)\b",
             text,
