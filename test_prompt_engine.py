@@ -1323,6 +1323,15 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_filter, result["video_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_repeated_identical_numeric_saturation_is_deduplicated(self):
+        result = parse_prompt("Sättigung +20% und saturation +20%")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(
+            result["video_filters"].count("eq=saturation=1.20"),
+            1,
+        )
+        self.assertFalse(result["unsupported"])
+
     def test_numeric_saturation_conflicting_direction_is_partial(self):
         result = parse_prompt("saturation +20% and less saturation")
         self.assertEqual(result["status"], "partial")
