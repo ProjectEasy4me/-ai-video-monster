@@ -959,6 +959,27 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         speed = 0.8
         recognized.append("0,8-fache Geschwindigkeit")
 
+    # Feste, moderate Bass-Presets: keine freien Filterparameter aus Prompts.
+    bass_boost_requested = _matches(text, (
+        r"\\b(?:bass|bässe|baesse)\\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\\b",
+        r"\\bmehr bass\\b",
+        r"\\bbass boost\\b",
+        r"\\bboost the bass\\b",
+    ))
+    bass_reduce_requested = _matches(text, (
+        r"\\b(?:bass|bässe|baesse)\\s*(?:reduzieren|absenken|senken)\\b",
+        r"\\bweniger bass\\b",
+        r"\\breduce the bass\\b",
+        r"\\bbass reduction\\b",
+    ))
+    if bass_boost_requested and bass_reduce_requested:
+        unsupported.append("Widersprüchliche Bass-Anweisungen")
+        recognized.append("Widersprüchliche Basskorrektur erkannt")
+    elif bass_boost_requested:
+        add_audio("Bass moderat verstärken", "bass=g=4.5:f=100:width_type=q:width=1")
+    elif bass_reduce_requested:
+        add_audio("Bass moderat reduzieren", "bass=g=-4:f=100:width_type=q:width=1")
+
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
     if _matches(text, (
         r"\bton normalisieren\b",
