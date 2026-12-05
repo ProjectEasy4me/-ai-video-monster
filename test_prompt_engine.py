@@ -1571,6 +1571,7 @@ class PromptEngineTests(unittest.TestCase):
             "Rauschen entfernen",
             "reduce background noise",
             "noise reduction",
+            "Audio-Rauschen reduzieren",
             "denoise audio",
         ):
             with self.subTest(prompt=prompt):
