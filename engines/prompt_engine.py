@@ -215,9 +215,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Cinematic letterbox: feste schwarze Balken oben und unten.
     cinematic_bars_requested = _matches(text, (
-        r"\\b(?:cinematic|film)\\s+(?:black\\s+)?bars?\\b",
-        r"\\bblack bars? (?:for|to) (?:a )?cinematic look\\b",
-        r"\\bletterbox(?:ing)?\\b",
+        r"\b(?:cinematic|film)\s+(?:black\s+)?bars?\b",
+        r"\bblack bars? (?:for|to) (?:a )?cinematic look\b",
+        r"\bletterbox(?:ing)?\b",
     ))
     if cinematic_bars_requested:
         add_video("Cinematic Letterbox-Balken", "drawbox=x=0:y=0:w=iw:h=ih*0.10:color=black:t=fill")
@@ -1022,20 +1022,20 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Festes FFT-Denoise-Preset für moderates Hintergrundrauschen.
     # Kein KI-Enhancement und kein Ersatz für saubere Aufnahmebedingungen.
     noise_reduction_requested = _matches(text, (
-        r"\\bhintergrundrauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
-        r"\\brauschen\\s+(?:reduzieren|entfernen|mindern)\\b",
-        r"\\b(?:noise reduction|reduce background noise|remove background noise|audio noise reduction)\\b",
-        r"\\b(?:audio|ton)\\s+(?:rauschen|noise)\\s+(?:reduzieren|entfernen|mindern|reduce|remove)\\b",
-        r"\\bdenoise audio\\b",
+        r"\bhintergrundrauschen\s+(?:reduzieren|entfernen|mindern)\b",
+        r"\brauschen\s+(?:reduzieren|entfernen|mindern)\b",
+        r"\b(?:noise reduction|reduce background noise|remove background noise|audio noise reduction)\b",
+        r"\b(?:audio|ton)\s+(?:rauschen|noise)\s+(?:reduzieren|entfernen|mindern|reduce|remove)\b",
+        r"\bdenoise audio\b",
     ))
     if noise_reduction_requested:
         add_audio("Moderate FFT-Rauschminderung", "afftdn=nf=-25:tn=1")
 
     # Dezentes, festes Echo-Preset (kein frei parametrisierter Filtergraph).
     echo_requested = _matches(text, (
-        r"\\b(?:echo|hall|reverb)\\s+(?:hinzufügen|hinzufuegen|erzeugen|add|apply)\\b",
-        r"\\b(?:echo effect|echo preset|subtle echo)\\b",
-        r"\\b(?:mit|with)\\s+(?:einem?\\s+)?(?:echo|hall)\\b",
+        r"\b(?:echo|hall|reverb)\s+(?:hinzufügen|hinzufuegen|erzeugen|add|apply)\b",
+        r"\b(?:echo effect|echo preset|subtle echo)\b",
+        r"\b(?:mit|with)\s+(?:einem?\s+)?(?:echo|hall)\b",
     ))
     if echo_requested:
         add_audio("Dezenter Echoeffekt", "aecho=0.8:0.88:60:0.4")
@@ -1153,7 +1153,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Funktionen, die echte KI oder weitere Module benötigen.
     unsupported_rules = (
-        (r"\\b(?:echo|hall|reverb)\\b.*\\b(?:entfernen|reduzieren|remove|reduce|cancel)\\b|\\b(?:echo|hall) cancellation\\b", "Echo- oder Hallentfernung"),
+        (r"\b(?:echo|hall|reverb)\b.*\b(?:entfernen|reduzieren|remove|reduce|cancel)\b|\b(?:echo|hall) cancellation\b", "Echo- oder Hallentfernung"),
         (r"\bwidebody\b|\bfahrzeug.?styling\b", "Fahrzeugkarosserie per KI verändern"),
         (r"\b(?:hintergrund|background)\b.*\b(?:entfernen|löschen|loeschen|ersetzen|austauschen|remove|replace|swap)\b|\b(?:entferne|entfern|lösche|loesche|ersetze|tausche)\b.*\b(?:hintergrund|background)\b", "Hintergrund entfernen oder ersetzen"),
         (r"\blippen.?sync\b|\blip sync\b|\blippensynchron\b", "Lippensynchronisation"),
