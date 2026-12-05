@@ -1565,6 +1565,20 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_fixed_noise_reduction_preset_is_allowlisted_and_recognized(self):
+        for prompt in (
+            "Hintergrundrauschen reduzieren",
+            "Rauschen entfernen",
+            "reduce background noise",
+            "noise reduction",
+            "denoise audio",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("afftdn=nf=-25:tn=1", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
+
     def test_fixed_treble_presets_are_recognized_and_conflicts_rejected(self):
         boost = parse_prompt("Höhen verstärken")
         self.assertEqual(boost["status"], "ready")
