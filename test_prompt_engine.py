@@ -1556,5 +1556,17 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "unsupported")
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
+    def test_fixed_bass_presets_are_recognized_and_conflicts_rejected(self):
+        boost = parse_prompt("Bass verstärken")
+        self.assertEqual(boost["status"], "ready")
+        self.assertIn("bass=g=4.5:f=100:width_type=q:width=1", boost["audio_filters"])
+        reduce = parse_prompt("weniger Bass")
+        self.assertEqual(reduce["status"], "ready")
+        self.assertIn("bass=g=-4:f=100:width_type=q:width=1", reduce["audio_filters"])
+        conflict = parse_prompt("Bass boost und Bass reduzieren")
+        self.assertEqual(conflict["status"], "partial")
+        self.assertIn("Widersprüchliche Bass-Anweisungen", conflict["unsupported"])
+        self.assertFalse(any(item.startswith("bass=") for item in conflict["audio_filters"]))
+
 if __name__ == "__main__":
     unittest.main()
