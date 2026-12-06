@@ -762,7 +762,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
     # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
     horizontal_mirror_requested = _matches(text, (
-        r"\bhorizontal spiegeln\b",
+        r"\bhorizontal(?:\s+(?:und|and)\s+vertikal)? spiegeln\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal und vertikal\b",
         r"\bspiegle? (?:das )?(?:video )?horizontal\b",
         r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\b",
         r"\bspiegeln (?:von )?links nach rechts\b",
