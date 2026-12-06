@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from engines.subtitle_engine import (
-    build_ass, build_karaoke_ass, build_subtitle_preview_text,
+    build_ass, build_karaoke_ass, build_subtitle_preview_text, edit_subtitle_cue,
     parse_srt, parse_vtt, remap_srt_to_timeline, write_ass,
 )
 
@@ -162,6 +162,39 @@ class ASSTests(unittest.TestCase):
                 self.skipTest("Symlinks are not supported")
             with self.assertRaisesRegex(ValueError, "reguläre"):
                 write_ass(link, root / "link.ass")
+
+
+    def test_manually_edits_vtt_word_and_atomically_normalizes_to_srt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "words.vtt"
+            source.write_text(
+                "WEBVTT\\n\\n00:00:00.100 --> 00:00:00.400\\nHello\\n\\n"
+                "00:00:00.500 --> 00:00:00.900\\nworld\\n",
+                encoding="utf-8",
+            )
+            edited = edit_subtitle_cue(
+                source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+            )
+            self.assertEqual(edited.suffix, ".srt")
+            self.assertFalse(source.exists())
+            cues = parse_srt(edited.read_text(encoding="utf-8"))
+            self.assertEqual(cues[0].text, "Hallo")
+            self.assertEqual((cues[0].start_ms, cues[0].end_ms), (120, 450))
+
+    def test_manual_edit_rejects_overlap_without_changing_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "words.srt"
+            source.write_text(
+                "1\\n00:00:00,000 --> 00:00:01,000\\nOne\\n\\n"
+                "2\\n00:00:01,100 --> 00:00:02,000\\nTwo\\n",
+                encoding="utf-8",
+            )
+            original = source.read_bytes()
+            with self.assertRaisesRegex(ValueError, "überlappen"):
+                edit_subtitle_cue(
+                    source, 2, "00:00:00.500", "00:00:01.500", "Two"
+                )
+            self.assertEqual(source.read_bytes(), original)
 
 
 if __name__ == "__main__":
