@@ -1065,6 +1065,42 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(self.output.exists())
 
+    async def test_render_rejects_missing_expected_audio_stream(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "erwartete Audiospur fehlt"):
+                await render_video(
+                    self.source,
+                    self.output,
+                    expected_audio=True,
+                )
+
+        self.assertFalse(self.output.exists())
+
+    async def test_render_rejects_non_boolean_expected_audio_contract(self):
+        with self.assertRaisesRegex(ValueError, "expected_audio muss bool"):
+            await render_video(
+                self.source,
+                self.output,
+                expected_audio=1,
+            )
+
     async def test_render_accepts_output_without_audio_when_removal_requested(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
