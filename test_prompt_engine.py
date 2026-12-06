@@ -538,6 +538,9 @@ class PromptEngineTests(unittest.TestCase):
             ("Not louder, quieter instead", "volume=0.7"),
             ("Nicht leiser, sondern lauter", "volume=1.5"),
             ("Don't make it louder, make it quieter", "volume=0.7"),
+            ("Don't make it quieter, make it louder", "volume=1.5"),
+            ("Do not make it quieter, make it louder", "volume=1.5"),
+            ("No quieter, louder instead", "volume=1.5"),
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
