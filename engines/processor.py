@@ -74,6 +74,25 @@ def _validate_generated_video_duration(metadata: Any) -> float:
     return duration
 
 
+def _validate_generated_video_aspect_ratio(
+    width: int, height: int, expected_ratio: str
+) -> None:
+    """Reject generated clips whose actual display geometry contradicts the request."""
+    supported_ratios = {
+        "9:16": 9 / 16,
+        "16:9": 16 / 9,
+        "1:1": 1.0,
+    }
+    expected = supported_ratios.get(expected_ratio)
+    if expected is None:
+        raise RuntimeError("Agnes lieferte ein nicht unterstütztes Ziel-Seitenverhältnis.")
+    actual = width / height
+    if not math.isclose(actual, expected, rel_tol=0.02, abs_tol=0.0):
+        raise RuntimeError(
+            "Agnes lieferte ein Video mit falschem Seitenverhältnis."
+        )
+
+
 def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
     if not isinstance(metadata, dict):
         raise RuntimeError("FFprobe lieferte ungültige Ausgabemetadaten.")
@@ -297,6 +316,9 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 raise RuntimeError(
                     "Agnes lieferte ungültige oder übergroße Videodimensionen."
                 )
+            _validate_generated_video_aspect_ratio(
+                generated_width, generated_height, aspect_ratio
+            )
             return str(generated_file)
         except BaseException:
             # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
