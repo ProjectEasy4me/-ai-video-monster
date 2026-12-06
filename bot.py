@@ -76,7 +76,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         + "Dein Auftrag wird automatisch verarbeitet.\n\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
-        "Mit /analyze analysierst du Szenenwechsel im zuletzt gesendeten Video.\n"
+        "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -208,7 +208,7 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Filter/FPS werden nicht stillschweigend ignoriert.\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
-        "Mit /analyze erkennst du lokale Szenenwechsel im vorgemerkten Video."
+        "Mit /analyze erhältst du lokale Szenen-Segmente, Vorschaubilder und einen TikTok-Schnittplan."
     )
 
 
