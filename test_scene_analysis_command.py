@@ -110,7 +110,14 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze, \
                  patch.object(
                      bot, "create_scene_previews",
-                     new=AsyncMock(return_value={"previews": [], "tiktok_plan": plan}),
+                     new=AsyncMock(return_value={
+                         "previews": [],
+                         "segments": [{
+                             "index": 1, "start_seconds": 0.0,
+                             "end_seconds": 1.0, "duration_seconds": 1.0,
+                         }],
+                         "tiktok_plan": plan,
+                     }),
                  ), patch.object(bot, "format_tiktok_cut_plan", return_value="Plan"), \
                  patch.object(
                      bot, "export_tiktok_video",
