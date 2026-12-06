@@ -369,6 +369,30 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             "format": {"duration": "5.14", "format_name": "mov,mp4,m4a"},
         }
 
+    async def test_rejects_subtitle_cues_beyond_rendered_timeline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            subtitle = root / "captions.srt"
+            source.write_bytes(b"source")
+            subtitle.write_text(
+                "1\n00:00:30,000 --> 00:00:31,000\nToo late\n",
+                encoding="utf-8",
+            )
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(return_value=self._source_metadata()),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", new=AsyncMock()
+            ) as run:
+                with self.assertRaisesRegex(ValueError, "Ausgabelänge"):
+                    await scene_analysis.export_tiktok_video(
+                        source, self._plan(), root / "result.mp4",
+                        subtitle_path=subtitle,
+                    )
+                run.assert_not_awaited()
+            self.assertEqual(list(root.glob("*.subtitles.ass")), [])
+
     async def test_renders_validated_portrait_mp4_with_audio_and_atomic_publish(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
