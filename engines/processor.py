@@ -57,18 +57,27 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
 
 
 
+def _is_attached_picture(stream: dict[str, Any]) -> bool:
+    """Identify FFprobe cover-art streams, which are video-coded but not motion."""
+    disposition = stream.get("disposition")
+    if not isinstance(disposition, dict):
+        return False
+    value = disposition.get("attached_pic", 0)
+    return value is True or value == 1 or value == "1"
+
+
+def _active_video_streams(metadata: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return motion-video streams while excluding embedded cover artwork."""
+    return [
+        stream
+        for stream in metadata.get("streams", [])
+        if stream.get("codec_type") == "video" and not _is_attached_picture(stream)
+    ]
+
+
 def _select_primary_video_stream(metadata: dict[str, Any]) -> dict[str, Any]:
     """Select the sole real video stream, ignoring attached cover-art images."""
-    streams = metadata.get("streams", [])
-    video_streams = [
-        stream
-        for stream in streams
-        if stream.get("codec_type") == "video"
-        and not (
-            isinstance(stream.get("disposition"), dict)
-            and stream["disposition"].get("attached_pic") == 1
-        )
-    ]
+    video_streams = _active_video_streams(metadata)
     if not video_streams:
         raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
     if len(video_streams) != 1:
@@ -326,11 +335,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 await probe_video(generated_file)
             )
             _validate_generated_video_duration(generated_metadata)
-            generated_video_streams = [
-                stream
-                for stream in generated_metadata["streams"]
-                if stream.get("codec_type") == "video"
-            ]
+            generated_video_streams = _active_video_streams(generated_metadata)
             if not generated_video_streams:
                 raise RuntimeError(
                     "Agnes lieferte eine Datei ohne gültigen Videostream."
