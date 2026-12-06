@@ -567,12 +567,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Audio- und Video-Fades getrennt erkennen und gegensätzliche
     # Ein-/Ausblendungen desselben Mediums nicht stillschweigend kombinieren.
     audio_fade_requested = _matches(text, (
+        r"\bton(?:\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+)?einblenden\b",
+        r"\b(?:audio|sound)\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+fade[- ]?in\b",
         r"\bton einblenden\b",
         r"\baudio fade[- ]?in\b",
         r"\bsound fade[- ]?in\b",
         r"\bton fade[- ]?in\b",
     ))
     explicit_video_fade = _matches(text, (
+        r"\bvideo\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+einblenden\b",
         r"\bvideo fade[- ]?in\b",
         r"\bvideo einblenden\b",
         r"\bsanft einblenden\b",
