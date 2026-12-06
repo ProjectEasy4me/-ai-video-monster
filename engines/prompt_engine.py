@@ -1114,14 +1114,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Festes Telefonband-Preset: begrenzt Sprache auf einen schmalen Frequenzbereich.
     # Das ist ein klassischer EQ-Effekt, keine Sprachsynthese oder KI-Stimmenbearbeitung.
     telephone_effect_negated = _matches(text, (
-        r"\\b(?:kein(?:en|e)?|nicht|ohne)\\s+(?:telefon|telephone|phone)(?:-?(?:filter|effekt|sound))?\\b",
-        r"\\b(?:no|not|without|don't|do not)\\s+(?:add\\s+)?(?:a\\s+)?(?:telephone|phone)\\s+(?:filter|effect)\\b",
+        r"\b(?:kein(?:en|e)?|nicht|ohne)\s+(?:telefon|telephone|phone)(?:-?(?:filter|effekt|sound))?\b",
+        r"\b(?:no|not|without|don't|do not)\s+(?:add\s+)?(?:a\s+)?(?:telephone|phone)\s+(?:filter|effect)\b",
     ))
     telephone_effect_requested = _matches(text, (
-        r"\\b(?:telefon|telephone|phone)(?:-?(?:filter|effekt|effect|sound))\\b",
-        r"\\b(?:wie|klingt wie|sound like)\\s+(?:am\\s+)?(?:telefon|telephone|phone)\\b",
-        r"\\b(?:telephone|phone)\\s+(?:voice|call)\\s+(?:effect|sound)\\b",
-        r"\\btelefonstimme\\b",
+        r"\b(?:telefon|telephone|phone)(?:-?(?:filter|effekt|effect|sound))\b",
+        r"\b(?:wie|klingt wie|sound like)\s+(?:am\s+)?(?:telefon|telephone|phone)\b",
+        r"\b(?:telephone|phone)\s+(?:voice|call)\s+(?:effect|sound)\b",
+        r"\btelefonstimme\b",
     )) and not telephone_effect_negated
     if telephone_effect_requested:
         add_audio("Telefonband-Effekt (festes EQ-Preset)", "highpass=f=300")
