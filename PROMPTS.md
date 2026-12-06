@@ -131,3 +131,8 @@ Nach dem Agnes-Download vergleicht die Qualitätsprüfung die tatsächlichen ffp
 ### Bildratenprüfung für generierte Videos
 
 Wenn FFprobe eine durchschnittliche Bildrate ausweist, wird sie als rationale Zahl ausgewertet (zum Beispiel 24/1 oder 24000/1001). Ungültige, nicht endliche, unter 1 FPS oder über 120 FPS liegende Werte führen zum Abbruch. Fehlende optionale Bildraten-Metadaten bleiben kompatibel; die übrigen Prüfungen von Videodauer, Dimensionen und Seitenverhältnis gelten weiterhin.
+
+
+### Vollständige HTTP-Antwort beim Agnes-Video-Download
+
+Der Video-Download akzeptiert nur HTTP 200. Eine partielle HTTP-206-Antwort wird bereits vor dem Lesen des Bodys verworfen, da ohne angeforderte Byte-Range kein vollständiges Video garantiert ist. So kann auch eine in sich konsistente, aber nur teilweise gelieferte Datei nicht versehentlich als fertiges Artefakt veröffentlicht werden.
