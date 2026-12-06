@@ -480,7 +480,7 @@ async def export_tiktok_video(
         isinstance(transition_seconds, bool)
         or not isinstance(transition_seconds, (int, float))
         or not math.isfinite(float(transition_seconds))
-        or not 0 <= float(transition_seconds) <= 0.5
+        or not 0 <= float(transition_seconds) <= 0.18
     ):
         raise ValueError("Die TikTok-Übergangsdauer ist ungültig.")
     transition_seconds = float(transition_seconds)
@@ -652,6 +652,16 @@ async def export_tiktok_video(
     )
     if expected_output_duration <= 0:
         raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
+    audio_target_mbps = 0.16 if audio_streams else 0.0
+    size_budget_mbps = (
+        max_output_bytes * 8 * 0.86 / expected_output_duration / 1_000_000
+        - audio_target_mbps
+    )
+    target_video_mbps = min(
+        5.0 if width == 720 else 8.0,
+        max(0.8, size_budget_mbps),
+    )
+    target_video_bitrate = f"{target_video_mbps:.2f}M"
     command = [
         FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source_raw.resolve()),
@@ -664,7 +674,8 @@ async def export_tiktok_video(
         command.append("-an")
     command.extend([
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21" if width == 720 else "20",
-        "-maxrate", video_bitrate, "-bufsize", "10M" if width == 720 else "16M",
+        "-b:v", target_video_bitrate, "-maxrate", target_video_bitrate,
+        "-bufsize", "10M" if width == 720 else "16M",
         "-r", "30", "-fps_mode", "cfr", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", "-t", f"{expected_output_duration:.3f}",
         "-f", "mp4", str(temporary),
