@@ -64,14 +64,23 @@ def align_transcript_words(
         pairs: list[tuple[int, int]] = []
         if tag == "equal":
             pairs = list(zip(range(a0, a1), range(b0, b1)))
-        elif tag == "replace" and a1 - a0 == b1 - b0:
-            pairs = [
-                (a0 + offset, b0 + offset)
-                for offset in range(a1 - a0)
-                if SequenceMatcher(
-                    a=left[a0 + offset], b=right[b0 + offset], autojunk=False
-                ).ratio() >= float(minimum_similarity)
-            ]
+        elif tag == "replace":
+            cursor = b0
+            for caption_index in range(a0, a1):
+                candidates = [
+                    (
+                        SequenceMatcher(
+                            a=left[caption_index], b=right[index], autojunk=False
+                        ).ratio(),
+                        index,
+                    )
+                    for index in range(cursor, b1)
+                ]
+                if candidates:
+                    score, best_index = max(candidates)
+                    if score >= float(minimum_similarity):
+                        pairs.append((caption_index, best_index))
+                        cursor = best_index + 1
         for _caption_index, spoken_index in pairs:
             word = spoken[spoken_index]
             if word.end_seconds > word.start_seconds:
