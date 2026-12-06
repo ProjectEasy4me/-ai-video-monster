@@ -139,7 +139,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             ):
                 await bot.analyze_video(update, context)
             response = message.status_message.edit_text.await_args.args[0]
-            self.assertIn("konnte nicht abgeschlossen werden", response)
+            self.assertIn("konnte nicht vollständig abgeschlossen werden", response)
             self.assertNotIn("secret ffmpeg stderr", response)
 
 
