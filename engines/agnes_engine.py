@@ -215,6 +215,21 @@ def _download(url: str, destination: Path):
                     raise ValueError(
                         "Agnes-Video-Download lieferte statt Videodaten eine Fehlerantwort."
                     )
+                # Reject explicit non-video media types before reading a
+                # potentially very large response. Generic binary types are
+                # common for signed CDN URLs and remain supported.
+                if media_type and not (
+                    media_type.startswith("video/")
+                    or media_type in (
+                        "application/mp4",
+                        "application/octet-stream",
+                        "application/x-mp4",
+                        "binary/octet-stream",
+                    )
+                ):
+                    raise ValueError(
+                        "Agnes-Video-Download lieferte einen nicht unterstützten Dateityp."
+                    )
             header_values = getattr(response.headers, "get_all", None)
             if callable(header_values):
                 content_lengths = header_values("Content-Length") or []
