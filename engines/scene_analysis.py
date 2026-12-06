@@ -280,7 +280,7 @@ def build_tiktok_cut_plan(
         end = float(segment["end_seconds"])
         available = end - start
         clip_duration = min(available, 2.5, target_duration - elapsed)
-        if clip_duration < 0.25:
+        if clip_duration < 0.60:
             continue
         role = "Hook" if not selections else "Hauptszene"
         selections.append({
@@ -539,7 +539,13 @@ async def export_tiktok_video(
             or abs((timeline_end - timeline_start) - duration) > 0.02
         ):
             raise ValueError("Der TikTok-Schnittplan enthält überlappende oder inkonsistente Schnitte.")
-        normalized.append((start, min(end, source_duration)))
+        clipped_end = min(end, source_duration)
+        if any(
+            start < prior_end - 0.001 and clipped_end > prior_start + 0.001
+            for prior_start, prior_end in normalized
+        ):
+            raise ValueError("Der TikTok-Schnittplan enthält überlappende Quellintervalle.")
+        normalized.append((start, clipped_end))
         expected_timeline_start = timeline_end
 
     plan_duration = plan.get("target_duration_seconds")
