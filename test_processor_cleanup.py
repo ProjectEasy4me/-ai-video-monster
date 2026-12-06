@@ -732,7 +732,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             try:
                 import engines.agnes_engine as agnes
                 with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
-                    with self.assertRaisesRegex(PermanentJobError, "Widersprüchliche Ausgabeauflösungen"):
+                    with self.assertRaisesRegex(PermanentJobError, "Videodauer"):
                         await processor.process_video_job({
                             "id": "t2v-duration-conflict",
                             "prompt": "Erstelle ein Video mit Dauer 6 Sekunden und Länge 8 Sekunden im Format 16:9",
