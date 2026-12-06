@@ -37,7 +37,10 @@ from engines.scene_analysis import (
 from engines.subtitle_engine import (
     build_ass, build_subtitle_preview_text, parse_subtitles, edit_subtitle_cue,
 )
-from engines.speech_alignment import (\n    align_transcript_words, transcribe_local_words, write_word_vtt,\n)\nfrom engines.whisper_cpp import transcribe_whisper_cpp_with_fallback
+from engines.speech_alignment import (
+    align_transcript_words, transcribe_local_words, write_word_vtt,
+)
+from engines.whisper_cpp import transcribe_whisper_cpp_with_fallback
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
