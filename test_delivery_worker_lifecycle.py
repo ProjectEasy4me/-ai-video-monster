@@ -77,6 +77,69 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(cleaned_before_retry[0])
             compressed.unlink()
 
+    async def test_compression_cancellation_stops_ffprobe_and_cleans_artifact(self):
+        import tempfile
+        from pathlib import Path
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            probe_started = asyncio.Event()
+            state = {"terminated": False, "killed": False, "waited": False}
+
+            class FakeFfmpeg:
+                returncode = 0
+
+                async def communicate(self):
+                    return b"", b""
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+
+            class BlockingProbe:
+                returncode = 0
+
+                async def communicate(self):
+                    probe_started.set()
+                    await asyncio.Event().wait()
+
+                def terminate(self):
+                    state["terminated"] = True
+
+                def kill(self):
+                    state["killed"] = True
+
+                async def wait(self):
+                    state["waited"] = True
+                    return 0
+
+            probe = BlockingProbe()
+
+            async def spawn(*command, **kwargs):
+                if command[0] == "ffprobe":
+                    return probe
+                Path(command[-1]).write_bytes(b"v" * 2048)
+                return FakeFfmpeg()
+
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ):
+                task = asyncio.create_task(compress_for_delivery(source))
+                await asyncio.wait_for(probe_started.wait(), timeout=1)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, timeout=1)
+
+            self.assertTrue(state["terminated"])
+            self.assertTrue(state["waited"])
+            self.assertFalse(state["killed"])
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
+
     async def test_stopped_worker_can_be_started_again(self):
         worker = DeliveryWorker(sender=AsyncMock())
 
