@@ -519,7 +519,14 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("volume=0.8", result["audio_filters"])
 
     def test_explicit_volume_and_bare_relative_direction_conflict(self):
-        for prompt in ("Lautstärke auf 80 Prozent und lauter", "Volume 80 percent and quieter"):
+        for prompt in (
+            "Lautstärke auf 80 Prozent und lauter",
+            "Lautstärke auf 80 Prozent und mach lauter",
+            "Lautstärke auf 80 Prozent und mach leiser",
+            "Volume 80 percent and louder",
+            "Volume 80 percent and make it louder",
+            "Volume 80 percent and make it quieter",
+        ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertIn("Expliziter Lautstärkewert", " ".join(result["unsupported"]))
