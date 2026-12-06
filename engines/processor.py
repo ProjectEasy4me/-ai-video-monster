@@ -6,6 +6,7 @@ import os
 import re
 import uuid
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,21 @@ def _validate_generated_video_duration(metadata: Any) -> float:
     if not math.isfinite(duration) or not 0 < duration <= 600:
         raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
     return duration
+
+
+def _validate_generated_video_frame_rate(stream: dict[str, Any]) -> None:
+    """Validate an FFprobe average frame rate when the provider exposes it."""
+    if "avg_frame_rate" not in stream:
+        return
+    raw_rate = stream["avg_frame_rate"]
+    if not isinstance(raw_rate, (str, int, float)) or isinstance(raw_rate, bool):
+        raise RuntimeError("Agnes lieferte eine ungültige Bildrate.")
+    try:
+        rate = float(Fraction(str(raw_rate)))
+    except (ValueError, ZeroDivisionError, OverflowError):
+        raise RuntimeError("Agnes lieferte eine ungültige Bildrate.")
+    if not math.isfinite(rate) or not 1.0 <= rate <= 120.0:
+        raise RuntimeError("Agnes lieferte eine nicht unterstützte Bildrate.")
 
 
 def _validate_generated_video_aspect_ratio(
@@ -319,6 +335,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             _validate_generated_video_aspect_ratio(
                 generated_width, generated_height, aspect_ratio
             )
+            _validate_generated_video_frame_rate(generated_stream)
             return str(generated_file)
         except BaseException:
             # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
