@@ -11,7 +11,9 @@ Telegram-Bot für lokale Videobearbeitung mit FFmpeg und optionaler externer Tex
 - Begrenzte Wiederholungen, Abbruch- und Aufräumlogik
 - Automatisierte Tests über GitHub Actions
 - Lokale Szenenwechsel-Analyse mit FFmpeg (ohne externe KI-API)
-- SRT-Untertitel mit sicherer ASS-Erzeugung, TikTok-Stilen, Positionen und Animationen
+- SRT-/WebVTT-Untertitel mit sicherer ASS-Erzeugung, TikTok-Stilen, Positionen und Animationen
+- Optionale lokale Whisper-Worterkennung, Audio-Zeitmarken und manuelle Untertitelkorrektur
+- Visuelle Untertitelvorschau mit echtem FFmpeg-Render
 
 Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PROMPTS.md). Noch nicht implementierte KI-Funktionen werden nicht als erfolgreich ausgegeben.
 
@@ -39,6 +41,18 @@ Sende bis zu fünf Sprachfassungen als Telegram-Dokumente mit .srt- oder .vtt-En
 Mit /subtitles bold center word-pop de karaoke konfigurierst du Stil (tiktok, bold, minimal), Position (bottom, center, top), Animation (none, fade, pop, word-pop), Sprache und Karaoke-Hervorhebung. Für eine normale Untertitelspur ersetze karaoke durch plain. Beispiel für Englisch: /subtitles tiktok bottom word-pop en karaoke, danach die englische SRT- oder VTT-Datei senden. WebVTT und SRT-Cue-Zeiten werden auf die ausgewählten Szenen abgebildet; Material aus verworfenen Szenen wird ausgelassen und Crossfade-Überlappungen werden eingerechnet. Karaoke-Hervorhebung verteilt die Cue-Zeit deterministisch auf Wörter anhand ihrer Zeichenlänge; ohne explizite Wortzeitmarken ist dies eine zeitliche Näherung, keine automatische Spracherkennung oder KI-Transkription.
 
 Der Renderer erzeugt ASS selbst aus validierten SRT-/VTT-Inhalten; fremde ASS-Dateien oder frei definierte ASS-Filter werden nicht ausgeführt. Die ASS-Datei wird temporär erzeugt und nach erfolgreichem Rendern oder Abbruch entfernt. FFmpeg erhält nur einen lokal generierten ASS-Pfad; der MP4-Export behält die 45-MiB-Größenbegrenzung und atomare Veröffentlichung. Automatische KI-Übersetzung ist nicht enthalten: Für jede Sprache wird eine passende übersetzte Untertiteldatei benötigt.
+
+### Lokale Worterkennung, Alignment und Korrektur
+
+Optional kann ein bereits lokal gespeichertes faster-whisper-Modell verwendet werden. Installiere faster-whisper bei Bedarf separat und setze in der lokalen `.env` `MONSTER_WHISPER_MODEL=/absoluter/pfad/zum/lokalen/modellordner` sowie optional `MONSTER_WHISPER_CPU_THREADS=2` (zulässig: 1–4). Das Modell muss bereits auf dem Gerät vorhanden sein; der Bot lädt niemals Modelle herunter und kontaktiert keine externe KI-API. Die Verarbeitung läuft auf CPU mit INT8, ist auf 512 MiB Quelldatei und zehn Minuten Video begrenzt und stoppt kooperativ zwischen erkannten Segmenten bei Abbruch. Die optionale Abhängigkeit ist absichtlich nicht Teil der Standardinstallation.
+
+- `/subtitle-align de` erkennt Wörter lokal und exportiert eine WebVTT-Datei mit echten Audio-Wortzeitmarken. Wenn bereits eine Untertitelspur für dieselbe Sprache bereitliegt, werden deren Wörter monoton und konservativ an die erkannten Audio-Wörter ausgerichtet; nicht sicher zuordenbare Wörter erhalten keine erfundenen Zeitstempel.
+- Der Wortspur-Export ist auf 500 Wörter/Cues begrenzt, passend zur sicheren ASS-Renderergrenze. Für längere Texte bitte in Abschnitte teilen.
+- `/subtitle-preview 1.5` rendert bei 1,5 Sekunden ein echtes JPEG mit eingebrannten Untertiteln. Die Vorschau ist auf 2 MiB begrenzt und temporäre ASS-/Bilddateien werden aufgeräumt.
+- `/subtitle-edit de 3 00:00:02.100 00:00:02.650 Korrigierter Text` ändert Cue 3. Die Datei wird validiert, atomar als SRT gespeichert und bei ungültigen oder überlappenden Zeiten nicht verändert.
+- `/subtitles bold center word-pop de karaoke` steuert Stil und Wortanimation. Für Wortspuren nutzt der Renderer die tatsächlichen WebVTT-Cue-Zeiten statt der Zeichenlängen-Näherung.
+
+Die automatische Worterkennung liefert Audio-Wortzeitmarken. Das Alignment einer vorhandenen Untertiteldatei ist eine konservative Text-/Zeitzuordnung und kein proprietärer neuronaler Forced-Alignment-Dienst. Bei abweichendem gesprochenem Text werden unsichere Treffer ausgelassen und müssen manuell korrigiert werden.
 
 
 ## Installation (Termux)
@@ -73,7 +87,10 @@ Niemals echte Tokens oder API-Schlüssel committen oder in Issues/Chats posten.
 - `/start` – Einstieg und Bedienhinweise
 - `/status` – eigene Jobs und Zustellstatus
 - `/health` – Laufzeitstatus der Worker, Datenbank und Speicherplatz
-- `/analyze` – Szenenwechsel des zuletzt gesendeten Videos lokal analysieren (optional mit Schwellenwert, z. B. `/analyze 0.45`)
+- `/analyze` – Szenenwechsel des zuletzt gesendeten Videos lokal analysieren und TikTok rendern
+- `/subtitle-align [Sprache]` – lokale Whisper-Worterkennung und Alignment mit vorhandenen Untertiteln
+- `/subtitle-preview [Sekunde]` – visuelle FFmpeg-Untertitelvorschau
+- `/subtitle-edit SPRACHE NUMMER START ENDE TEXT` – Untertitel-Cue manuell korrigieren
 - `/cancel` – laufenden/eigenen Auftrag abbrechen
 
 ## GitHub Actions
