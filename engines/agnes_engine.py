@@ -363,12 +363,16 @@ async def generate_video(
 
     logger.info("Agnes-Videoauftrag wird erstellt: %s", model)
 
+    # The caller's timeout covers submission as well as status polling. Bound
+    # the potentially blocking creation request by the same overall deadline.
+    started = time.monotonic()
     created = await asyncio.to_thread(
         _request,
         "POST",
         create_url,
         key,
         payload,
+        min(90.0, float(timeout)),
     )
 
     if not isinstance(created, dict):
@@ -387,7 +391,6 @@ async def generate_video(
         })
     )
 
-    started = time.monotonic()
     poll_delay = 8.0
 
     while True:
