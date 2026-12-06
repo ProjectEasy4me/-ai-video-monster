@@ -1168,8 +1168,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             r"\bgeschwindigkeit\b", r"\bspeed\b",
         ))
         mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or implicit_percent_audio_edit or _matches(text, (
-            r"\bton lauter\b", r"\blauter machen\b",
-            r"\bton leiser\b", r"\bleiser machen\b",
+            r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
+            r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
             r"\bvolume up\b", r"\bvolume down\b",
         )))
         if mute_conflicts_with_audio_edits:
