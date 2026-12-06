@@ -56,3 +56,7 @@ Echte Objekt-/Karosserieänderungen und Hintergrundersetzung sind ebenfalls kein
 ## Text-zu-Video
 
 Text-zu-Video benötigt eine eingerichtete `AGNES_API_KEY` und die ausdrückliche lokale Freigabe `AGNES_ALLOW_PAID=true`. Standardmäßig ist externe Generierung aus Kostenschutz deaktiviert – auch wenn ein API-Schlüssel vorhanden ist. Die Freigabe ist kein Gratis-Modus; prüfe vorher die Anbieterbedingungen. Ohne diese Freigabe bleibt lokale Videobearbeitung verfügbar.
+
+### Zeitraffer und Video-Fades
+
+Video-Fade-in und Fade-out werden nach der Geschwindigkeitsanpassung angewendet. Dadurch beziehen sich Startzeitpunkt und Dauer auf die tatsächliche Ausgabelaufzeit und ein Fade-out endet auch bei Zeitraffer am Clip-Ende.
