@@ -555,6 +555,20 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if _matches(text, (r"\bretro[- ]?look\b", r"\bsepia retro\b")):
             add_video("Sepia-Retro-Vignette", "vignette")
 
+    # Kontrastreiche Noir-Optik: Schwarz-Weiß mit dezenter Kontraststeigerung.
+    noir_requested = _matches(text, (
+        r"\bfilm noir\b",
+        r"\bnoir[- ]?look\b",
+        r"\bnoir stil\b",
+    ))
+    if noir_requested and requested_color_looks:
+        unsupported.append("Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden")
+        recognized.append("Widersprüchliche Film-Noir-/Farblook-Anforderung erkannt")
+    elif noir_requested:
+        add_video("Film-Noir-Schwarz-Weiß", "hue=s=0")
+        add_video("Film-Noir-Kontrast", "eq=contrast=1.20")
+        add_video("Film-Noir-Vignette", "vignette")
+
     # Horizontal spiegeln
     if _matches(text, (
         r"\bhorizontal\b.*\bspiegeln\b",
