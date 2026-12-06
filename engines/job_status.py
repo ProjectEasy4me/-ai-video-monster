@@ -134,7 +134,7 @@ def format_job_summary(summary: dict[str, dict[str, int]]) -> str:
         value = source.get(key, 0)
         return value if type(value) is int and value >= 0 else 0
 
-    return "\\n".join([
+    return "\n".join([
         "📊 Auftragsübersicht:",
         f"⏳ Wartend: {count(jobs, 'queued')}",
         f"⚙️ In Bearbeitung: {count(jobs, 'processing')}",
