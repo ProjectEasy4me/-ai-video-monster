@@ -662,6 +662,12 @@ async def export_tiktok_video(
                 f"d={fade_length:.3f}[aout]"
             )
 
+    expected_output_duration = expected_timeline_start - (
+        transition_seconds * (len(normalized) - 1)
+    )
+    if expected_output_duration <= 0:
+        raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
+
     subtitle_ass: Path | None = None
     if subtitle_path is not None:
         subtitle_source = Path(subtitle_path)
@@ -670,21 +676,19 @@ async def export_tiktok_video(
             raise ValueError("Untertitel müssen eine reguläre SRT-Datei sein.")
         if subtitle_source.stat().st_size > 1 * 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
-        if subtitle_source.suffix.lower() == ".srt":
-            from engines.subtitle_engine import build_ass
-            subtitle_ass = output_raw.parent / f"{output_raw.stem}.{uuid.uuid4().hex}.subtitles.ass"
-            subtitle_ass.write_text(
-                build_ass(
-                    subtitle_source.read_bytes(), style=subtitle_style,
-                    position=subtitle_position, animation=subtitle_animation,
-                    language=subtitle_language,
-                ), encoding="utf-8"
-            )
-    expected_output_duration = expected_timeline_start - (
-        transition_seconds * (len(normalized) - 1)
-    )
-    if expected_output_duration <= 0:
-        raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
+        from engines.subtitle_engine import build_ass, parse_srt
+        subtitle_bytes = subtitle_source.read_bytes()
+        cues = parse_srt(subtitle_bytes)
+        if cues[-1].end_ms > round(expected_output_duration * 1000) + 100:
+            raise ValueError("Die Untertitel reichen über die TikTok-Ausgabelänge hinaus.")
+        subtitle_ass = output_raw.parent / f"{output_raw.stem}.{uuid.uuid4().hex}.subtitles.ass"
+        subtitle_ass.write_text(
+            build_ass(
+                subtitle_bytes, style=subtitle_style,
+                position=subtitle_position, animation=subtitle_animation,
+                language=subtitle_language,
+            ), encoding="utf-8"
+        )
     audio_target_mbps = 0.16 if audio_streams else 0.0
     size_budget_mbps = (
         max_output_bytes * 8 * 0.86 / expected_output_duration / 1_000_000
