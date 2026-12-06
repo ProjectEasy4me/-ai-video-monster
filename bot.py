@@ -32,7 +32,7 @@ from engines.scene_analysis import (
     format_scene_segments,
     format_tiktok_cut_plan,
 )
-from engines.subtitle_engine import parse_srt
+from engines.subtitle_engine import build_ass, parse_srt
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -82,11 +82,43 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
         "Sende optional eine .srt-Datei als Dokument, um Untertitel einzubrennen.\n"
+        "Mit /subtitles bold center pop de stellst du Stil, Position, Animation und Sprache ein.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
         "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut."
     )
+
+async def configure_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Set allowlisted subtitle presentation options for subsequent TikTok exports."""
+    if len(context.args) > 4:
+        await update.effective_message.reply_text(
+            "Nutzung: /subtitles [tiktok|bold|minimal] [bottom|center|top] [none|fade|pop] [de|en|...]\n"
+            "Beispiel: /subtitles bold center pop de"
+        )
+        return
+    current = context.user_data.get("subtitle_options", {})
+    values = {
+        "style": context.args[0].lower() if len(context.args) > 0 else current.get("style", "tiktok"),
+        "position": context.args[1].lower() if len(context.args) > 1 else current.get("position", "bottom"),
+        "animation": context.args[2].lower() if len(context.args) > 2 else current.get("animation", "fade"),
+        "language": context.args[3].lower() if len(context.args) > 3 else current.get("language", "und"),
+    }
+    try:
+        build_ass(
+            "1\n00:00:00,000 --> 00:00:01,000\nPreview",
+            **values,
+        )
+    except ValueError as exc:
+        await update.effective_message.reply_text(f"❌ {exc}")
+        return
+    context.user_data["subtitle_options"] = values
+    await update.effective_message.reply_text(
+        "✅ Untertitelprofil gespeichert: "
+        f"{values['style']} · {values['position']} · {values['animation']} · {values['language']}\n"
+        "Sende eine SRT-Datei und danach dein Video, dann /analyze."
+    )
+
 
 async def receive_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Stage a small SRT track for the next local TikTok render."""
@@ -232,6 +264,7 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 rendered = await export_tiktok_video(
                     source, assets["tiktok_plan"], render_path,
                     subtitle_path=context.user_data.get("subtitle_path"),
+                    **context.user_data.get("subtitle_options", {}),
                 )
                 with open(rendered["output_path"], "rb") as rendered_file:
                     await context.bot.send_video(
@@ -561,6 +594,9 @@ async def cancel(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     old_path = context.user_data.pop("video_path", None)
+    subtitle_path = context.user_data.pop("subtitle_path", None)
+    if subtitle_path:
+        remove_temporary_upload(subtitle_path, VIDEO_DIR)
     context.user_data.pop("prompt", None)
 
     cleanup_failed = bool(old_path) and not remove_temporary_upload(old_path, VIDEO_DIR)
@@ -721,6 +757,7 @@ def main():
     app.add_handler(CommandHandler("health", health))
     app.add_handler(CommandHandler("capabilities", capabilities))
     app.add_handler(CommandHandler("analyze", analyze_video))
+    app.add_handler(CommandHandler("subtitles", configure_subtitles))
     app.add_handler(MessageHandler(filters.Document.FileExtension("srt"), receive_subtitles))
 
     app.add_handler(
