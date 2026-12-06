@@ -1061,6 +1061,17 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_label, result["recognized"])
 
 
+    def test_negated_brightness_direction_does_not_apply_filter(self):
+        for prompt in ("Nicht heller machen", "Don't make it brighter", "Nicht abdunkeln", "Do not make it darker"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertFalse(any(item.startswith("eq=brightness=") for item in result["video_filters"]))
+
+    def test_negated_brightness_with_opposite_direction_applies_only_positive(self):
+        result = parse_prompt("Nicht heller, sondern dunkler")
+        self.assertIn("eq=brightness=-0.08", result["video_filters"])
+        self.assertNotIn("eq=brightness=0.08", result["video_filters"])
+
     def test_conflicting_brightness_directions_are_rejected(self):
         result = parse_prompt("Video heller und danach dunkler machen")
         self.assertEqual(result["status"], "partial")
