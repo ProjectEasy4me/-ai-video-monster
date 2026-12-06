@@ -433,9 +433,44 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 video_filters=["VIDEO_FADE_OUT_1S"],
             )
 
-        command_text = " ".join(commands[-1])
+        command = commands[-1]
+        command_text = " ".join(command)
         # 8 Sekunden Quellmaterial werden bei 2x zu 4 Sekunden Ausgabe.
+        # Der Fade muss nach setpts auf der 4-Sekunden-Ausgabetimeline laufen.
         self.assertIn("fade=t=out:st=3:d=1", command_text)
+        video_chain = command[command.index("-vf") + 1]
+        self.assertLess(video_chain.index("setpts=PTS/2.0"), video_chain.index("fade=t=out:st=3:d=1"))
+
+    async def test_fade_in_runs_after_speed_change_on_output_timeline(self):
+        commands = []
+
+        async def fake_run(command, timeout=1800):
+            commands.append(command)
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "8"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(
+                self.source,
+                self.output,
+                speed=2.0,
+                video_filters=["VIDEO_FADE_IN_2S"],
+            )
+
+        video_chain = commands[-1][commands[-1].index("-vf") + 1]
+        self.assertLess(video_chain.index("setpts=PTS/2.0"), video_chain.index("fade=t=in:st=0:d=2"))
 
     async def test_fade_in_marker_resolves_to_safe_filter_and_duration(self):
         commands = []
