@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import logging
 import math
 import os
+import re
 import shutil
 import tempfile
 import uuid
@@ -36,7 +37,9 @@ from engines.scene_analysis import (
 from engines.subtitle_engine import (
     build_ass, build_subtitle_preview_text, parse_subtitles, edit_subtitle_cue,
 )
-from engines.speech_alignment import transcribe_local_words, write_word_vtt
+from engines.speech_alignment import (
+    align_transcript_words, transcribe_local_words, write_word_vtt,
+)
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -405,16 +408,31 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
         result = await transcribe_local_words(
             source, model_path, language=language, cpu_threads=cpu_threads
         )
-        selected_language = language or result.language
+        selected_language = language or context.user_data.get("subtitle_options", {}).get("language") or result.language
         if not re.fullmatch(r"[a-z]{2,3}", selected_language):
             raise ValueError("Die erkannte Sprache hat einen ungültigen Sprachcode.")
         tracks = context.user_data.setdefault("subtitle_tracks", {})
         if selected_language not in tracks and len(tracks) >= 5:
             raise ValueError("Es sind maximal fünf Sprachfassungen pro Schnitt erlaubt.")
+        existing_track = tracks.get(selected_language)
+        aligned_words = result.words
+        alignment_note = "ASR-Wortzeitmarken"
+        if existing_track and Path(existing_track).is_file():
+            existing_format = context.user_data.get("subtitle_formats", {}).get(selected_language, "auto")
+            existing_cues = parse_subtitles(
+                Path(existing_track).read_bytes(), format=existing_format
+            )
+            transcript = " ".join(cue.text for cue in existing_cues)
+            aligned_words = align_transcript_words(transcript, result.words)
+            if not aligned_words:
+                raise ValueError(
+                    "Die vorhandenen Untertitel konnten nicht sicher mit der Spracherkennung abgeglichen werden."
+                )
+            alignment_note = "Forced-Alignment der vorhandenen Untertitel an erkannte Audio-Wortzeiten"
         target = VIDEO_DIR / (
             f"subtitles_{update.effective_user.id}_{selected_language}_{uuid.uuid4().hex}.vtt"
         )
-        write_word_vtt(result.words, target)
+        write_word_vtt(aligned_words, target)
         previous = tracks.get(selected_language)
         if previous:
             remove_temporary_upload(previous, VIDEO_DIR)
@@ -426,8 +444,8 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
         context.user_data["subtitle_options"] = options
         preview_text = build_subtitle_preview_text(target.read_bytes(), format="vtt")
         await status.edit_text(
-            f"✅ {len(result.words)} echte Wortzeitmarken erkannt · Sprache {selected_language} · "
-            f"Backend {result.backend}\n\n{preview_text}\n\n"
+            f"✅ {len(aligned_words)} echte Wortzeitmarken · Sprache {selected_language} · "
+            f"{alignment_note} · Backend {result.backend}\n\n{preview_text}\n\n"
             "Die Wortzeiten stammen aus der lokalen Audioanalyse. Du kannst einzelne Wörter "
             "mit /subtitle-edit korrigieren oder /subtitle-preview aufrufen."
         )
@@ -507,6 +525,7 @@ async def subtitle_edit_command(update: Update, context: ContextTypes.DEFAULT_TY
             subtitle_file, cue_number, context.args[2], context.args[3],
             " ".join(context.args[4:]),
         )
+        tracks[language] = str(edited)
         context.user_data.setdefault("subtitle_formats", {})[language] = "srt"
         options = context.user_data.get("subtitle_options", {})
         options["language"] = language
