@@ -191,6 +191,20 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         if size < 0:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig")
     for stream in metadata["streams"]:
+        if stream.get("codec_type") == "video" and "avg_frame_rate" in stream:
+            raw_rate = stream["avg_frame_rate"]
+            # FFprobe uses 0/0 to mean that the source rate is unavailable.
+            if raw_rate != "0/0":
+                if isinstance(raw_rate, bool) or not isinstance(
+                    raw_rate, (str, int, float)
+                ):
+                    raise RuntimeError("FFprobe-Video-Bildrate ist ungültig")
+                try:
+                    frame_rate = float(Fraction(str(raw_rate)))
+                except (ValueError, ZeroDivisionError, OverflowError) as exc:
+                    raise RuntimeError("FFprobe-Video-Bildrate ist ungültig") from exc
+                if not math.isfinite(frame_rate) or not 0 < frame_rate <= 1000:
+                    raise RuntimeError("FFprobe-Video-Bildrate ist ungültig")
         for dimension in ("width", "height"):
             if dimension in stream and (
                 type(stream[dimension]) is not int or stream[dimension] <= 0
@@ -623,6 +637,24 @@ async def render_video(
                     raise RuntimeError("Videostream fehlt")
                 if len(video_streams) != 1:
                     raise RuntimeError("Unerwartete Anzahl von Video-Ausgabespuren")
+
+                # The fps filter is part of the render graph; verify that the
+                # encoded artifact actually retained the requested cadence.
+                output_rate = video_streams[0].get("avg_frame_rate")
+                if output_rate is not None:
+                    try:
+                        actual_fps = float(Fraction(str(output_rate)))
+                    except (ValueError, ZeroDivisionError, OverflowError) as exc:
+                        raise RuntimeError("Ungültige Bildrate der Video-Ausgabe") from exc
+                    fps_tolerance = max(0.5, fps * 0.02)
+                    if (
+                        not math.isfinite(actual_fps)
+                        or actual_fps <= 0
+                        or abs(actual_fps - fps) > fps_tolerance
+                    ):
+                        raise RuntimeError(
+                            "Bildrate der Video-Ausgabe weicht vom Render-Ziel ab"
+                        )
 
                 audio_streams = [
                     stream
