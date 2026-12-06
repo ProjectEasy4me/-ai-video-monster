@@ -48,4 +48,4 @@ Echte Objekt-/Karosserieänderungen und Hintergrundersetzung sind ebenfalls kein
 
 ## Text-zu-Video
 
-Text-zu-Video benötigt eine eingerichtete `AGNES_API_KEY`. Ohne diese Konfiguration kann der Bot keine neuen Videos allein aus Text generieren.
+Text-zu-Video benötigt eine eingerichtete `AGNES_API_KEY` und die ausdrückliche lokale Freigabe `AGNES_ALLOW_PAID=true`. Standardmäßig ist externe Generierung aus Kostenschutz deaktiviert – auch wenn ein API-Schlüssel vorhanden ist. Die Freigabe ist kein Gratis-Modus; prüfe vorher die Anbieterbedingungen. Ohne diese Freigabe bleibt lokale Videobearbeitung verfügbar.
