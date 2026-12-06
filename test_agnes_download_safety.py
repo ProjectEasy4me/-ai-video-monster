@@ -32,6 +32,13 @@ class FakeResponse:
         return self.chunks.pop(0) if self.chunks else b""
 
 
+class DuplicateContentTypeHeaders(dict):
+    def get_all(self, name):
+        if name.lower() == "content-type":
+            return ["video/mp4", "application/pdf"]
+        return None
+
+
 class DuplicateContentLengthHeaders(dict):
     def get_all(self, name):
         if name.lower() == "content-length":
@@ -462,6 +469,23 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     )
             self.assertTrue(response.closed)
             self.assertFalse((Path(directory) / "video.mp4").exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_rejects_duplicate_content_type_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"payload-must-not-be-read"],
+                DuplicateContentTypeHeaders({"Content-Type": "video/mp4"}),
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Mehrfache Content-Type"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(response.chunks, [b"payload-must-not-be-read"])
+            self.assertFalse(destination.exists())
             self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
     def test_rejects_duplicate_content_length_headers(self):
