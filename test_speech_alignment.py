@@ -8,6 +8,7 @@ from engines.speech_alignment import (
     align_transcript_words,
     transcribe_local_words,
     write_word_vtt,
+    _validate_local_model_directory,
 )
 
 
@@ -68,6 +69,20 @@ class WordAlignmentTests(unittest.TestCase):
             target = Path(directory) / "captions.srt"
             with self.assertRaises(ValueError):
                 write_word_vtt([RecognizedWord("x", 0, 0.2)], target)
+
+
+class LocalModelDirectoryTests(unittest.TestCase):
+    def test_rejects_empty_model_directory_and_oversized_footprint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model"
+            model.mkdir()
+            with self.assertRaisesRegex(ValueError, "leer"):
+                _validate_local_model_directory(model)
+            weights = model / "model.bin"
+            weights.write_bytes(b"12345")
+            with patch("engines.speech_alignment.MAX_LOCAL_MODEL_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "2 GiB"):
+                    _validate_local_model_directory(model)
 
 
 class LocalBackendGuardTests(unittest.IsolatedAsyncioTestCase):
