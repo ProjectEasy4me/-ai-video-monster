@@ -174,7 +174,29 @@ async def transcribe_whisper_cpp(
         json_path = output_prefix.with_suffix(".json")
         if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
             raise RuntimeError("whisper.cpp-Ausgabe fehlt oder ist zu groß.")
-        result = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)\n        if any(word.end_seconds > source_duration + 0.05 for word in result.words):\n            raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")\n        return result
+        result = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+        probe = await asyncio.create_subprocess_exec(
+            shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(source),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            probe_out, probe_err = await asyncio.wait_for(probe.communicate(), timeout=20)
+        except asyncio.TimeoutError:
+            probe.kill()
+            await probe.wait()
+            raise RuntimeError("ffprobe-Dauerprüfung überschritt 20 Sekunden.")
+        if probe.returncode:
+            raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
+        try:
+            source_duration = float(probe_out.decode().strip())
+        except (ValueError, UnicodeError) as exc:
+            raise ValueError("ffprobe lieferte eine ungültige Quelldauer.") from exc
+        if not math.isfinite(source_duration) or not 0 < source_duration <= 600:
+            raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
+        if any(word.end_seconds > source_duration + 0.05 for word in result.words):
+            raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")
+        return result
 
 
 async def transcribe_whisper_cpp_with_fallback(
