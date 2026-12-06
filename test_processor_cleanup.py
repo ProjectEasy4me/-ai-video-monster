@@ -1070,5 +1070,70 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_ALLOW_PAID"] = old_paid
 
 
+    def test_generated_video_frame_rate_validation_accepts_valid_rates(self):
+        for rate in ("24/1", "30/1", "24000/1001", "60", 30):
+            with self.subTest(rate=rate):
+                processor._validate_generated_video_frame_rate(
+                    {"avg_frame_rate": rate}
+                )
+
+    def test_generated_video_frame_rate_validation_rejects_invalid_rates(self):
+        for rate in ("0/0", "0/1", "121/1", "N/A", "nan", float("inf"), True, None):
+            with self.subTest(rate=rate):
+                with self.assertRaisesRegex(RuntimeError, "Bildrate"):
+                    processor._validate_generated_video_frame_rate(
+                        {"avg_frame_rate": rate}
+                    )
+
+    def test_generated_video_frame_rate_validation_allows_missing_optional_metadata(self):
+        processor._validate_generated_video_frame_rate(
+            {"codec_type": "video", "width": 1280, "height": 720}
+        )
+
+    async def test_t2v_rejects_invalid_frame_rate_and_cleans_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            old_paid = os.environ.get("AGNES_ALLOW_PAID")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            os.environ["AGNES_ALLOW_PAID"] = "true"
+
+            async def fake_generation(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.write_bytes(b"mock-generated-video")
+                return str(output)
+
+            metadata = {
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1280,
+                    "height": 720,
+                    "avg_frame_rate": "0/0",
+                }],
+                "format": {"duration": "8.0", "format_name": "mp4"},
+            }
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                    agnes, "generate_video", side_effect=fake_generation
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "Bildrate"):
+                        await processor.process_video_job({
+                            "id": "t2v-invalid-frame-rate",
+                            "prompt": "Erstelle ein Video im Querformat 16:9",
+                            "input_path": "",
+                        })
+                self.assertEqual(list(Path(directory).glob("*.mp4")), [])
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+                if old_paid is None:
+                    os.environ.pop("AGNES_ALLOW_PAID", None)
+                else:
+                    os.environ["AGNES_ALLOW_PAID"] = old_paid
+
+
 if __name__ == "__main__":
     unittest.main()
