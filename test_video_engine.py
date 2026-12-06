@@ -308,10 +308,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 self.output,
                 video_filters=[
                     "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
-                    "fade=t=in:st=0:d=1",
+                    "VIDEO_FADE_IN_1S",
                     "vflip",
                 ],
-                audio_filters=["afade=t=in:st=0:d=1"],
+                audio_filters=["AUDIO_FADE_IN_1S"],
             )
 
         self.assertTrue(result["success"])
