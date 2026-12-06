@@ -48,6 +48,40 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(state["killed"])
         self.assertEqual(state["waits"], 1)
 
+    async def test_repeated_cancellation_does_not_orphan_subprocess_cleanup(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        state = {"terminated": False, "waited": False}
+
+        class SlowExitProcess:
+            def terminate(self):
+                state["terminated"] = True
+
+            def kill(self):
+                release.set()
+
+            async def wait(self):
+                started.set()
+                await release.wait()
+                state["waited"] = True
+                return 0
+
+        task = asyncio.create_task(
+            _terminate_subprocess(SlowExitProcess(), grace_seconds=30)
+        )
+        await asyncio.wait_for(started.wait(), timeout=1)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+
+        self.assertFalse(task.done())
+        self.assertTrue(state["terminated"])
+        release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=1)
+        self.assertTrue(state["waited"])
+
     async def test_subprocess_shutdown_reaps_already_exited_process(self):
         state = {"waited": False}
 
