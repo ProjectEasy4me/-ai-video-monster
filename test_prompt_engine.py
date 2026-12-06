@@ -1934,11 +1934,11 @@ class PromptEngineTests(unittest.TestCase):
 
 
     def test_german_music_volume_commands_and_negations(self):
-        for prompt in ("Mach die Musik lauter", "Drehe Musik hoch", "Mach die Musik auf"):
+        for prompt in ("Mach die Musik lauter", "Drehe Musik hoch", "Mach die Musik auf", "Musik aufdrehen", "Musik hochdrehen"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertIn("volume=1.5", result["audio_filters"])
-        for prompt in ("Mach die Musik leiser", "Drehe Musik runter"):
+        for prompt in ("Mach die Musik leiser", "Drehe Musik runter", "Musik runterdrehen", "Musik herunterdrehen"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertIn("volume=0.7", result["audio_filters"])
