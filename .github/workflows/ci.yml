@@ -100,7 +100,10 @@ jobs:
       - name: Run local scene analysis tests
         run: python -m unittest -v test_scene_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py
 
-      - name: Run whisper.cpp parser and synthetic-media E2E tests\n        run: python -m unittest -v test_whisper_cpp.py test_whisper_cpp_e2e.py\n\n      - name: Run processor simulation
+      - name: Run whisper.cpp parser and synthetic-media E2E tests
+        run: python -m unittest -v test_whisper_cpp.py test_whisper_cpp_e2e.py
+
+      - name: Run processor simulation
         run: python test_processor.py
 
       - name: Run worker simulation
