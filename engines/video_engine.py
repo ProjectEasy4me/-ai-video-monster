@@ -583,6 +583,14 @@ async def render_video(
                 if not video_streams:
                     raise RuntimeError("Videostream fehlt")
 
+                audio_streams = [
+                    stream
+                    for stream in metadata.get("streams", [])
+                    if stream.get("codec_type") == "audio"
+                ]
+                if remove_audio and audio_streams:
+                    raise RuntimeError("Audio sollte entfernt werden, ist aber noch vorhanden")
+
                 stream = video_streams[0]
 
                 if (
