@@ -113,8 +113,8 @@ class ASSTests(unittest.TestCase):
         self.assertIn(",de,0,0,0,,", ass)
         self.assertNotIn(r"{\an8}", ass)
         for animation, tag in (
-            ("word-fade", r"\\fad(80,0)"),
-            ("word-bounce", r"\\fscx75\\fscy75"),
+            ("word-fade", r"\fad(80,0)"),
+            ("word-bounce", r"\fscx75\fscy75"),
         ):
             with self.subTest(animation=animation):
                 animated = build_ass(SRT, animation=animation)
