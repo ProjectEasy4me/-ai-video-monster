@@ -412,9 +412,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "12" if Path(path) == self.source else "4"
             return {
-                "format": {"duration": "12"},
+                "format": {"duration": duration},
                 "streams": [{
                     "codec_type": "video",
                     "width": 1080,
