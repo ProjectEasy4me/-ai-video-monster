@@ -375,7 +375,8 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             plan = self._plan()
             plan["selections"][1]["source_start_seconds"] = 1.0
             with patch.object(
-                scene_analysis, "probe_video", new=AsyncMock()
+                scene_analysis, "probe_video",
+                new=AsyncMock(return_value=self._source_metadata()),
             ) as probe, patch.object(
                 scene_analysis, "_run_scene_detection", new=AsyncMock()
             ) as run:
