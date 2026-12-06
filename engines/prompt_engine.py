@@ -1111,6 +1111,22 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
         add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
 
+    # Festes Telefonband-Preset: begrenzt Sprache auf einen schmalen Frequenzbereich.
+    # Das ist ein klassischer EQ-Effekt, keine Sprachsynthese oder KI-Stimmenbearbeitung.
+    telephone_effect_negated = _matches(text, (
+        r"\\b(?:kein(?:en|e)?|nicht|ohne)\\s+(?:telefon|telephone|phone)(?:-?(?:filter|effekt|sound))?\\b",
+        r"\\b(?:no|not|without|don't|do not)\\s+(?:add\\s+)?(?:a\\s+)?(?:telephone|phone)\\s+(?:filter|effect)\\b",
+    ))
+    telephone_effect_requested = _matches(text, (
+        r"\\b(?:telefon|telephone|phone)(?:-?(?:filter|effekt|effect|sound))\\b",
+        r"\\b(?:wie|klingt wie|sound like)\\s+(?:am\\s+)?(?:telefon|telephone|phone)\\b",
+        r"\\b(?:telephone|phone)\\s+(?:voice|call)\\s+(?:effect|sound)\\b",
+        r"\\btelefonstimme\\b",
+    )) and not telephone_effect_negated
+    if telephone_effect_requested:
+        add_audio("Telefonband-Effekt (festes EQ-Preset)", "highpass=f=300")
+        add_audio("Telefonband-Effekt (festes EQ-Preset)", "lowpass=f=3400")
+
     # Festes FFT-Denoise-Preset für moderates Hintergrundrauschen.
     # Kein KI-Enhancement und kein Ersatz für saubere Aufnahmebedingungen.
     noise_reduction_requested = _matches(text, (
