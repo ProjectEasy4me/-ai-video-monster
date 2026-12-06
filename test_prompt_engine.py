@@ -370,12 +370,12 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_explicit_video_fade_in_is_recognized(self):
         result = parse_prompt("Video Fade-in")
-        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+        self.assertIn("VIDEO_FADE_IN_1S", result["video_filters"])
 
     def test_audio_fade_in_prompt_is_recognized(self):
         result = parse_prompt("Ton einblenden")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
 
     def test_video_fade_in_duration_is_parsed_and_bounded(self):
@@ -1029,7 +1029,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_audio_and_video_fades_can_be_combined_independently(self):
         result = parse_prompt("Ton einblenden und Video Fade-out")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertIn("VIDEO_FADE_OUT_1S", result["video_filters"])
         self.assertEqual(result["status"], "ready")
 
