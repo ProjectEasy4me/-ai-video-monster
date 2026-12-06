@@ -888,7 +888,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             None,
         )
         audio_chain = command[command.index("-af") + 1]
-        self.assertEqual(audio_chain, "atempo=2.0,volume=0.8")
+        self.assertEqual(audio_chain, "atempo=2,volume=0.8")
         self.assertEqual(audio_filters, ["volume=0.8"])
 
     async def test_hardware_fallback_does_not_duplicate_audio_speed_filters(self):
@@ -925,7 +925,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(commands), 2)
         for command in commands:
             audio_chain = command[command.index("-af") + 1]
-            self.assertEqual(audio_chain, "atempo=2.0,volume=0.8")
+            self.assertEqual(audio_chain, "atempo=2,volume=0.8")
 
     async def test_hardware_encoder_bitrate_tracks_quality_profile(self):
         for crf, expected_bitrate in ((16, "14M"), (19, "10M"), (22, "7M"), (28, "4M")):
