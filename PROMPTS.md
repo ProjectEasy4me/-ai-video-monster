@@ -99,6 +99,10 @@ Zusätzlich zur Container-Laufzeit prüft der Renderer jetzt auch die von ffprob
 
 Der Renderer erwartet genau eine Video-Ausgabespur, passend zur expliziten FFmpeg-Zuordnung der Hauptbildspur. Mehrere oder fehlende Bildspuren führen zum Abbruch. Bei einer fehlgeschlagenen Nachprüfung bleibt eine bereits vorhandene Zieldatei unverändert; temporäre Render-Artefakte werden entfernt.
 
+
+### Retry-After bei Agnes-Statusabfragen
+
+Wenn Agnes bei einer temporären Statusabfrage einen `Retry-After`-Header sendet, berücksichtigt der Polling-Loop die Wartezeit. Sowohl Sekundenangaben als auch HTTP-Datumswerte werden unterstützt; die Wartezeit wird auf 1 bis 60 Sekunden begrenzt und bleibt dem bestehenden Gesamtzeitlimit untergeordnet. Fehlt der Header oder ist er ungültig, gilt das normale Polling-Intervall.
 ### Agnes-Statusabfragen bei temporären HTTP-Fehlern
 
 Vorübergehende HTTP-Fehler (408, 429 und 5xx) während der Statusabfrage starten die Videogenerierung nicht erneut. Der bereits erstellte Anbieterauftrag wird innerhalb des bestehenden Zeitlimits weiter abgefragt. Dadurch werden unnötige doppelte Generierungsaufträge und mögliche doppelte Kosten vermieden. Nicht vorübergehende HTTP-Fehler werden weiterhin nicht automatisch wiederholt.
