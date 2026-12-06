@@ -67,6 +67,41 @@ ALLOWED_AUDIO = (
 
 
 
+async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
+    """Stop and reap an FFmpeg/ffprobe child despite repeated cancellation."""
+    async def stop_and_reap() -> None:
+        wait_task = asyncio.create_task(process.wait())
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            await wait_task
+            return
+
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(wait_task),
+                timeout=grace_seconds,
+            )
+        except asyncio.TimeoutError:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await asyncio.shield(wait_task)
+
+    cleanup_task = asyncio.create_task(stop_and_reap())
+    interrupted = False
+    while not cleanup_task.done():
+        try:
+            await asyncio.shield(cleanup_task)
+        except asyncio.CancelledError:
+            interrupted = True
+
+    cleanup_task.result()
+    if interrupted:
+        raise asyncio.CancelledError
+
+
 async def _run(command: list[str], timeout: int = 1800) -> str:
     process = await asyncio.create_subprocess_exec(
         *command,
@@ -79,27 +114,11 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             process.communicate(), timeout=timeout
         )
     except asyncio.TimeoutError:
-        try:
-            process.kill()
-        except ProcessLookupError:
-            pass
-        await process.wait()
+        await _terminate_subprocess(process)
         raise RuntimeError("Rendering-Zeitlimit überschritten")
     except asyncio.CancelledError:
-        # Verhindert verwaiste FFmpeg-Prozesse beim Herunterfahren des Bots.
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            await process.wait()
-            raise
-        try:
-            await asyncio.wait_for(process.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
+        # Timeout und Shutdown verwenden denselben abgesicherten Reaper.
+        await _terminate_subprocess(process)
         raise
 
     if process.returncode != 0:
