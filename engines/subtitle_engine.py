@@ -209,6 +209,7 @@ def edit_subtitle_cue(
     normalized = "\n\n".join(blocks) + "\n"
     # Re-parse before touching the original; this rejects overlaps and unsafe text.
     parse_srt(normalized)
+    target = source.with_suffix(".srt")
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{source.stem}.", suffix=".tmp", dir=str(source.parent)
     )
@@ -217,7 +218,9 @@ def edit_subtitle_cue(
             handle.write(normalized)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_name, source)
+        os.replace(temporary_name, target)
+        if target != source:
+            source.unlink(missing_ok=True)
     except BaseException:
         try:
             os.unlink(temporary_name)
