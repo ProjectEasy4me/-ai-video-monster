@@ -1202,7 +1202,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     relative_volume_up_negated = _matches(text, (
         r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:lauter|louder)\b",
         r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?louder\b",
-        r"\b(?:don't|do not|never)\s+(?:make\s+(?:the\s+)?(?:audio|sound|volume)\s+)?(?:any\s+)?(?:audio|sound|volume)\s+louder\b",
+        r"\b(?:don't|do not|never)\s+(?:make\s+(?:it|the\s+)?(?:audio|sound|volume)\s+)?louder\b",
         r"\b(?:don't|do not|never)\s+(?:make\s+(?:the\s+)?(?:audio|sound|volume)\s+)?(?:audio|sound|volume)\s+(?:go\s+)?up\b",
     ))
     relative_volume_down_negated = _matches(text, (
