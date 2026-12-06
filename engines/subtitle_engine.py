@@ -27,7 +27,7 @@ STYLES = {
                 "outline_width": 2, "margin_v": 120},
 }
 POSITIONS = {"bottom": 2, "center": 5, "top": 8}
-ANIMATIONS = {"none", "fade", "pop", "word-pop"}
+ANIMATIONS = {"none", "fade", "pop", "word-pop", "word-fade", "word-bounce"}
 MAX_VTT_BYTES = MAX_SRT_BYTES
 
 
