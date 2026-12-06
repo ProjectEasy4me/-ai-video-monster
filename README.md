@@ -52,7 +52,7 @@ Optional kann ein bereits lokal gespeichertes faster-whisper-Modell verwendet we
 - `/subtitle-edit de 3 00:00:02.100 00:00:02.650 Korrigierter Text` ändert Cue 3. Die Datei wird validiert, atomar als SRT gespeichert und bei ungültigen oder überlappenden Zeiten nicht verändert.
 - `/subtitles bold center word-pop de karaoke` steuert Stil und Wortanimation. Für Wortspuren nutzt der Renderer die tatsächlichen WebVTT-Cue-Zeiten statt der Zeichenlängen-Näherung.
 
-Die automatische Worterkennung liefert Audio-Wortzeitmarken. Das Alignment einer vorhandenen Untertiteldatei ist eine konservative Text-/Zeitzuordnung und kein proprietärer neuronaler Forced-Alignment-Dienst. Bei abweichendem gesprochenem Text werden unsichere Treffer ausgelassen und müssen manuell korrigiert werden.
+Die automatische Worterkennung liefert Audio-Wortzeitmarken. Vorhandene Untertitel werden konservativ und monoton an erkannte Wörter angeglichen; das ist ein ASR-gestützter Wortzeitabgleich, kein separater akustischer CTC-/WhisperX-Forced-Alignment-Algorithmus. Unsichere Treffer werden ausgelassen und müssen manuell korrigiert werden. Bei abweichendem gesprochenem Text werden unsichere Treffer ausgelassen und müssen manuell korrigiert werden.
 
 
 ## Installation (Termux)
