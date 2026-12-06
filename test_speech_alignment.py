@@ -35,8 +35,8 @@ class WordAlignmentTests(unittest.TestCase):
     def test_rejects_invalid_similarity_and_word_overflow(self):
         with self.assertRaises(ValueError):
             align_transcript_words("hello", [], minimum_similarity=2)
-        with self.assertRaisesRegex(ValueError, "12.000"):
-            align_transcript_words("x " * 12001, [])
+        with self.assertRaisesRegex(ValueError, "500"):
+            align_transcript_words("x " * 501, [])
 
     def test_writes_word_level_webvtt(self):
         with tempfile.TemporaryDirectory() as directory:
