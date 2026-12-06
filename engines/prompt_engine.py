@@ -1191,11 +1191,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     volume_conflict = len(volume_values) > 1
     relative_volume_up_requested = _matches(text, (
         r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
-        r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b",
+        r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b", r"\b(?:increase|boost|raise)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+up\s+(?:the\s+)?(?:audio|sound|volume)\b",
     ))
     relative_volume_down_requested = _matches(text, (
         r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
-        r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b",
+        r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b", r"\b(?:decrease|lower|reduce)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+down\s+(?:the\s+)?(?:audio|sound|volume)\b",
     ))
     # Negated direction words must not be treated as active requests. This
     # handles concise corrections such as "not louder, quieter instead".
@@ -1204,10 +1204,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?louder\b",
         r"\b(?:don't|do not|never)\s+(?:make\s+(?:it|the\s+)?(?:audio|sound|volume)\s+)?louder\b",
         r"\b(?:don't|do not|never)\s+(?:make\s+(?:the\s+)?(?:audio|sound|volume)\s+)?(?:audio|sound|volume)\s+(?:go\s+)?up\b",
+        r"\b(?:don't|do not|never)\s+(?:increase|boost|raise|turn\s+up)\s+(?:the\s+)?(?:audio|sound|volume)\b",
     ))
     relative_volume_down_negated = _matches(text, (
         r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:leiser|quieter)\b",
         r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?quieter\b",
+        r"\b(?:don't|do not|never)\s+(?:decrease|lower|reduce|turn\s+down)\s+(?:the\s+)?(?:audio|sound|volume)\b",
     ))
     relative_volume_up = relative_volume_up_requested and not relative_volume_up_negated
     relative_volume_down = relative_volume_down_requested and not relative_volume_down_negated
