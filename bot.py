@@ -384,20 +384,22 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     """Create real word timestamps with an explicitly configured local Whisper model."""
     message = update.effective_message
     source = context.user_data.get("video_path")
-    model_path = None
     if not source or not Path(source).is_file():
         await message.reply_text("Sende zuerst ein Video und starte danach /subtitle-align.")
         return
-    if not model_path:
-        await message.reply_text(
-            "❌ Lokale Spracherkennung ist nicht eingerichtet. Setze MONSTER_WHISPER_MODEL "
-            "auf einen bereits lokal vorhandenen faster-whisper-Modellordner. Es wird nichts heruntergeladen."
-        )
-        return
-    if len(context.args) > 1:
-        await message.reply_text("Nutzung: /subtitle-align [de|en|fr|...]")
+    if len(context.args) > 2:
+        await message.reply_text("Nutzung: /subtitle-align [de|en|fr|...] [faster|cpp]")
         return
     language = context.args[0].lower() if context.args else None
+    backend = context.args[1].lower() if len(context.args) > 1 else os.getenv("MONSTER_WHISPER_BACKEND", "faster").lower()
+    if backend not in ("faster", "cpp"):
+        await message.reply_text("Backend muss faster oder cpp sein.")
+        return
+    model_env = "MONSTER_WHISPER_CPP_MODEL" if backend == "cpp" else "MONSTER_WHISPER_MODEL"
+    model_path = os.getenv(model_env)
+    if not model_path:
+        await message.reply_text(f"Lokales Modell fehlt: setze {model_env} auf einen vorhandenen Modellpfad. Es erfolgt kein Download.")
+        return
     cpu_threads = 2
     try:
         cpu_threads = int(os.getenv("MONSTER_WHISPER_CPU_THREADS", "2"))
