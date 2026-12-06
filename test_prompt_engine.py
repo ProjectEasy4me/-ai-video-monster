@@ -1894,6 +1894,34 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Widersprüchliche Bass-Anweisungen", conflict["unsupported"])
         self.assertFalse(any(item.startswith("bass=") for item in conflict["audio_filters"]))
 
+    def test_negated_bass_eq_requests_do_not_activate_filters(self):
+        for prompt in (
+            "Bass nicht verstärken",
+            "Bass nicht reduzieren",
+            "Don't boost the bass",
+            "Do not reduce the bass",
+            "No bass boost",
+            "No bass reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertFalse(any(item.startswith("bass=") for item in result["audio_filters"]))
+
+    def test_negated_treble_eq_requests_do_not_activate_filters(self):
+        for prompt in (
+            "Höhen nicht verstärken",
+            "Höhen nicht reduzieren",
+            "Don't boost the treble",
+            "Do not reduce the highs",
+            "No treble boost",
+            "No highs reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertFalse(any(item.startswith("treble=") for item in result["audio_filters"]))
+
     def test_mute_conflict_clears_audio_effect_filters_deterministically(self):
         result = parse_prompt("Ton entfernen und Bass verstärken")
         self.assertEqual(result["status"], "partial")
