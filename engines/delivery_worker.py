@@ -39,6 +39,24 @@ def _require_regular_file(path: Path, label: str) -> None:
         raise ValueError(f"{label} muss eine reguläre Datei ohne Symlink sein")
 
 
+async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
+    """Stop a child process and reap it, escalating if graceful shutdown stalls."""
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        await process.wait()
+        return
+
+    try:
+        await asyncio.wait_for(process.wait(), timeout=grace_seconds)
+    except asyncio.TimeoutError:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        await process.wait()
+
+
 def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
     try:
         path.unlink(missing_ok=True)
@@ -299,19 +317,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 )
             except asyncio.CancelledError:
                 # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
-                try:
-                    process.terminate()
-                except ProcessLookupError:
-                    await process.wait()
-                    raise
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    try:
-                        process.kill()
-                    except ProcessLookupError:
-                        pass
-                    await process.wait()
+                await _terminate_subprocess(process)
                 raise
 
             if process.returncode != 0:
@@ -373,19 +379,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
             except asyncio.CancelledError:
                 # A cancelled delivery must not leave a detached ffprobe
                 # process running against a temporary artifact.
-                try:
-                    probe.terminate()
-                except ProcessLookupError:
-                    await probe.wait()
-                    raise
-                try:
-                    await asyncio.wait_for(probe.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    try:
-                        probe.kill()
-                    except ProcessLookupError:
-                        pass
-                    await probe.wait()
+                await _terminate_subprocess(probe)
                 raise
             except asyncio.TimeoutError:
                 try:
