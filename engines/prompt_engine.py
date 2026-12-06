@@ -1143,8 +1143,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         int(match.group(1)) for match in volume_matches
     }
     volume_conflict = len(volume_values) > 1
-    relative_volume_up = _matches(text, (r"\bton lauter\b", r"\blauter machen\b", r"\bvolume up\b", r"\blouder audio\b"))
-    relative_volume_down = _matches(text, (r"\bton leiser\b", r"\bleiser machen\b", r"\bvolume down\b", r"\bquieter audio\b"))
+    relative_volume_up = _matches(text, (r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b", r"\bvolume up\b", r"\blouder audio\b"))
+    relative_volume_down = _matches(text, (r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b", r"\bvolume down\b", r"\bquieter audio\b"))
     relative_volume_conflict = relative_volume_up and relative_volume_down
     volume_match = volume_matches[0] if volume_matches else None
 
