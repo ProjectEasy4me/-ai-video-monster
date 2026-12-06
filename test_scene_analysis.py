@@ -254,5 +254,26 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                     output_link,
                 )
 
+class SceneSegmentFormattingTests(unittest.TestCase):
+    def test_formats_chronological_segment_boundaries(self):
+        segments = scene_analysis.build_scene_segments(10.0, [2.25, 7.5])
+        report = scene_analysis.format_scene_segments(segments)
+        self.assertIn("Szene 01: 00:00.000–00:02.250 (2.25s)", report)
+        self.assertIn("Szene 02: 00:02.250–00:07.500 (5.25s)", report)
+        self.assertIn("Szene 03: 00:07.500–00:10.000 (2.50s)", report)
+
+    def test_rejects_inconsistent_or_unordered_segment_data(self):
+        with self.assertRaises(ValueError):
+            scene_analysis.format_scene_segments([])
+        with self.assertRaises(ValueError):
+            scene_analysis.format_scene_segments([
+                {"index": 2, "start_seconds": 0.0, "end_seconds": 1.0, "duration_seconds": 1.0}
+            ])
+        with self.assertRaises(ValueError):
+            scene_analysis.format_scene_segments([
+                {"index": 1, "start_seconds": 0.0, "end_seconds": 2.0, "duration_seconds": 1.0}
+            ])
+
+
 if __name__ == "__main__":
     unittest.main()
