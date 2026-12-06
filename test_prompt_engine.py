@@ -1175,6 +1175,12 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("vignette", result["video_filters"])
         self.assertIn("Sepia-Retro-Vignette", result["recognized"])
 
+    def test_plain_sepia_does_not_add_unrequested_vignette(self):
+        result = parse_prompt("Bitte Sepia")
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
+        self.assertNotIn("vignette", result["video_filters"])
+
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
             ("Schwarz-Weiß und Sepia", ("hue=s=0", "colorchannelmixer=")),
