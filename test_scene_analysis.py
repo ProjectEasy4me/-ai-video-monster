@@ -275,5 +275,192 @@ class SceneSegmentFormattingTests(unittest.TestCase):
             ])
 
 
+class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
+    def _plan(self):
+        segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        return scene_analysis.build_tiktok_cut_plan(segments)
+
+    def _source_metadata(self, with_audio=True):
+        streams = [{
+            "codec_type": "video", "width": 720, "height": 1280,
+            "avg_frame_rate": "30/1",
+        }]
+        if with_audio:
+            streams.append({"codec_type": "audio", "sample_rate": "48000"})
+        return {"streams": streams, "format": {"duration": "6.0"}}
+
+    def _output_metadata(self, with_audio=True):
+        streams = [{
+            "codec_type": "video", "width": 1080, "height": 1920,
+            "avg_frame_rate": "30/1",
+        }]
+        if with_audio:
+            streams.append({"codec_type": "audio", "sample_rate": "48000"})
+        return {
+            "streams": streams,
+            "format": {"duration": "5.5", "format_name": "mov,mp4,m4a"},
+        }
+
+    async def test_renders_validated_portrait_mp4_with_audio_and_atomic_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            output = root / "result.mp4"
+            source.write_bytes(b"source")
+
+            async def fake_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"rendered-mp4")
+                return ""
+
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(side_effect=[
+                    self._source_metadata(), self._output_metadata()
+                ]),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", side_effect=fake_ffmpeg
+            ) as run:
+                result = await scene_analysis.export_tiktok_video(
+                    source, self._plan(), output
+                )
+
+            self.assertTrue(result["success"])
+            self.assertEqual(result["width"], 1080)
+            self.assertEqual(result["height"], 1920)
+            self.assertEqual(result["fps"], 30)
+            self.assertTrue(result["audio"])
+            self.assertEqual(result["segments"], 3)
+            self.assertEqual(output.read_bytes(), b"rendered-mp4")
+            command = run.await_args.args[0]
+            graph = command[command.index("-filter_complex") + 1]
+            self.assertIn("concat=n=3:v=1:a=1", graph)
+            self.assertIn("atrim=start=0.000:end=1.500", graph)
+            self.assertIn("-c:a", command)
+            self.assertEqual(run.await_args.kwargs["timeout"], 900.0)
+
+    async def test_renders_silent_input_without_creating_audio_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            output = root / "silent.mp4"
+            source.write_bytes(b"source")
+
+            async def fake_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"silent-render")
+                return ""
+
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(side_effect=[
+                    self._source_metadata(False), self._output_metadata(False)
+                ]),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", side_effect=fake_ffmpeg
+            ) as run:
+                result = await scene_analysis.export_tiktok_video(
+                    source, self._plan(), output
+                )
+
+            self.assertFalse(result["audio"])
+            command = run.await_args.args[0]
+            self.assertIn("-an", command)
+            graph = command[command.index("-filter_complex") + 1]
+            self.assertIn("concat=n=3:v=1:a=0", graph)
+            self.assertNotIn("[aout]", graph)
+
+    async def test_rejects_overlapping_or_inconsistent_plan_before_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.mp4"
+            source.write_bytes(b"source")
+            plan = self._plan()
+            plan["selections"][1]["source_start_seconds"] = 1.0
+            with patch.object(
+                scene_analysis, "probe_video", new=AsyncMock()
+            ) as probe, patch.object(
+                scene_analysis, "_run_scene_detection", new=AsyncMock()
+            ) as run:
+                with self.assertRaisesRegex(ValueError, "überlappende"):
+                    await scene_analysis.export_tiktok_video(
+                        source, plan, Path(directory) / "result.mp4"
+                    )
+                probe.assert_not_awaited()
+                run.assert_not_awaited()
+
+    async def test_rejects_oversized_render_and_preserves_existing_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            output = root / "result.mp4"
+            source.write_bytes(b"source")
+            output.write_bytes(b"previous-good-file")
+
+            async def fake_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"larger-than-limit")
+                return ""
+
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(return_value=self._source_metadata()),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", side_effect=fake_ffmpeg
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Dateilimit"):
+                    await scene_analysis.export_tiktok_video(
+                        source, self._plan(), output, max_output_bytes=4
+                    )
+
+            self.assertEqual(output.read_bytes(), b"previous-good-file")
+            self.assertEqual(sorted(path.name for path in root.iterdir()),
+                             ["result.mp4", "source.mp4"])
+
+    async def test_cancellation_removes_partial_render_and_preserves_destination(self):
+        import asyncio
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            output = root / "result.mp4"
+            source.write_bytes(b"source")
+            output.write_bytes(b"previous-good-file")
+
+            async def cancelled_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"partial")
+                raise asyncio.CancelledError()
+
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(return_value=self._source_metadata()),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", side_effect=cancelled_ffmpeg
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await scene_analysis.export_tiktok_video(
+                        source, self._plan(), output
+                    )
+
+            self.assertEqual(output.read_bytes(), b"previous-good-file")
+            self.assertEqual(sorted(path.name for path in root.iterdir()),
+                             ["result.mp4", "source.mp4"])
+
+    async def test_rejects_symlinked_source_and_non_mp4_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            link = root / "source-link.mp4"
+            source.write_bytes(b"source")
+            try:
+                link.symlink_to(source)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with self.assertRaisesRegex(ValueError, "Medienquelle"):
+                await scene_analysis.export_tiktok_video(
+                    link, self._plan(), root / "result.mp4"
+                )
+            with self.assertRaisesRegex(ValueError, "MP4"):
+                await scene_analysis.export_tiktok_video(
+                    source, self._plan(), root / "result.mov"
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
