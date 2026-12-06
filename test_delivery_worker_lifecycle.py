@@ -155,6 +155,112 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(cleaned_before_retry[0])
             compressed.unlink()
 
+    async def test_ffmpeg_timeout_uses_shared_process_reaper(self):
+        import tempfile
+        from pathlib import Path
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            state = {"terminated": False, "killed": False, "waited": False}
+
+            class TimedOutFfmpeg:
+                returncode = -15
+
+                async def communicate(self):
+                    raise asyncio.TimeoutError
+
+                def terminate(self):
+                    state["terminated"] = True
+
+                def kill(self):
+                    state["killed"] = True
+
+                async def wait(self):
+                    state["waited"] = True
+                    return -15
+
+            async def spawn(*command, **kwargs):
+                return TimedOutFfmpeg()
+
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "10 Minuten"):
+                    await compress_for_delivery(source)
+
+            self.assertTrue(state["terminated"])
+            self.assertTrue(state["waited"])
+            self.assertFalse(state["killed"])
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
+
+    async def test_ffprobe_timeout_uses_shared_process_reaper(self):
+        import tempfile
+        from pathlib import Path
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            state = {"terminated": False, "waited": False}
+            ffmpeg_calls = 0
+            probe_calls = 0
+
+            class FakeFfmpeg:
+                returncode = 0
+
+                async def communicate(self):
+                    return b"", b""
+
+                async def wait(self):
+                    return 0
+
+            class TimedOutProbe:
+                returncode = -15
+
+                async def communicate(self):
+                    raise asyncio.TimeoutError
+
+                def terminate(self):
+                    state["terminated"] = True
+
+                def kill(self):
+                    pass
+
+                async def wait(self):
+                    state["waited"] = True
+                    return -15
+
+            class ValidProbe:
+                returncode = 0
+
+                async def communicate(self):
+                    return b'{"streams":[{"codec_type":"video"}]}', b""
+
+            async def spawn(*command, **kwargs):
+                nonlocal ffmpeg_calls, probe_calls
+                if command[0] == "ffprobe":
+                    probe_calls += 1
+                    return TimedOutProbe() if probe_calls == 1 else ValidProbe()
+                ffmpeg_calls += 1
+                Path(command[-1]).write_bytes(b"v" * 2048)
+                return FakeFfmpeg()
+
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ):
+                compressed = await compress_for_delivery(source)
+
+            self.assertEqual(ffmpeg_calls, 2)
+            self.assertEqual(probe_calls, 2)
+            self.assertTrue(state["terminated"])
+            self.assertTrue(state["waited"])
+            self.assertTrue(compressed.is_file())
+            compressed.unlink()
+
     async def test_compression_cancellation_stops_ffprobe_and_cleans_artifact(self):
         import tempfile
         from pathlib import Path
