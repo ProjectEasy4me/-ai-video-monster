@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import asyncio
+import math
+import os
+import re
+import threading
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Iterable
+
+MAX_ALIGNMENT_VIDEO_BYTES = 512 * 1024 * 1024
+MAX_ALIGNMENT_DURATION_SECONDS = 600.0
+MAX_ALIGNMENT_WORDS = 12000
+DEFAULT_CPU_THREADS = 2
+_LANGUAGE = re.compile(r"^[a-z]{2,3}$")
+
+
+@dataclass(frozen=True)
+class RecognizedWord:
+    text: str
+    start_seconds: float
+    end_seconds: float
+    probability: float | None = None
+
+
+@dataclass(frozen=True)
+class AlignmentResult:
+    words: tuple[RecognizedWord, ...]
+    language: str
+    language_probability: float | None
+    backend: str = "faster-whisper-local"
+
+
+def _normalize_word(value: str) -> str:
+    return re.sub(r"[^\w]+", "", value.casefold(), flags=re.UNICODE)
+
+
+def align_transcript_words(
+    transcript: str,
+    recognized_words: Iterable[RecognizedWord],
+    *,
+    minimum_similarity: float = 0.62,
+) -> tuple[RecognizedWord, ...]:
+    """Monotonically match supplied caption words to ASR word timestamps.
+
+    The recognizer supplies actual audio timestamps. Sequence matching tolerates
+    punctuation and small transcription differences; unmatched caption words
+    remain unaligned rather than receiving fabricated timings.
+    """
+    caption_words = re.findall(r"\S+", transcript)
+    spoken = list(recognized_words)
+    if len(caption_words) > MAX_ALIGNMENT_WORDS or len(spoken) > MAX_ALIGNMENT_WORDS:
+        raise ValueError("Für die Wortausrichtung sind höchstens 12.000 Wörter erlaubt.")
+    if not caption_words or not spoken:
+        return ()
+    left = [_normalize_word(word) for word in caption_words]
+    right = [_normalize_word(word.text) for word in spoken]
+    matcher = SequenceMatcher(a=left, b=right, autojunk=False)
+    aligned: list[RecognizedWord] = []
+    for block in matcher.get_matching_blocks():
+        for offset in range(block.size):
+            word = spoken[block.b + offset]
+            if word.end_seconds > word.start_seconds:
+                aligned.append(word)
+    return tuple(aligned)
+
+
+def _validate_video(path: str | Path) -> Path:
+    source = Path(path)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Die Audio-/Videoquelle muss eine reguläre Datei sein.")
+    if source.stat().st_size <= 0 or source.stat().st_size > MAX_ALIGNMENT_VIDEO_BYTES:
+        raise ValueError("Die Quelle muss zwischen 1 Byte und 512 MiB groß sein.")
+    return source
+
+
+def _load_local_model(model_path: str | Path, cpu_threads: int):
+    model_dir = Path(model_path)
+    if model_dir.is_symlink() or not model_dir.is_dir():
+        raise FileNotFoundError(
+            "Kein lokales Whisper-Modell gefunden. Setze MONSTER_WHISPER_MODEL auf einen vorhandenen Modellordner."
+        )
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as exc:
+        raise RuntimeError(
+            "Lokale Spracherkennung ist optional. Installiere faster-whisper separat."
+        ) from exc
+    # Passing a local directory (never a model registry name) prevents downloads.
+    return WhisperModel(
+        str(model_dir.resolve()),
+        device="cpu",
+        compute_type="int8",
+        cpu_threads=cpu_threads,
+        num_workers=1,
+    )
+
+
+def _transcribe_sync(
+    source: Path,
+    model_path: str | Path,
+    language: str | None,
+    cpu_threads: int,
+    cancelled: threading.Event,
+) -> AlignmentResult:
+    model = _load_local_model(model_path, cpu_threads)
+    segments, info = model.transcribe(
+        str(source),
+        language=language,
+        task="transcribe",
+        beam_size=1,
+        best_of=1,
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    words: list[RecognizedWord] = []
+    for segment in segments:
+        if cancelled.is_set():
+            raise asyncio.CancelledError()
+        for word in (getattr(segment, "words", None) or ()):
+            if cancelled.is_set():
+                raise asyncio.CancelledError()
+            start = float(word.start)
+            end = float(word.end)
+            token = str(word.word).strip()
+            probability = getattr(word, "probability", None)
+            if token and math.isfinite(start) and math.isfinite(end) and 0 <= start < end:
+                words.append(
+                    RecognizedWord(
+                        token,
+                        start,
+                        end,
+                        float(probability) if probability is not None else None,
+                    )
+                )
+                if len(words) > MAX_ALIGNMENT_WORDS:
+                    raise ValueError("Die Erkennung überschreitet 12.000 Wörter.")
+    if not words:
+        raise RuntimeError("Die lokale Spracherkennung hat keine Wortzeitmarken geliefert.")
+    detected_language = str(getattr(info, "language", language or "und"))
+    probability = getattr(info, "language_probability", None)
+    return AlignmentResult(
+        tuple(words),
+        detected_language,
+        float(probability) if probability is not None else None,
+    )
+
+
+async def transcribe_local_words(
+    video_path: str | Path,
+    model_path: str | Path,
+    *,
+    language: str | None = None,
+    cpu_threads: int = DEFAULT_CPU_THREADS,
+    max_duration_seconds: float = MAX_ALIGNMENT_DURATION_SECONDS,
+) -> AlignmentResult:
+    """Run offline CPU/int8 Whisper with bounded input and cooperative cancellation."""
+    source = _validate_video(video_path)
+    if type(cpu_threads) is not int or not 1 <= cpu_threads <= 4:
+        raise ValueError("CPU-Threads müssen zwischen 1 und 4 liegen.")
+    if language is not None and not _LANGUAGE.fullmatch(language):
+        raise ValueError("Der Sprachcode muss aus 2 bis 3 Kleinbuchstaben bestehen.")
+    if (
+        isinstance(max_duration_seconds, bool)
+        or not isinstance(max_duration_seconds, (int, float))
+        or not math.isfinite(float(max_duration_seconds))
+        or not 1 <= float(max_duration_seconds) <= MAX_ALIGNMENT_DURATION_SECONDS
+    ):
+        raise ValueError("Die maximale Erkennungsdauer muss zwischen 1 und 600 Sekunden liegen.")
+
+    # Probe via ffprobe before allocating the model or decoding audio.
+    from engines.video_engine import probe_video
+    metadata = await probe_video(source)
+    try:
+        duration = float(metadata.get("format", {}).get("duration"))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Die Videodauer für die Spracherkennung ist ungültig.") from exc
+    if not math.isfinite(duration) or not 0 < duration <= float(max_duration_seconds):
+        raise ValueError("Die lokale Spracherkennung ist auf maximal 10 Minuten begrenzt.")
+
+    stop = threading.Event()
+    task = asyncio.create_task(
+        asyncio.to_thread(
+            _transcribe_sync, source, model_path, language, cpu_threads, stop
+        )
+    )
+    try:
+        return await task
+    except asyncio.CancelledError:
+        # The current native inference call cannot be interrupted safely. Stop
+        # between Whisper segments and keep the worker thread from continuing.
+        stop.set()
+        raise
+
+
+def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> Path:
+    """Write a standards-compliant WebVTT track with word-level cue timestamps."""
+    target = Path(destination)
+    if target.suffix.lower() != ".vtt" or target.is_symlink():
+        raise ValueError("Das Ausgabedokument muss eine reguläre VTT-Datei sein.")
+    rows = ["WEBVTT", ""]
+    count = 0
+    previous_end = 0.0
+    for word in words:
+        if count >= MAX_ALIGNMENT_WORDS:
+            raise ValueError("Die Ausgabe überschreitet 12.000 Wörter.")
+        if (
+            not math.isfinite(word.start_seconds)
+            or not math.isfinite(word.end_seconds)
+            or word.start_seconds < previous_end
+            or word.end_seconds <= word.start_seconds
+        ):
+            raise ValueError("Die Wortzeitmarken sind ungültig oder überlappen.")
+        start_ms = round(word.start_seconds * 1000)
+        end_ms = round(word.end_seconds * 1000)
+        def stamp(ms: int) -> str:
+            hours, remainder = divmod(ms, 3_600_000)
+            minutes, remainder = divmod(remainder, 60_000)
+            seconds, millis = divmod(remainder, 1000)
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis:03d}"
+        safe_text = re.sub(r"[\r\n\x00]", " ", word.text).strip()
+        if not safe_text or len(safe_text) > 120:
+            raise ValueError("Ein erkanntes Wort ist leer oder zu lang.")
+        rows.extend([f"{stamp(start_ms)} --> {stamp(end_ms)}", safe_text, ""])
+        previous_end = word.end_seconds
+        count += 1
+    if not count:
+        raise ValueError("Es gibt keine Wortzeitmarken zum Exportieren.")
+    target.write_text("\n".join(rows), encoding="utf-8")
+    return target
