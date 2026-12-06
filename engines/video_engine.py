@@ -38,7 +38,7 @@ ALLOWED_VIDEO = (
     "transpose=1",
     "transpose=2",
     "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
-    "fade=t=in:st=0:d=1",
+    *(f"VIDEO_FADE_IN_{seconds}S" for seconds in range(1, 6)),
     *(f"VIDEO_FADE_OUT_{seconds}S" for seconds in range(1, 6)),
     "unsharp=5:5:0.8:3:3:0",
     "gblur=sigma=2",
@@ -51,8 +51,8 @@ ALLOWED_VIDEO = (
 )
 
 ALLOWED_AUDIO = (
-    "afade=t=in:st=0:d=1",
     "areverse",
+    *(f"AUDIO_FADE_IN_{seconds}S" for seconds in range(1, 6)),
     *(f"AUDIO_FADE_OUT_{seconds}S" for seconds in range(1, 6)),
     "loudnorm=I=-16:TP=-1.5:LRA=11",
     "bass=g=4.5:f=100:width_type=q:width=1",
@@ -420,7 +420,7 @@ async def render_video(
     # liefert deshalb nur feste Marker, niemals frei zusammengesetzte Filter.
     fade_markers = [
         item for item in (*vf, *af)
-        if re.fullmatch(r"(?:VIDEO|AUDIO)_FADE_OUT_[1-5]S", item)
+        if re.fullmatch(r"(?:VIDEO|AUDIO)_FADE_(?:IN|OUT)_[1-5]S", item)
     ]
     if fade_markers:
         source_metadata = await probe_video(source)
@@ -440,15 +440,15 @@ async def render_video(
         output_duration = effective_duration / speed
 
         def resolve_fade(marker: str, prefix: str, filter_name: str) -> str:
-            match = re.fullmatch(rf"{prefix}_FADE_OUT_([1-5])S", marker)
+            match = re.fullmatch(rf"{prefix}_FADE_(IN|OUT)_([1-5])S", marker)
             if not match:
                 return marker
-            requested = float(match.group(1))
-            fade_duration = min(requested, output_duration)
-            fade_start = max(0.0, output_duration - fade_duration)
+            direction, seconds = match.groups()
+            fade_duration = min(float(seconds), output_duration)
+            fade_start = 0.0 if direction == "IN" else max(0.0, output_duration - fade_duration)
             start_text = f"{fade_start:.3f}".rstrip("0").rstrip(".") or "0"
             duration_text = f"{fade_duration:.3f}".rstrip("0").rstrip(".") or "0"
-            return f"{filter_name}=t=out:st={start_text}:d={duration_text}"
+            return f"{filter_name}=t={direction.lower()}:st={start_text}:d={duration_text}"
 
         vf = [resolve_fade(item, "VIDEO", "fade") for item in vf]
         af = [resolve_fade(item, "AUDIO", "afade") for item in af]
