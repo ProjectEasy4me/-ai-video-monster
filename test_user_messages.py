@@ -1,6 +1,9 @@
 import unittest
 
-from engines.user_messages import (\n    format_processing_failure,\n    format_text_to_video_availability,\n)
+from engines.user_messages import (
+    format_processing_failure,
+    format_text_to_video_availability,
+)
 
 
 class UserMessageTests(unittest.TestCase):
