@@ -430,7 +430,7 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
                 raise ValueError(
                     "Die vorhandenen Untertitel konnten nicht sicher mit der Spracherkennung abgeglichen werden."
                 )
-            alignment_note = "Forced-Alignment der vorhandenen Untertitel an erkannte Audio-Wortzeiten"
+            alignment_note = "Wortweiser Audio-Abgleich der vorhandenen Untertitel mit erkannten Audio-Wortzeiten"
         target = VIDEO_DIR / (
             f"subtitles_{update.effective_user.id}_{selected_language}_{uuid.uuid4().hex}.vtt"
         )
