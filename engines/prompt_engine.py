@@ -1434,6 +1434,22 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             if feature not in unsupported:
                 unsupported.append(feature)
 
+    # Eine 180-Grad-Drehung besteht aus beiden Spiegelachsen. Werden
+    # dieselben Achsen zusätzlich angefordert, heben sie sich paarweise auf.
+    # Die verbleibenden Filter entsprechen exakt der kombinierten Geometrie.
+    if rotate_180:
+        if horizontal_mirror_requested and vertical_mirror_requested:
+            video_filters[:] = [
+                item for item in video_filters if item not in ("hflip", "vflip")
+            ]
+            recognized.append("180-Grad-Drehung und beide Spiegelachsen zu keiner Drehung normalisiert")
+        elif horizontal_mirror_requested:
+            video_filters[:] = [item for item in video_filters if item != "hflip"]
+            recognized.append("180-Grad-Drehung plus horizontale Spiegelung zu vertikaler Spiegelung normalisiert")
+        elif vertical_mirror_requested:
+            video_filters[:] = [item for item in video_filters if item != "vflip"]
+            recognized.append("180-Grad-Drehung plus vertikale Spiegelung zu horizontaler Spiegelung normalisiert")
+
     # Lautheitsnormalisierung muss nach einer expliziten Pegeländerung laufen.
     # Sonst würde ein nachgeschalteter volume-Filter das EBU-R128-Ziel
     # und die True-Peak-Begrenzung wieder verändern.
