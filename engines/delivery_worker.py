@@ -40,21 +40,40 @@ def _require_regular_file(path: Path, label: str) -> None:
 
 
 async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
-    """Stop a child process and reap it, escalating if graceful shutdown stalls."""
-    try:
-        process.terminate()
-    except ProcessLookupError:
-        await process.wait()
-        return
-
-    try:
-        await asyncio.wait_for(process.wait(), timeout=grace_seconds)
-    except asyncio.TimeoutError:
+    """Stop and reap a child process, even if cleanup itself is cancelled."""
+    async def stop_and_reap() -> None:
+        wait_task = asyncio.create_task(process.wait())
         try:
-            process.kill()
+            process.terminate()
         except ProcessLookupError:
-            pass
-        await process.wait()
+            await wait_task
+            return
+
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(wait_task),
+                timeout=grace_seconds,
+            )
+        except asyncio.TimeoutError:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await asyncio.shield(wait_task)
+
+    cleanup_task = asyncio.create_task(stop_and_reap())
+    interrupted = False
+    while not cleanup_task.done():
+        try:
+            await asyncio.shield(cleanup_task)
+        except asyncio.CancelledError:
+            # A second shutdown/cancel request must not orphan the OS process.
+            interrupted = True
+
+    # Propagate cleanup errors rather than silently claiming the child was reaped.
+    cleanup_task.result()
+    if interrupted:
+        raise asyncio.CancelledError
 
 
 def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
