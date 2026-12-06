@@ -653,11 +653,9 @@ async def render_video(
                         video_duration = float(raw_video_duration)
                     except (TypeError, ValueError) as exc:
                         raise RuntimeError("Ungültige Dauer der Video-Ausgabespur") from exc
-                    if (
-                        not math.isfinite(video_duration)
-                        or video_duration <= 0
-                        or abs(video_duration - rendered_duration) > stream_duration_tolerance
-                    ):
+                    if not math.isfinite(video_duration) or video_duration <= 0:
+                        raise RuntimeError("Ungültige Dauer der Video-Ausgabespur")
+                    if abs(video_duration - rendered_duration) > stream_duration_tolerance:
                         raise RuntimeError("Video-/Container-Dauer der Ausgabe weicht zu stark ab")
 
                 stream = video_streams[0]
