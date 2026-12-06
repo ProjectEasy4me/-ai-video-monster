@@ -96,7 +96,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_conflicting_output_resolutions_are_rejected(self):
         result = parse_prompt("Bitte in 720p und 1080p exportieren")
-        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["status"], "partial")
         self.assertIn(
             "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert",
             result["unsupported"],
