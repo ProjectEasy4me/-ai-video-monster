@@ -80,3 +80,8 @@ Wenn ein Auftrag das Entfernen der Tonspur verlangt, kontrolliert die Render-Nac
 ### Audio-Spur im Renderer absichern
 
 Die Render-Schnittstelle kann jetzt optional die erwartete Audio-Spur vorgegeben bekommen. Wenn ein Eingabeclip Ton enthält und dieser nicht entfernt werden soll, muss die fertige Datei weiterhin eine Audiospur enthalten. Bei ausdrücklich stummen Ausgaben darf keine Audiospur auftauchen. Die Prüfung findet vor der Freigabe der temporären Datei statt; ungültige Ergebnisse werden verworfen.
+
+ 
+### Validierung von Audio-Metadaten
+
+Die Medienprüfung liest zusätzlich Sample-Rate, Kanalanzahl und Kanal-Layout aus ffprobe. Vorhandene Audio-Metadaten werden auf plausible Typen und positive Werte geprüft; beschädigte oder widersprüchliche Angaben brechen die Verarbeitung kontrolliert ab.
