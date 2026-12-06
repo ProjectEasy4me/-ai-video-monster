@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import ipaddress
+import math
 import logging
 import os
 import time
 import uuid
 from pathlib import Path
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -72,6 +74,28 @@ def _safe_urlopen(request, timeout: int, *, allow_cross_host: bool = True):
         _SafeRedirectHandler(allow_cross_host=allow_cross_host)
     )
     return opener.open(request, timeout=timeout)
+
+
+def _retry_after_seconds(error: HTTPError) -> float:
+    """Return a bounded delay for a transient HTTP response."""
+    headers = error.headers
+    raw_value = headers.get("Retry-After") if headers is not None else None
+    if not isinstance(raw_value, str) or not raw_value.strip():
+        return 8.0
+
+    value = raw_value.strip()
+    try:
+        delay = float(value)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(value)
+            delay = retry_at.timestamp() - time.time()
+        except (TypeError, ValueError, OverflowError):
+            return 8.0
+
+    if not math.isfinite(delay):
+        return 8.0
+    return min(60.0, max(1.0, delay))
 
 
 def _request(method: str, url: str, key: str, payload=None, timeout: float = 90):
@@ -364,12 +388,14 @@ async def generate_video(
     )
 
     started = time.monotonic()
+    poll_delay = 8.0
 
     while True:
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
             break
-        await asyncio.sleep(min(8, remaining))
+        await asyncio.sleep(min(poll_delay, remaining))
+        poll_delay = 8.0
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
             break
@@ -390,10 +416,12 @@ async def generate_video(
             # job (which could submit a second billable video request).
             if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
                 raise
+            poll_delay = _retry_after_seconds(exc)
             logger.warning(
                 "Agnes-Statusabfrage vorübergehend fehlgeschlagen (HTTP %s); "
-                "der bestehende Auftrag wird erneut abgefragt.",
+                "der bestehende Auftrag wird in %.1f Sekunden erneut abgefragt.",
                 exc.code,
+                poll_delay,
             )
             continue
 
