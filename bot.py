@@ -37,9 +37,7 @@ from engines.scene_analysis import (
 from engines.subtitle_engine import (
     build_ass, build_subtitle_preview_text, parse_subtitles, edit_subtitle_cue,
 )
-from engines.speech_alignment import (
-    align_transcript_words, transcribe_local_words, write_word_vtt,
-)
+from engines.speech_alignment import (\n    align_transcript_words, transcribe_local_words, write_word_vtt,\n)\nfrom engines.whisper_cpp import transcribe_whisper_cpp
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -404,7 +402,7 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     try:
         cpu_threads = int(os.getenv("MONSTER_WHISPER_CPU_THREADS", "2"))
         status = await message.reply_text(
-            "🎙️ Lokale Worterkennung läuft auf der CPU (INT8). "
+            "🎙️ Lokale CPU-Worterkennung (INT8), Backend: {backend}. "
             "Es werden keine externen APIs oder Modell-Downloads verwendet."
         )
         result = await transcribe_local_words(
