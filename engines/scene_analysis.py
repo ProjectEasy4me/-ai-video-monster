@@ -467,6 +467,8 @@ async def export_tiktok_video(
     subtitle_position: str = "bottom",
     subtitle_animation: str = "fade",
     subtitle_language: str = "und",
+    subtitle_format: str = "auto",
+    karaoke: bool = False,
 ) -> dict[str, Any]:
     """Render a real 1080x1920 TikTok MP4 from the selected source intervals."""
     source_raw = Path(input_path)
@@ -676,19 +678,29 @@ async def export_tiktok_video(
             raise ValueError("Untertitel müssen eine reguläre SRT-Datei sein.")
         if subtitle_source.stat().st_size > 1 * 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
-        from engines.subtitle_engine import build_ass, remap_srt_to_timeline
+        from engines.subtitle_engine import (
+            build_ass, build_karaoke_ass, remap_srt_to_timeline,
+        )
         subtitle_bytes = subtitle_source.read_bytes()
+        detected_format = "vtt" if subtitle_source.suffix.lower() == ".vtt" else "srt"
+        if subtitle_format not in ("auto", detected_format):
+            raise ValueError("Das angegebene Untertitelformat stimmt nicht mit der Datei überein.")
         timeline_srt = remap_srt_to_timeline(
-            subtitle_bytes, selections, transition_seconds
+            subtitle_bytes, selections, transition_seconds, format=detected_format
         )
         subtitle_ass = output_raw.parent / f"{output_raw.stem}.{uuid.uuid4().hex}.subtitles.ass"
-        subtitle_ass.write_text(
-            build_ass(
+        ass_content = (
+            build_karaoke_ass(
+                timeline_srt, format="srt", style=subtitle_style,
+                position=subtitle_position, animation=subtitle_animation,
+                language=subtitle_language,
+            ) if karaoke else build_ass(
                 timeline_srt, style=subtitle_style,
                 position=subtitle_position, animation=subtitle_animation,
                 language=subtitle_language,
-            ), encoding="utf-8"
+            )
         )
+        subtitle_ass.write_text(ass_content, encoding="utf-8")
     audio_target_mbps = 0.16 if audio_streams else 0.0
     size_budget_mbps = (
         max_output_bytes * 8 * 0.86 / expected_output_duration / 1_000_000
