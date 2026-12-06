@@ -663,33 +663,27 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Channel-scoped wording must not accidentally apply a video-only
     # duration to audio (or vice versa). Generic "fade out in 2 seconds"
     # still intentionally applies to whichever channels are requested.
+    # Accept both channel-first ("Video 3 Sekunden ausblenden") and
+    # effect-first ("Video fade-out in 3 seconds") duration wording.
     scoped_video_fade = re.search(
-        r"\bvideo\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"\bvideo\s+(?:fade[- ]?(?:in|out)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+(?:ausblend(?:en|ung)|einblend(?:en|ung))\b)",
         text,
     )
     scoped_audio_fade = re.search(
-        r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?(?:in|out)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+(?:ausblend(?:en|ung)|einblend(?:en|ung))\b)",
         text,
     )
-    scoped_video_fade_in = re.search(
-        r"\bvideo\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+einblend(?:en|ung)\b",
-        text,
-    )
-    scoped_audio_fade_in = re.search(
-        r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+einblend(?:en|ung)\b",
-        text,
-    )
-    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade or scoped_video_fade_in or scoped_audio_fade_in)
+    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
     video_fade_duration = (
-        int(scoped_video_fade.group(1)) if scoped_video_fade
-        else (1 if scoped_fade_present else fade_duration)
+        int(next(group for group in scoped_video_fade.groups() if group is not None))
+        if scoped_video_fade else (1 if scoped_fade_present else fade_duration)
     )
     audio_fade_duration = (
-        int(scoped_audio_fade.group(1)) if scoped_audio_fade
-        else (1 if scoped_fade_present else fade_duration)
+        int(next(group for group in scoped_audio_fade.groups() if group is not None))
+        if scoped_audio_fade else (1 if scoped_fade_present else fade_duration)
     )
-    scoped_video_duration = scoped_video_fade or scoped_video_fade_in
-    scoped_audio_duration = scoped_audio_fade or scoped_audio_fade_in
+    scoped_video_duration = scoped_video_fade
+    scoped_audio_duration = scoped_audio_fade
     independent_channel_fades = bool(
         scoped_video_duration
         and scoped_audio_duration
