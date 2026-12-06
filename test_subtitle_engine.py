@@ -112,6 +112,13 @@ class ASSTests(unittest.TestCase):
         self.assertIn(",8,60,60,190,1", ass)
         self.assertIn(",de,0,0,0,,", ass)
         self.assertNotIn(r"{\an8}", ass)
+        for animation, tag in (
+            ("word-fade", r"\\fad(80,0)"),
+            ("word-bounce", r"\\fscx75\\fscy75"),
+        ):
+            with self.subTest(animation=animation):
+                animated = build_ass(SRT, animation=animation)
+                self.assertIn(tag, animated)
 
     def test_rejects_unknown_style_position_animation_and_language(self):
         for options in (
