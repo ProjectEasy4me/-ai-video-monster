@@ -11,7 +11,7 @@ from typing import Iterable
 
 MAX_ALIGNMENT_VIDEO_BYTES = 512 * 1024 * 1024
 MAX_ALIGNMENT_DURATION_SECONDS = 600.0
-MAX_ALIGNMENT_WORDS = 12000
+MAX_ALIGNMENT_WORDS = 500
 DEFAULT_CPU_THREADS = 2
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 
@@ -51,7 +51,7 @@ def align_transcript_words(
     caption_words = re.findall(r"\S+", transcript)
     spoken = list(recognized_words)
     if len(caption_words) > MAX_ALIGNMENT_WORDS or len(spoken) > MAX_ALIGNMENT_WORDS:
-        raise ValueError("Für die Wortausrichtung sind höchstens 12.000 Wörter erlaubt.")
+        raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
     if not caption_words or not spoken:
         return ()
     left = [_normalize_word(word) for word in caption_words]
@@ -82,9 +82,15 @@ def align_transcript_words(
                         pairs.append((caption_index, best_index))
                         cursor = best_index + 1
         for _caption_index, spoken_index in pairs:
-            word = spoken[spoken_index]
-            if word.end_seconds > word.start_seconds:
-                aligned.append(word)
+            source_word = spoken[spoken_index]
+            caption_word = caption_words[_caption_index]
+            if source_word.end_seconds > source_word.start_seconds:
+                aligned.append(
+                    RecognizedWord(
+                        caption_word, source_word.start_seconds,
+                        source_word.end_seconds, source_word.probability,
+                    )
+                )
     return tuple(aligned)
 
 
@@ -158,7 +164,7 @@ def _transcribe_sync(
                     )
                 )
                 if len(words) > MAX_ALIGNMENT_WORDS:
-                    raise ValueError("Die Erkennung überschreitet 12.000 Wörter.")
+                    raise ValueError("Die Erkennung überschreitet 500 Wörter.")
     if not words:
         raise RuntimeError("Die lokale Spracherkennung hat keine Wortzeitmarken geliefert.")
     detected_language = str(getattr(info, "language", language or "und"))
