@@ -32,7 +32,7 @@ from engines.scene_analysis import (
     format_scene_segments,
     format_tiktok_cut_plan,
 )
-from engines.subtitle_engine import build_ass, parse_srt
+from engines.subtitle_engine import build_ass, build_subtitle_preview_text, parse_subtitles
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -90,11 +90,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def configure_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Set allowlisted subtitle presentation options for subsequent TikTok exports."""
-    if len(context.args) > 4:
+    """Configure a language-specific subtitle variant and karaoke presentation."""
+    if len(context.args) > 5:
         await update.effective_message.reply_text(
-            "Nutzung: /subtitles [tiktok|bold|minimal] [bottom|center|top] [none|fade|pop] [de|en|...]\n"
-            "Beispiel: /subtitles bold center pop de"
+            "Nutzung: /subtitles [tiktok|bold|minimal] [bottom|center|top] "
+            "[none|fade|pop|word-pop] [de|en|...] [karaoke|plain]\n"
+            "Beispiel: /subtitles bold center word-pop de karaoke"
         )
         return
     current = context.user_data.get("subtitle_options", {})
@@ -102,52 +103,72 @@ async def configure_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE
         "style": context.args[0].lower() if len(context.args) > 0 else current.get("style", "tiktok"),
         "position": context.args[1].lower() if len(context.args) > 1 else current.get("position", "bottom"),
         "animation": context.args[2].lower() if len(context.args) > 2 else current.get("animation", "fade"),
-        "language": context.args[3].lower() if len(context.args) > 3 else current.get("language", "und"),
+        "language": context.args[3].lower() if len(context.args) > 3 else current.get("language", "de"),
+        "karaoke": (context.args[4].lower() == "karaoke") if len(context.args) > 4 else current.get("karaoke", True),
     }
+    if len(context.args) > 4 and context.args[4].lower() not in ("karaoke", "plain"):
+        await update.effective_message.reply_text("Der letzte Wert muss karaoke oder plain sein.")
+        return
     try:
         build_ass(
             "1\n00:00:00,000 --> 00:00:01,000\nPreview",
-            **values,
+            style=values["style"], position=values["position"],
+            animation=values["animation"], language=values["language"],
         )
     except ValueError as exc:
         await update.effective_message.reply_text(f"❌ {exc}")
         return
     context.user_data["subtitle_options"] = values
     await update.effective_message.reply_text(
-        "✅ Untertitelprofil gespeichert: "
-        f"{values['style']} · {values['position']} · {values['animation']} · {values['language']}\n"
-        "Sende eine SRT-Datei und danach dein Video, dann /analyze."
+        "✅ Profil für Sprachfassung "
+        f"{values['language']}: {values['style']} · {values['position']} · "
+        f"{values['animation']} · {'Karaoke' if values['karaoke'] else 'normal'}.\n"
+        "Sende jetzt die passende .srt- oder .vtt-Datei. Du kannst bis zu fünf Sprachfassungen hochladen."
     )
 
 
 async def receive_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Stage a small SRT track for the next local TikTok render."""
+    """Validate and stage one SRT/WebVTT track for a language-specific MP4 variant."""
     message = update.effective_message
     document = message.document
-    if not document or not document.file_name or not document.file_name.lower().endswith(".srt"):
-        await message.reply_text("Bitte sende eine SRT-Datei als Dokument.")
+    filename = (document.file_name or "").lower() if document else ""
+    suffix = Path(filename).suffix
+    if suffix not in (".srt", ".vtt"):
+        await message.reply_text("Bitte sende eine .srt- oder .vtt-Datei als Dokument.")
         return
     if document.file_size is not None and document.file_size > 1024 * 1024:
         await message.reply_text("Die Untertiteldatei darf höchstens 1 MiB groß sein.")
         return
-    target = VIDEO_DIR / f"subtitles_{update.effective_user.id}_{uuid.uuid4().hex}.srt"
+    options = context.user_data.get("subtitle_options", {})
+    language = options.get("language", "de")
+    target = VIDEO_DIR / f"subtitles_{update.effective_user.id}_{language}_{uuid.uuid4().hex}{suffix}"
     try:
         telegram_file = await document.get_file()
         await telegram_file.download_to_drive(custom_path=target)
         if target.is_symlink() or not target.is_file() or target.stat().st_size > 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist ungültig oder zu groß.")
-        parse_srt(target.read_bytes())
+        raw = target.read_bytes()
+        subtitle_format = "vtt" if suffix == ".vtt" else "srt"
+        preview = build_subtitle_preview_text(raw, format=subtitle_format)
     except (OSError, ValueError, BadRequest) as exc:
         target.unlink(missing_ok=True)
-        await message.reply_text(f"❌ SRT konnte nicht übernommen werden: {exc}")
+        await message.reply_text(f"❌ Untertitel konnten nicht übernommen werden: {exc}")
         return
-    previous = context.user_data.get("subtitle_path")
+
+    tracks = context.user_data.setdefault("subtitle_tracks", {})
+    previous = tracks.get(language)
     if previous:
         remove_temporary_upload(previous, VIDEO_DIR)
-    context.user_data["subtitle_path"] = str(target)
+    if language not in tracks and len(tracks) >= 5:
+        target.unlink(missing_ok=True)
+        await message.reply_text("Es sind maximal fünf Sprachfassungen pro Schnitt erlaubt.")
+        return
+    tracks[language] = str(target)
+    context.user_data["subtitle_formats"] = context.user_data.get("subtitle_formats", {})
+    context.user_data["subtitle_formats"][language] = subtitle_format
     await message.reply_text(
-        "✅ SRT übernommen. Sende jetzt ein Video und starte /analyze. "
-        "Der TikTok-Export brennt die Untertitel mit TikTok-Stil, Fade-Animation und unterer Position ein."
+        f"✅ Untertitelvorschau · {language} · {len(parse_subtitles(raw, subtitle_format))} Cues\n"
+        f"{preview}\n\nSende weitere Sprachfassungen oder starte /analyze."
     )
 
 
@@ -260,27 +281,37 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
 
             try:
-                render_path = Path(preview_dir) / "tiktok_final.mp4"
-                rendered = await export_tiktok_video(
-                    source, assets["tiktok_plan"], render_path,
-                    subtitle_path=context.user_data.get("subtitle_path"),
-                    subtitle_style=context.user_data.get("subtitle_options", {}).get("style", "tiktok"),
-                    subtitle_position=context.user_data.get("subtitle_options", {}).get("position", "bottom"),
-                    subtitle_animation=context.user_data.get("subtitle_options", {}).get("animation", "fade"),
-                    subtitle_language=context.user_data.get("subtitle_options", {}).get("language", "und"),
-                )
-                with open(rendered["output_path"], "rb") as rendered_file:
-                    await context.bot.send_video(
-                        chat_id=message.chat_id,
-                        video=rendered_file,
-                        supports_streaming=True,
-                        caption=(
-                            "🎬 Dein fertiges TikTok ist bereit · "
-                            f"{rendered['duration_seconds']:.1f}s · "
-                            f"{rendered['width']}×{rendered['height']} · "
-                            f"{rendered['size_bytes'] / (1024 * 1024):.1f} MiB"
-                        ),
+                tracks = context.user_data.get("subtitle_tracks", {})
+                if not tracks and context.user_data.get("subtitle_path"):
+                    tracks = {context.user_data.get("subtitle_options", {}).get("language", "und"): context.user_data["subtitle_path"]}
+                variants = list(tracks.items()) if tracks else [("und", None)]
+                if len(variants) > 5:
+                    raise ValueError("Es sind maximal fünf Sprachfassungen erlaubt.")
+                for language, subtitle_file in variants:
+                    render_path = Path(preview_dir) / f"tiktok_{language}.mp4"
+                    options = context.user_data.get("subtitle_options", {})
+                    rendered = await export_tiktok_video(
+                        source, assets["tiktok_plan"], render_path,
+                        subtitle_path=subtitle_file,
+                        subtitle_style=options.get("style", "tiktok"),
+                        subtitle_position=options.get("position", "bottom"),
+                        subtitle_animation=options.get("animation", "fade"),
+                        subtitle_language=language,
+                        subtitle_format=context.user_data.get("subtitle_formats", {}).get(language, "auto"),
+                        karaoke=options.get("karaoke", True),
                     )
+                    with open(rendered["output_path"], "rb") as rendered_file:
+                        await context.bot.send_video(
+                            chat_id=message.chat_id,
+                            video=rendered_file,
+                            supports_streaming=True,
+                            caption=(
+                                f"🎬 TikTok-Sprachfassung {language} · "
+                                f"{rendered['duration_seconds']:.1f}s · "
+                                f"{rendered['width']}×{rendered['height']} · "
+                                f"{rendered['size_bytes'] / (1024 * 1024):.1f} MiB"
+                            ),
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception:
