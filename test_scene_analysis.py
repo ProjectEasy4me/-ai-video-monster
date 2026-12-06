@@ -384,7 +384,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
                     await scene_analysis.export_tiktok_video(
                         source, plan, Path(directory) / "result.mp4"
                     )
-                probe.assert_not_awaited()
+                probe.assert_awaited_once_with(source)
                 run.assert_not_awaited()
 
     async def test_rejects_oversized_render_and_preserves_existing_destination(self):
