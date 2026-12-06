@@ -145,3 +145,7 @@ Der Download weist Antworten mit mehrfach vorhandenen Content-Type-Headern zurü
 ### Eindeutige Content-Encoding-Angaben bei Agnes-Downloads
 
 Der Agnes-Video-Download akzeptiert nur fehlende oder explizit auf `identity` gesetzte Content-Encoding-Angaben. Komprimierte oder unbekannte HTTP-Repräsentationen werden vor dem Lesen des Bodys abgewiesen, weil urllib diese Inhalte nicht automatisch in die ursprünglichen Mediabytes zurückwandelt. Mehrfach vorhandene Content-Encoding-Header werden ebenfalls abgelehnt; dadurch gelangen keine unerwartet komprimierten Daten in die anschließende Medienprüfung.
+
+### Abbruch während der Versand-Komprimierungsprüfung
+
+Wird ein Versandauftrag während der ffprobe-Prüfung einer komprimierten MP4 abgebrochen, beendet der Delivery Worker den gestarteten ffprobe-Prozess kontrolliert (mit begrenzter Wartezeit und anschließendem Kill-Fallback). Die temporäre Komprimierungskopie wird danach weiterhin entfernt. So bleiben bei Bot-Shutdown oder Worker-Abbruch keine verwaisten Prüfprozesse zurück.
