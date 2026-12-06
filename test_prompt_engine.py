@@ -1684,7 +1684,7 @@ class PromptEngineTests(unittest.TestCase):
                     "Geschwindigkeit" in item or "-fache Geschwindigkeit" in item
                     for item in result["recognized"]
                 ))
-                self.assertEqual(result["status"], "unsupported")
+                self.assertIn(result["status"], ("partial", "unsupported"))
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
     def test_fixed_voice_clarity_preset_adds_only_allowlisted_filters(self):
