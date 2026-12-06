@@ -425,22 +425,31 @@ async def render_video(
         item for item in (*vf, *af)
         if re.fullmatch(r"(?:VIDEO|AUDIO)_FADE_(?:IN|OUT)_[1-5]S", item)
     ]
-    if fade_markers:
+    expected_output_duration = None
+    needs_source_duration = (
+        bool(fade_markers)
+        or speed != 1.0
+        or trim_start_seconds > 0
+        or trim_end_seconds is not None
+    )
+    if needs_source_duration:
         source_metadata = await probe_video(source)
         try:
             source_duration = float(source_metadata["format"]["duration"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("Videodauer für Fade-out nicht ermittelbar") from exc
+            raise ValueError("Videodauer für Schnitt oder Zeitänderung nicht ermittelbar") from exc
         if not math.isfinite(source_duration) or source_duration <= 0:
-            raise ValueError("Ungültige Videodauer für Fade-out")
+            raise ValueError("Ungültige Quelldauer für Schnitt oder Zeitänderung")
         effective_duration = max(0.0, source_duration - trim_start_seconds)
         if trim_duration is not None:
             effective_duration = min(effective_duration, trim_duration)
         if effective_duration <= 0:
             raise ValueError("Schnittbereich liegt außerhalb des Videos")
+        expected_output_duration = effective_duration / speed
 
+    if fade_markers:
         # Fade-Zeit liegt auf der Ausgabe-Timeline (Geschwindigkeit inklusive).
-        output_duration = effective_duration / speed
+        output_duration = expected_output_duration
 
         def resolve_fade(marker: str, prefix: str, filter_name: str) -> str:
             match = re.fullmatch(rf"{prefix}_FADE_(IN|OUT)_([1-5])S", marker)
@@ -542,6 +551,18 @@ async def render_video(
                     raise RuntimeError("Render-Ausgabe enthält keine gültige Dauer") from exc
                 if not math.isfinite(rendered_duration) or rendered_duration <= 0:
                     raise RuntimeError("Render-Ausgabe enthält keine gültige Dauer")
+
+                if expected_output_duration is not None:
+                    # Container-/AAC-Zeitstempel können geringfügig abweichen.
+                    # Größere Differenzen deuten auf verlorenen Schnitt oder
+                    # nicht angewandte Geschwindigkeitsänderung hin.
+                    duration_tolerance = max(
+                        0.1,
+                        2.0 / fps,
+                        expected_output_duration * 0.02,
+                    )
+                    if abs(rendered_duration - expected_output_duration) > duration_tolerance:
+                        raise RuntimeError("Falsche Ausgabe-Dauer nach Schnitt oder Zeitänderung")
 
                 video_streams = [
                     stream
