@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import logging
 import os
 import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -142,18 +143,25 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for offset in range(0, len(previews), 10):
                 batch = previews[offset:offset + 10]
                 with ExitStack() as stack:
-                    media = [
-                        InputMediaPhoto(
-                            media=stack.enter_context(open(path, "rb")),
-                            caption=f"Szenen-Vorschauen {offset + 1}–{offset + len(batch)}"
-                            if index == 0 else None,
+                    if len(batch) == 1:
+                        await context.bot.send_photo(
+                            chat_id=message.chat_id,
+                            photo=stack.enter_context(open(batch[0], "rb")),
+                            caption=f"Szenen-Vorschau {offset + 1}",
                         )
-                        for index, path in enumerate(batch)
-                    ]
-                    await context.bot.send_media_group(
-                        chat_id=message.chat_id,
-                        media=media,
-                    )
+                    else:
+                        media = [
+                            InputMediaPhoto(
+                                media=stack.enter_context(open(path, "rb")),
+                                caption=f"Szenen-Vorschauen {offset + 1}–{offset + len(batch)}"
+                                if index == 0 else None,
+                            )
+                            for index, path in enumerate(batch)
+                        ]
+                        await context.bot.send_media_group(
+                            chat_id=message.chat_id,
+                            media=media,
+                        )
     except asyncio.CancelledError:
         raise
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
