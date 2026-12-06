@@ -1191,14 +1191,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     volume_conflict = len(volume_values) > 1
     relative_volume_up_requested = _matches(text, (
         r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
-        r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b", r"\b(?:increase|boost|raise)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+up\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
+        r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b", r"\b(?:increase|boost|raise)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+up\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:hoch|auf)\b",
         r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:lauter|hoch|auf)\b",
         r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:aufdrehen|hochdrehen|hochregeln)\b",
     ))
     relative_volume_down_requested = _matches(text, (
         r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
-        r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b", r"\b(?:decrease|lower|reduce)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+down\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
+        r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b", r"\b(?:decrease|lower|reduce)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+down\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:runter|herunter)\b",
         r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:leiser|runter|herunter)\b",
         r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:runterdrehen|herunterdrehen|runterregeln)\b",
