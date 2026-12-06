@@ -143,6 +143,17 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 "Text-zu-Video ist nicht eingerichtet: AGNES_API_KEY fehlt."
             )
 
+        # Kein versehentlicher API-Verbrauch: externe Generierung bleibt
+        # standardmäßig gesperrt, bis der Betreiber sie ausdrücklich freigibt.
+        allow_paid_generation = os.getenv("AGNES_ALLOW_PAID", "").strip().lower()
+        if allow_paid_generation not in ("1", "true", "yes", "on"):
+            raise PermanentJobError(
+                "Text-zu-Video ist aus Kostenschutz standardmäßig deaktiviert. "
+                "Eine externe Agnes-Generierung wird erst nach ausdrücklicher "
+                "Freigabe über AGNES_ALLOW_PAID=true gestartet. "
+                "Lokale Videobearbeitung bleibt verfügbar."
+            )
+
         from engines.agnes_engine import generate_video
 
         output_path = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
