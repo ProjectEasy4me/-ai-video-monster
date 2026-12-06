@@ -90,3 +90,7 @@ Die Medienprüfung liest zusätzlich Sample-Rate, Kanalanzahl und Kanal-Layout a
 ### Audio-/Video-Laufzeitabgleich
 
 Wenn ffprobe eine eigene Laufzeit für eine Audio-Ausgabespur meldet, wird sie mit der gesamten Videolaufzeit verglichen. Stark verkürzte oder abweichende Tonspuren werden vor der Veröffentlichung verworfen; kleine Container-/AAC-Abweichungen bleiben innerhalb einer begrenzten Toleranz zulässig.
+
+### Laufzeitprüfung der Video-Ausgabespur
+
+Zusätzlich zur Container-Laufzeit prüft der Renderer jetzt auch die von ffprobe gemeldete Laufzeit jeder Video-Ausgabespur. So wird ein Clip verworfen, wenn die Datei insgesamt plausibel lang erscheint, der eigentliche Bildstream aber deutlich früher endet. Kleine Zeitstempelabweichungen durch Multiplexing bleiben innerhalb derselben begrenzten Toleranz erlaubt.
