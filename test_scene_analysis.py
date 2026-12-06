@@ -1,4 +1,6 @@
 import tempfile
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -461,6 +463,64 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
                 await scene_analysis.export_tiktok_video(
                     source, self._plan(), root / "result.mov"
                 )
+
+
+class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe"),
+        "FFmpeg/FFprobe are not installed",
+    )
+    async def test_real_ffmpeg_renders_and_probes_final_tiktok_mp4(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "synthetic-source.mp4"
+            output = root / "synthetic-tiktok.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i",
+                    "testsrc2=size=640x360:rate=25:duration=6",
+                    "-f", "lavfi", "-i",
+                    "sine=frequency=440:sample_rate=44100:duration=6",
+                    "-shortest", "-t", "6",
+                    "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-movflags", "+faststart", str(source),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=90,
+            )
+
+            plan = scene_analysis.build_tiktok_cut_plan(
+                scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+            )
+            result = await scene_analysis.export_tiktok_video(
+                source, plan, output
+            )
+            self.assertTrue(output.is_file())
+            self.assertEqual(result["width"], 1080)
+            self.assertEqual(result["height"], 1920)
+            self.assertEqual(result["fps"], 30)
+            self.assertTrue(result["audio"])
+            self.assertLessEqual(
+                result["size_bytes"], scene_analysis.MAX_TIKTOK_OUTPUT_BYTES
+            )
+
+            metadata = await scene_analysis.probe_video(output)
+            video = [
+                stream for stream in metadata["streams"]
+                if stream.get("codec_type") == "video"
+            ]
+            audio = [
+                stream for stream in metadata["streams"]
+                if stream.get("codec_type") == "audio"
+            ]
+            self.assertEqual(len(video), 1)
+            self.assertEqual(len(audio), 1)
+            self.assertEqual(video[0]["width"], 1080)
+            self.assertEqual(video[0]["height"], 1920)
+            self.assertEqual(audio[0]["sample_rate"], "48000")
 
 
 if __name__ == "__main__":
