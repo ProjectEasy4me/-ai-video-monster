@@ -292,6 +292,7 @@ async def render_video(
     audio_filters: list[str] | None = None,
     speed: float = 1.0,
     remove_audio: bool = False,
+    expected_audio: bool | None = None,
     trim_start_seconds: float = 0.0,
     trim_end_seconds: float | None = None,
     fit_mode: str = "crop",
@@ -338,6 +339,8 @@ async def render_video(
         raise ValueError("Ungültige Videoauflösung")
     if type(remove_audio) is not bool:
         raise ValueError("remove_audio muss ein boolescher Wert sein")
+    if expected_audio is not None and type(expected_audio) is not bool:
+        raise ValueError("expected_audio muss bool oder None sein")
     if fit_mode not in ("crop", "fit"):
         raise ValueError("fit_mode muss crop oder fit sein")
     if pad_color not in ("black", "white", "gray"):
@@ -590,6 +593,10 @@ async def render_video(
                 ]
                 if remove_audio and audio_streams:
                     raise RuntimeError("Audio sollte entfernt werden, ist aber noch vorhanden")
+                if expected_audio is True and not audio_streams:
+                    raise RuntimeError("Die erwartete Audiospur fehlt in der Render-Ausgabe")
+                if expected_audio is False and audio_streams:
+                    raise RuntimeError("Die Ausgabe enthält unerwartet eine Audiospur")
 
                 stream = video_streams[0]
 
