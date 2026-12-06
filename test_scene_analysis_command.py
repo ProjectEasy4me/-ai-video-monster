@@ -14,6 +14,7 @@ class FakeMessage:
         self.reply_text = AsyncMock()
         self.status_message = SimpleNamespace(edit_text=AsyncMock())
         self.reply_text.return_value = self.status_message
+        self.chat_id = 12345
 
 
 class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
@@ -33,22 +34,46 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             source.write_bytes(b"fixture")
             message = FakeMessage()
             update = SimpleNamespace(effective_message=message)
-            context = SimpleNamespace(user_data={"video_path": str(source)}, args=[])
+            context = SimpleNamespace(
+                user_data={"video_path": str(source)},
+                args=[],
+                bot=SimpleNamespace(
+                    send_photo=AsyncMock(),
+                    send_media_group=AsyncMock(),
+                ),
+            )
             report = {
                 "duration_seconds": 12.5,
                 "threshold": 0.3,
                 "scene_changes_seconds": [2.0, 7.25],
                 "scene_count": 2,
             }
-            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze:
+            plan = {
+                "format": "9:16",
+                "resolution": "1080x1920",
+                "fps": 30,
+                "target_duration_seconds": 5.0,
+                "scene_count": 2,
+                "selections": [],
+            }
+            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze, \
+                 patch.object(
+                     bot, "create_scene_previews",
+                     new=AsyncMock(return_value={"previews": [], "tiktok_plan": plan}),
+                 ) as create_previews, \
+                 patch.object(bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"):
                 await bot.analyze_video(update, context)
 
-            analyze.assert_awaited_once_with(source, threshold=0.3)
+            analyze.assert_awaited_once_with(source, threshold=0.3, max_scenes=19)
+            create_previews.assert_awaited_once()
             message.status_message.edit_text.assert_awaited_once()
             result = message.status_message.edit_text.await_args.args[0]
             self.assertIn("Szenen-Analyse abgeschlossen", result)
+            self.assertIn("TikTok-Schnittplan", result)
             self.assertIn("weiterhin vorgemerkt", result)
             self.assertEqual(context.user_data["video_path"], str(source))
+            context.bot.send_photo.assert_not_awaited()
+            context.bot.send_media_group.assert_not_awaited()
 
     async def test_accepts_custom_threshold_with_german_decimal_separator(self):
         with tempfile.TemporaryDirectory() as directory:
