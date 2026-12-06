@@ -104,3 +104,7 @@ Niemals echte Tokens oder API-Schlüssel committen oder in Issues/Chats posten.
 - `.env`, Datenbankdateien und erzeugte Videos gehören nicht ins Git-Repository.
 - Jobs und Dateien werden über die projektinterne Datenbank-/Workerlogik verwaltet.
 - Vor dem Einsatz auf einem produktiven Bot zuerst die CI-Prüfungen ausführen und einen Testauftrag mit einem unkritischen Video durchführen.
+
+### Lokales whisper.cpp auf Termux (optional)
+
+Neben faster-whisper unterstützt `/subtitle-align de cpp` ein lokal installiertes `whisper-cli` aus whisper.cpp. GGML-Modellpfad und Binary werden explizit über `MONSTER_WHISPER_CPP_MODEL` und optional `MONSTER_WHISPER_CPP_BIN` gesetzt; `MONSTER_WHISPER_BACKEND=cpp` wählt das Backend standardmäßig. Kein Modell wird automatisch geladen. Die CLI erzeugt Full-JSON (`-ojf`); Token-Zeitmarken in Millisekunden werden zu Wort-Cues zusammengeführt. Audio wird mit FFmpeg als Mono-16-kHz-WAV extrahiert, auf 10 Minuten/256 MiB begrenzt; Modelldatei höchstens 2 GiB, CPU-Threads 1–4 und CLI-Timeout höchstens 600 Sekunden. VAD wird nicht eingeschaltet, da Tokenzeiten mancher whisper.cpp-Versionen bei VAD auf einer komprimierten Timeline liegen können. Wenn CLI/Modell fehlen, nutze das faster-whisper-Backend oder vorhandene SRT/VTT-Dateien.
