@@ -1202,7 +1202,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:don't|do not|never)\s+(?:reduce|remove|suppress)\s+(?:the\s+)?(?:background\s+)?noise\b",
         r"\bno\s+(?:background\s+)?noise\s+reduction\b",
         r"\b(?:keine?|ohne)\s+(?:fft[- ]?)?rausch(?:en)?(?:s|unterdrückung|unterdrueckung|minderung)\b",
-        r"\b(?:keine?|ohne)\s+(?:noise\s+reduction|denoising)\b",
+        r"\b(?:keine?|ohne|without|no)\s+(?:noise\s+reduction|denoising)\b",
     ))
     noise_reduction_requested = _matches(text, (
         r"\bhintergrundrauschen\s+(?:reduzieren|entfernen|mindern)\b",
