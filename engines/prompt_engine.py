@@ -561,7 +561,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bnoir[- ]?look\b",
         r"\bnoir stil\b",
     ))
-    if noir_requested and requested_color_looks:
+    noir_conflicting_color_looks = warm_requested or cool_requested or sepia_requested
+    if noir_requested and noir_conflicting_color_looks:
         unsupported.append("Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden")
         recognized.append("Widersprüchliche Film-Noir-/Farblook-Anforderung erkannt")
         # Konflikt: sämtliche Farblook-Filter entfernen, damit kein widersprüchlicher
