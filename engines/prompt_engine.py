@@ -769,6 +769,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bfilm look\b",
     )):
         add_video("Cinematic-Farblook", "eq=contrast=1.15:saturation=1.12")
+        add_video("Cinematic-Vignette", "vignette")
 
     # Sportlicher Fahrzeug-Farblook: lokale Farbkorrektur, keine
     # KI-Änderung von Karosserie, Felgen oder Fahrzeugteilen.
