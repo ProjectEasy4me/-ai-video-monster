@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.subtitle_engine import build_ass, parse_srt, remap_srt_to_timeline, write_ass
+from engines.subtitle_engine import (\n    build_ass, build_karaoke_ass, build_subtitle_preview_text,\n    parse_srt, parse_vtt, remap_srt_to_timeline, write_ass,\n)
 
 
 SRT = """1
@@ -47,6 +47,47 @@ class SRTParserTests(unittest.TestCase):
             parse_srt("1\n00:99:00,000 --> 00:99:01,000\nX")
         with self.assertRaises(ValueError):
             parse_srt("1\n00:00:00,000 --> 00:00:01,000\n")
+
+
+class WebVTTAndKaraokeTests(unittest.TestCase):
+    VTT = """WEBVTT
+
+00:00:00.250 --> 00:00:02.800
+Welcome to karaoke captions
+
+00:00:03.000 --> 00:00:04.500
+Second language track
+"""
+
+    def test_parses_webvtt_and_generates_word_highlight_tags(self):
+        cues = parse_vtt(self.VTT.encode("utf-8"))
+        self.assertEqual(len(cues), 2)
+        self.assertEqual((cues[0].start_ms, cues[0].end_ms), (250, 2800))
+        ass = build_karaoke_ass(
+            self.VTT, format="vtt", style="bold", animation="word-pop", language="en"
+        )
+        self.assertIn(r"{\kf", ass)
+        self.assertIn(r"\t(0,120,\fscx100\fscy100)", ass)
+        self.assertIn(",en,0,0,0,,", ass)
+
+    def test_accepts_webvtt_minute_timestamp_and_skips_notes(self):
+        source = "WEBVTT\n\nNOTE metadata ignored\nnot a cue\n\n00:01.200 --> 00:02.500\nWord timing\n"
+        cues = parse_vtt(source)
+        self.assertEqual(len(cues), 1)
+        self.assertEqual(cues[0].start_ms, 1200)
+
+    def test_rejects_bad_webvtt_header_overlap_and_size(self):
+        with self.assertRaisesRegex(ValueError, "WEBVTT"):
+            parse_vtt("not webvtt")
+        with self.assertRaisesRegex(ValueError, "überlappen"):
+            parse_vtt("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nA\n\n00:00:01.000 --> 00:00:03.000\nB")
+        with self.assertRaisesRegex(ValueError, "1 MiB"):
+            parse_vtt(b"WEBVTT\n" + b"x" * (1024 * 1024))
+
+    def test_provides_compact_subtitle_preview(self):
+        preview = build_subtitle_preview_text(self.VTT, format="vtt")
+        self.assertIn("00.25s", preview)
+        self.assertIn("Welcome to karaoke captions", preview)
 
 
 class ASSTests(unittest.TestCase):
