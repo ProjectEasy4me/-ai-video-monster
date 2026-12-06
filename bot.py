@@ -398,7 +398,7 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     model_env = "MONSTER_WHISPER_CPP_MODEL" if backend == "cpp" else "MONSTER_WHISPER_MODEL"
     model_path = os.getenv(model_env)
     if not model_path:
-        await message.reply_text(f"Lokales Modell fehlt: setze {model_env} auf einen vorhandenen Modellpfad. Es erfolgt kein Download.")
+        await message.reply_text(f"Lokales Modell fehlt: setze {model_env} auf einen bereits lokal vorhandenen Modellpfad. Es erfolgt kein Download.")
         return
     cpu_threads = 2
     try:
