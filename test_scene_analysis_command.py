@@ -81,16 +81,28 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             source.write_bytes(b"fixture")
             message = FakeMessage()
             update = SimpleNamespace(effective_message=message)
-            context = SimpleNamespace(user_data={"video_path": str(source)}, args=["0,45"])
+            context = SimpleNamespace(
+                user_data={"video_path": str(source)},
+                args=["0,45"],
+                bot=SimpleNamespace(send_photo=AsyncMock(), send_media_group=AsyncMock()),
+            )
             report = {
                 "duration_seconds": 1.0,
                 "threshold": 0.45,
                 "scene_changes_seconds": [],
                 "scene_count": 0,
             }
-            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze:
+            plan = {
+                "format": "9:16", "resolution": "1080x1920", "fps": 30,
+                "target_duration_seconds": 1.0, "scene_count": 1, "selections": [],
+            }
+            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze, \
+                 patch.object(
+                     bot, "create_scene_previews",
+                     new=AsyncMock(return_value={"previews": [], "tiktok_plan": plan}),
+                 ), patch.object(bot, "format_tiktok_cut_plan", return_value="Plan"):
                 await bot.analyze_video(update, context)
-            analyze.assert_awaited_once_with(source, threshold=0.45)
+            analyze.assert_awaited_once_with(source, threshold=0.45, max_scenes=19)
 
     async def test_rejects_invalid_threshold_without_running_analysis(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -129,10 +141,6 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             response = message.status_message.edit_text.await_args.args[0]
             self.assertIn("konnte nicht abgeschlossen werden", response)
             self.assertNotIn("secret ffmpeg stderr", response)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
     async def test_sends_preview_batches_with_telegram_valid_media_group_sizes(self):
@@ -186,3 +194,11 @@ if __name__ == "__main__":
             context.bot.send_photo.assert_awaited_once()
             self.assertEqual(context.bot.send_photo.await_args.kwargs["chat_id"], 12345)
             self.assertEqual(context.user_data["video_path"], str(source))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+if __name__ == "__main__":
+    unittest.main()
