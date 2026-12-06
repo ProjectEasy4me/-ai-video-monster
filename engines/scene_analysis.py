@@ -274,13 +274,15 @@ def build_tiktok_cut_plan(
     selections: list[dict[str, float | int | str]] = []
     elapsed = 0.0
     per_scene_target = max(2.5, target_duration / max_scenes)
+    hook_target = 1.5 if target_duration <= 30 else per_scene_target
     for segment in ordered:
         if len(selections) >= max_scenes or elapsed >= target_duration - 0.05:
             break
         start = float(segment["start_seconds"])
         end = float(segment["end_seconds"])
         available = end - start
-        clip_duration = min(available, per_scene_target, target_duration - elapsed)
+        clip_target = hook_target if not selections else per_scene_target
+        clip_duration = min(available, clip_target, target_duration - elapsed)
         if clip_duration < 0.60:
             continue
         role = "Hook" if not selections else "Hauptszene"
