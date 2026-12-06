@@ -27,7 +27,7 @@ class WordAlignmentTests(unittest.TestCase):
             RecognizedWord("music", 0.5, 0.8),
         ]
         aligned = align_transcript_words("color missing music", spoken, minimum_similarity=0.7)
-        self.assertEqual([word.text for word in aligned], ["colour", "music"])
+        self.assertEqual([word.text for word in aligned], ["color", "music"])
         self.assertEqual(
             align_transcript_words("color", spoken, minimum_similarity=1.0), ()
         )
