@@ -273,8 +273,12 @@ def build_tiktok_cut_plan(
     ]
     selections: list[dict[str, float | int | str]] = []
     elapsed = 0.0
-    per_scene_target = max(2.5, target_duration / max_scenes)
-    hook_target = 1.5 if target_duration <= 30 else per_scene_target
+    if target_duration <= 30 and max_scenes > 1:
+        hook_target = 1.5
+        per_scene_target = max(2.5, (target_duration - hook_target) / (max_scenes - 1))
+    else:
+        per_scene_target = max(2.5, target_duration / max_scenes)
+        hook_target = per_scene_target
     for segment in ordered:
         if len(selections) >= max_scenes or elapsed >= target_duration - 0.05:
             break
