@@ -1,0 +1,9 @@
+diff --git a/codex-summary.md b/codex-summary.md
+new file mode 100644
+index 0000000..982320d
+--- /dev/null
++++ b/codex-summary.md
+@@ -0,0 +1,3 @@
++## Keyless scheduled check
++No OPENAI_API_KEY was configured. Python compilation and unittest discovery ran only.
++No AI-generated code changes or pull request were produced.
