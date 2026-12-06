@@ -1828,7 +1828,11 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
 
     def test_fixed_echo_preset_is_allowlisted_and_recognized(self):
-        for prompt in ("Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo"):
+        for prompt in (
+            "Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo",
+            "leichter Hall", "dezenter Hall", "sanfter Echo",
+            "subtle reverb", "light reverb", "mild reverb",
+        ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "ready")
