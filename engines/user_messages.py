@@ -4,19 +4,19 @@
 def format_text_to_video_availability(api_key: str | None, allow_paid: str | None) -> str:
     """Explain text-to-video availability without implying that an API key is free."""
     if not api_key:
-        return "🤖 KI-Videoerstellung ist aktuell nicht eingerichtet.\\n\\n"
+        return "🤖 KI-Videoerstellung ist aktuell nicht eingerichtet.\n\n"
 
     allowed = (allow_paid or "").strip().lower() in {"1", "true", "yes", "on"}
     if not allowed:
         return (
             "🤖 KI-Videoerstellung ist aus Kostenschutz standardmäßig deaktiviert. "
-            "Ein API-Schlüssel allein reicht nicht.\\n"
-            "Lokale Videobearbeitung bleibt kostenlos nutzbar.\\n\\n"
+            "Ein API-Schlüssel allein reicht nicht.\n"
+            "Lokale Videobearbeitung bleibt kostenlos nutzbar.\n\n"
         )
 
     return (
         "🤖 KI-Videoerstellung ist ausdrücklich freigegeben. "
-        "Externe Anbietergebühren können anfallen.\\n\\n"
+        "Externe Anbietergebühren können anfallen.\n\n"
     )
 
 
