@@ -361,6 +361,11 @@ class PromptEngineTests(unittest.TestCase):
             for item in result["video_filters"]
         ))
 
+    def test_conflicting_rotation_does_not_claim_mirror_normalization(self):
+        result = parse_prompt("180 Grad und 90 Grad rechts drehen und horizontal spiegeln")
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(any("normalisiert" in item for item in result["recognized"]))
+
     def test_180_rotation_plus_horizontal_mirror_normalizes_to_vertical(self):
         result = parse_prompt("180 Grad drehen und horizontal spiegeln")
         self.assertEqual(result["status"], "ready")
