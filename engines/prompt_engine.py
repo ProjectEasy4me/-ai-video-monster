@@ -1118,8 +1118,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:no|not|without|don't|do not)\s+(?:add\s+)?(?:a\s+)?(?:telephone|phone)\s+(?:filter|effect)\b",
     ))
     telephone_effect_requested = _matches(text, (
-        r"\b(?:telefon|telephone|phone)(?:-?(?:filter|effekt|effect|sound))\b",
-        r"\b(?:wie|klingt wie|sound like)\s+(?:am\s+)?(?:telefon|telephone|phone)\b",
+        r"\b(?:telefon|telephone|phone)(?:[- ]?(?:filter|effekt|effect|sound))\b",
+        r"\b(?:wie|klingt wie|sound like)\s+(?:(?:am|a)\s+)?(?:telefon|telephone|phone)\b",
         r"\b(?:telephone|phone)\s+(?:voice|call)\s+(?:effect|sound)\b",
         r"\btelefonstimme\b",
     )) and not telephone_effect_negated
