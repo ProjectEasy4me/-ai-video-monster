@@ -1890,7 +1890,7 @@ class PromptEngineTests(unittest.TestCase):
 
 
     def test_natural_dry_audio_requests_do_not_add_echo(self):
-        for prompt in ("Avoid adding echo", "Please skip reverb", "Keep the audio dry", "Leave sound dry", "I do not want any echo added", "Never apply reverb", "Do not add any echo", "Please do not apply any reverb", "Do not use echo", "Never enable reverb", "Do not include echo", "No echo whatsoever", "No reverb at all"):
+        for prompt in ("Avoid adding echo", "Please skip reverb", "Keep the audio dry", "Leave sound dry", "I do not want any echo added", "Never apply reverb", "Do not add any echo", "Please do not apply any reverb", "Do not use echo", "Never enable reverb", "Do not include echo", "No echo should be added", "Reverb must not be applied", "Do not put any echo on", "Never put reverb in", "No echo whatsoever", "No reverb at all"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
