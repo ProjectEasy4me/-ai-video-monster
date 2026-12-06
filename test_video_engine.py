@@ -1265,7 +1265,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(self.output.exists())
 
     async def test_render_rejects_output_with_wrong_or_invalid_frame_rate(self):
-        for frame_rate in ("24/1", "nan", "0/0", "120/1"):
+        for frame_rate in ("24/1", "30.6", "nan", "0/0", "120/1"):
             async def fake_run(command, timeout=1800):
                 Path(command[-1]).write_bytes(b"x" * 2048)
                 return ""
@@ -1302,7 +1302,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                     "codec_type": "video",
                     "width": 1080,
                     "height": 1920,
-                    "avg_frame_rate": "30/1",
+                    "avg_frame_rate": "30.4",
                 }],
             }
 
@@ -1313,6 +1313,43 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(result["success"])
         self.assertTrue(self.output.exists())
+
+    async def test_render_requires_48000_hz_for_reported_output_audio(self):
+        for sample_rate, should_succeed in (("44100", False), ("48000", True)):
+            with self.subTest(sample_rate=sample_rate):
+                async def fake_run(command, timeout=1800):
+                    Path(command[-1]).write_bytes(b"x" * 2048)
+                    return ""
+
+                async def fake_probe(_path):
+                    return {
+                        "format": {"duration": "4"},
+                        "streams": [
+                            {
+                                "codec_type": "video",
+                                "width": 1080,
+                                "height": 1920,
+                                "avg_frame_rate": "30/1",
+                            },
+                            {"codec_type": "audio", "sample_rate": sample_rate},
+                        ],
+                    }
+
+                with patch("engines.video_engine._run", side_effect=fake_run), patch(
+                    "engines.video_engine.probe_video", side_effect=fake_probe
+                ):
+                    if should_succeed:
+                        result = await render_video(
+                            self.source, self.output, fps=30, expected_audio=True
+                        )
+                        self.assertTrue(result["success"])
+                        self.output.unlink()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "48000 Hz"):
+                            await render_video(
+                                self.source, self.output, fps=30, expected_audio=True
+                            )
+                        self.assertFalse(self.output.exists())
 
     async def test_render_rejects_audio_stream_with_truncated_duration(self):
         async def fake_run(command, timeout=1800):
