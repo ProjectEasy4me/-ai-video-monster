@@ -247,6 +247,9 @@ def _build_command(
     else:
         command.extend(["-map", "0:a?"])
 
+        # _build_command wird beim Hardware-Fallback erneut aufgerufen.
+        # Die Eingabeliste darf dabei nicht durch atempo-Filter anwachsen.
+        effective_audio_filters = list(audio_filters)
         if speed != 1.0:
             remaining = speed
             tempo_filters = []
@@ -258,10 +261,10 @@ def _build_command(
                 remaining /= 2.0
             if abs(remaining - 1.0) > 1e-9:
                 tempo_filters.append(f"atempo={remaining:.6f}".rstrip("0").rstrip("."))
-            audio_filters[0:0] = tempo_filters
+            effective_audio_filters[0:0] = tempo_filters
 
-        if audio_filters:
-            command.extend(["-af", ",".join(audio_filters)])
+        if effective_audio_filters:
+            command.extend(["-af", ",".join(effective_audio_filters)])
 
         command.extend([
             "-c:a", "aac",
