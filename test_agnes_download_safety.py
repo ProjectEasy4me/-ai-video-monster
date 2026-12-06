@@ -11,10 +11,11 @@ from engines import agnes_engine
 
 
 class FakeResponse:
-    def __init__(self, chunks, headers=None, final_url=None):
+    def __init__(self, chunks, headers=None, final_url=None, status=200):
         self.chunks = list(chunks)
         self.headers = headers or {}
         self.final_url = final_url
+        self.status = status
         self.closed = False
 
     def geturl(self):
@@ -332,6 +333,24 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 self.assertTrue(response.closed)
                 self.assertFalse(destination.exists())
                 self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_rejects_partial_content_response_before_reading_body(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"partial-video-range"],
+                {"Content-Length": "19"},
+                status=206,
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "unerwarteten HTTP-Status"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(response.chunks, [b"partial-video-range"])
+            self.assertFalse(destination.exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
 
     def test_downloads_valid_https_video_atomically(self):
         with tempfile.TemporaryDirectory() as directory:
