@@ -52,12 +52,12 @@ def align_transcript_words(
     spoken = list(recognized_words)
     if len(caption_words) > MAX_ALIGNMENT_WORDS or len(spoken) > MAX_ALIGNMENT_WORDS:
         raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
+    if isinstance(minimum_similarity, bool) or not isinstance(minimum_similarity, (int, float)) or not 0 <= minimum_similarity <= 1:
+        raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
     if not caption_words or not spoken:
         return ()
     left = [_normalize_word(word) for word in caption_words]
     right = [_normalize_word(word.text) for word in spoken]
-    if isinstance(minimum_similarity, bool) or not isinstance(minimum_similarity, (int, float)) or not 0 <= minimum_similarity <= 1:
-        raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
     matcher = SequenceMatcher(a=left, b=right, autojunk=False)
     aligned: list[RecognizedWord] = []
     for tag, a0, a1, b0, b1 in matcher.get_opcodes():
