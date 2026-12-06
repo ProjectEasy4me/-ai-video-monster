@@ -168,3 +168,71 @@ def write_ass(
     raw = source.read_bytes()
     target.write_text(build_ass(raw, **options), encoding="utf-8")
     return target
+
+
+def _format_srt_time(milliseconds: int) -> str:
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, fraction = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{fraction:03d}"
+
+
+def remap_srt_to_timeline(
+    srt: str | bytes,
+    selections: list[dict],
+    transition_seconds: float,
+) -> str:
+    """Map source-time SRT cues onto the actual edited timeline, dropping cut material."""
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 10:
+        raise ValueError("Für die Untertitel-Zeitzuordnung ist der Schnittplan ungültig.")
+    if isinstance(transition_seconds, bool) or not isinstance(transition_seconds, (int, float)):
+        raise ValueError("Die Übergangsdauer für Untertitel ist ungültig.")
+    if not 0 <= float(transition_seconds) <= 0.18:
+        raise ValueError("Die Übergangsdauer für Untertitel ist ungültig.")
+    source_cues = parse_srt(srt)
+    mapped: list[Cue] = []
+    output_cursor = 0.0
+    previous_duration = 0.0
+    for index, selection in enumerate(selections):
+        source_start = float(selection["source_start_seconds"])
+        source_end = float(selection["source_end_seconds"])
+        clip_duration = source_end - source_start
+        overlap = 0.0
+        if index:
+            overlap = min(
+                float(transition_seconds),
+                previous_duration / 3.0,
+                clip_duration / 3.0,
+            )
+        clip_output_start = max(0.0, output_cursor - overlap)
+        clip_start_ms = round(source_start * 1000)
+        clip_end_ms = round(source_end * 1000)
+        for cue in source_cues:
+            start = max(cue.start_ms, clip_start_ms)
+            end = min(cue.end_ms, clip_end_ms)
+            if start >= end:
+                continue
+            mapped_start = round(clip_output_start * 1000) + start - clip_start_ms
+            mapped_end = round(clip_output_start * 1000) + end - clip_start_ms
+            mapped.append(Cue(mapped_start, mapped_end, cue.text))
+        output_cursor += clip_duration
+        if index:
+            output_cursor -= overlap
+        previous_duration = clip_duration
+    mapped.sort(key=lambda cue: (cue.start_ms, cue.end_ms))
+    # ASS can overlap, but deterministic trimming prevents duplicate stacked captions
+    # at a crossfade boundary from obscuring the screen.
+    normalized: list[Cue] = []
+    previous_end = -1
+    for cue in mapped:
+        start = max(cue.start_ms, previous_end)
+        if start < cue.end_ms:
+            normalized.append(Cue(start, cue.end_ms, cue.text))
+            previous_end = cue.end_ms
+    if not normalized:
+        raise ValueError("Keine SRT-Untertitel liegen innerhalb der ausgewählten Szenen.")
+    blocks = [
+        f"{index}\n{_format_srt_time(cue.start_ms)} --> {_format_srt_time(cue.end_ms)}\n{cue.text}"
+        for index, cue in enumerate(normalized, start=1)
+    ]
+    return "\n\n".join(blocks) + "\n"
