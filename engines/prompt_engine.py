@@ -1068,6 +1068,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno\s+bass\s+boost\b",
         r"\bkein(?:en)?\s+bass[- ]boost\b",
         r"\bno\s+bass\s+increase\b",
+        r"\b(?:kein(?:en|e)?|ohne)\s+bass(?:-|\s+)?(?:boost|anhebung|verstärkung|verstaerkung)\b",
+        r"\b(?:bass|bässe|baesse)\s+(?:bitte\s+)?(?:unverändert|unveraendert|so\s+lassen)\b",
+        r"\b(?:don't|do not|never)\s+(?:change|alter)\s+(?:the\s+)?bass\b",
     ))
     bass_reduce_negated = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:reduzieren|absenken|senken)\b",
@@ -1075,6 +1078,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno\s+bass\s+reduction\b",
         r"\bkeine?\s+bassabsenkung\b",
         r"\bno\s+bass\s+cut\b",
+        r"\b(?:kein(?:en|e)?|ohne)\s+bass(?:-|\s+)?(?:reduction|absenkung|reduzierung)\b",
+        r"\b(?:bass|bässe|baesse)\s+(?:bitte\s+)?(?:nicht|kein(?:en|e)?)\s+mehr\s+(?:reduzieren|absenken|senken)\b",
     ))
     bass_boost_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
@@ -1106,6 +1111,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno\s+(?:treble|highs)\s+boost\b",
         r"\bkeine?\s+h[oö]henanhebung\b",
         r"\bno\s+(?:treble|highs)\s+increase\b",
+        r"\b(?:kein(?:e|en)?|ohne)\s+(?:höhen|hohen|treble)(?:-|\s+)?(?:boost|anhebung|verstärkung|verstaerkung)\b",
+        r"\b(?:höhen|hohen|treble)\s+(?:bitte\s+)?(?:unverändert|unveraendert|so\s+lassen)\b",
+        r"\b(?:don't|do not|never)\s+(?:change|alter)\s+(?:the\s+)?(?:treble|highs)\b",
     ))
     treble_reduce_negated = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|absenken|senken)\b",
@@ -1113,6 +1121,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bno\s+(?:treble|highs)\s+reduction\b",
         r"\bkeine?\s+h[oö]henabsenkung\b",
         r"\bno\s+(?:treble|highs)\s+cut\b",
+        r"\b(?:kein(?:e|en)?|ohne)\s+(?:höhen|hohen|treble)(?:-|\s+)?(?:reduction|absenkung|reduzierung)\b",
+        r"\b(?:höhen|hohen|treble)\s+(?:bitte\s+)?(?:nicht|kein(?:e|en)?)\s+mehr\s+(?:reduzieren|absenken|senken)\b"
     ))
     treble_boost_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
