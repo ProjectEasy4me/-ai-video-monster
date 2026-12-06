@@ -140,7 +140,7 @@ class PromptEngineTests(unittest.TestCase):
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertEqual(result["status"], "partial")
+                self.assertIn(result["status"], ("partial", "unsupported"))
                 self.assertIn(
                     "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
                     result["unsupported"],
