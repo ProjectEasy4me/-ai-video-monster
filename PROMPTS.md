@@ -106,3 +106,8 @@ Wenn Agnes bei einer temporären Statusabfrage einen `Retry-After`-Header sendet
 ### Agnes-Statusabfragen bei temporären HTTP-Fehlern
 
 Vorübergehende HTTP-Fehler (408, 429 und 5xx) während der Statusabfrage starten die Videogenerierung nicht erneut. Der bereits erstellte Anbieterauftrag wird innerhalb des bestehenden Zeitlimits weiter abgefragt. Dadurch werden unnötige doppelte Generierungsaufträge und mögliche doppelte Kosten vermieden. Nicht vorübergehende HTTP-Fehler werden weiterhin nicht automatisch wiederholt.
+
+
+### Agnes-Gesamtzeitlimit ab Auftragserstellung
+
+Das konfigurierte Zeitlimit umfasst jetzt auch das Absenden des Text-zu-Video-Auftrags. Bereits die initiale API-Anfrage erhält ein begrenztes Netzwerk-Timeout; dauert die Erstellung zu lange, wird danach keine weitere Statusabfrage gestartet. Die Zeitmessung beginnt vor dem ersten API-Aufruf und gilt durchgehend bis zum Ende der Generierung.
