@@ -56,6 +56,28 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
     return metadata
 
 
+
+def _select_primary_video_stream(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Select the sole real video stream, ignoring attached cover-art images."""
+    streams = metadata.get("streams", [])
+    video_streams = [
+        stream
+        for stream in streams
+        if stream.get("codec_type") == "video"
+        and not (
+            isinstance(stream.get("disposition"), dict)
+            and stream["disposition"].get("attached_pic") == 1
+        )
+    ]
+    if not video_streams:
+        raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
+    if len(video_streams) != 1:
+        raise PermanentJobError(
+            "Die Eingabedatei enthält mehrere aktive Videostreams; "
+            "eine eindeutige Hauptbildspur kann nicht sicher ausgewählt werden."
+        )
+    return video_streams[0]
+
 def _validate_generated_video_duration(metadata: Any) -> float:
     """Require a finite, positive and bounded duration for generated artifacts."""
     if not isinstance(metadata, dict):
@@ -364,15 +386,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     input_metadata = _validate_input_metadata(input_metadata)
 
-    video_streams = [
-        stream
-        for stream in input_metadata.get("streams", [])
-        if stream.get("codec_type") == "video"
-    ]
-    if not video_streams:
-        raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
-
-    video_stream = video_streams[0]
+    video_stream = _select_primary_video_stream(input_metadata)
     width = video_stream.get("width")
     height = video_stream.get("height")
     if not (
