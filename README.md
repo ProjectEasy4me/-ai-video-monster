@@ -11,6 +11,7 @@ Telegram-Bot für lokale Videobearbeitung mit FFmpeg und optionaler externer Tex
 - Begrenzte Wiederholungen, Abbruch- und Aufräumlogik
 - Automatisierte Tests über GitHub Actions
 - Lokale Szenenwechsel-Analyse mit FFmpeg (ohne externe KI-API)
+- SRT-Untertitel mit sicherer ASS-Erzeugung, TikTok-Stilen, Positionen und Animationen
 
 Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PROMPTS.md). Noch nicht implementierte KI-Funktionen werden nicht als erfolgreich ausgegeben.
 
@@ -30,6 +31,14 @@ print(report["scene_changes_seconds"])
 ```
 
 Das Ergebnis enthält Videodauer, Schwellenwert, erkannte Schnittzeitpunkte, Szenen-Intervalle und Vorschaubilder. Der TikTok-Plan wählt einen frühen, etwa 2,5 Sekunden langen Hook anhand einer transparenten Dauer-/Reihenfolge-Heuristik, danach weitere Szenen. Übergänge verwenden Video-Fades und Audio-Crossfades; das Ende erhält einen kurzen Fade-out. Die Hook-Heuristik versteht den Bildinhalt nicht semantisch. Es handelt sich um eine lokale technische Schnittanalyse, nicht um semantisches KI-Verständnis des Bildinhalts. Für die Telegram-Vorschauen werden maximal 20 Szenen erzeugt; der TikTok-Schnittplan wählt bis zu zehn davon aus.
+
+## TikTok-Untertitel
+
+Sende eine .srt-Datei als Telegram-Dokument (maximal 1 MiB und 500 Cues), bevor du das Video mit /analyze renderst. Unterstützt werden UTF-8/UTF-16, mehrzeilige Untertitel und Sprachcodes. Die SRT-Datei wird auf Zeitstempel, Reihenfolge, Überlappungen und Größe geprüft. Hochgeladene ASS-Dateien oder frei definierte ASS-Filter werden bewusst nicht ausgeführt: Der Renderer erzeugt ASS selbst aus validiertem SRT, damit keine fremden ASS-Steuersequenzen in FFmpeg gelangen.
+
+Mit /subtitles bold center pop de konfigurierst du Stil (tiktok, bold, minimal), Position (bottom, center, top), Animation (none, fade, pop) und Sprachkennzeichnung. Beispiel: /subtitles tiktok bottom fade en. Der Export brennt die Untertitel in das Video ein; für eine andere Sprache sendest du eine entsprechend übersetzte SRT-Datei und wählst deren Sprachcode. Automatische Transkription oder KI-Übersetzung ist damit nicht gemeint und wird nicht vorgetäuscht.
+
+Die ASS-Datei wird temporär erzeugt und nach erfolgreichem Rendern oder Abbruch entfernt. FFmpeg erhält nur einen lokal generierten ASS-Pfad; der MP4-Export behält die bestehende Größenbegrenzung und atomare Veröffentlichung.
 
 ## Installation (Termux)
 
@@ -68,7 +77,7 @@ Niemals echte Tokens oder API-Schlüssel committen oder in Issues/Chats posten.
 
 ## GitHub Actions
 
-`AI VIDEO MONSTER CI` kompiliert Python-Dateien und führt Unit-Tests sowie Simulationen aus.
+`AI VIDEO MONSTER CI` kompiliert Python-Dateien und führt Unit-Tests, echte FFmpeg-Renderprüfungen (720p/1080p inklusive SRT-Untertitel-Einbrennen) sowie Simulationen aus.
 
 `Free Autonomous Quality Guard` läuft manuell oder alle sechs Stunden. Er ist absichtlich nur ein kostenloser, schlüsselloser Qualitätsprüfer: Er bearbeitet keinen Code, erstellt keine PRs und verwendet keine kostenpflichtige KI-API. GitHub Actions unterliegt den Nutzungsgrenzen des jeweiligen Kontos.
 
