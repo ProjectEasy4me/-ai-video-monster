@@ -1206,12 +1206,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:don't|do not|never)\s+(?:make\s+(?:the\s+)?(?:audio|sound|volume)\s+)?(?:audio|sound|volume)\s+(?:go\s+)?up\b",
         r"\b(?:don't|do not|never)\s+(?:increase|boost|raise|turn\s+up)\s+(?:the\s+)?(?:audio|sound|volume)\b",
         r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten)\b",
     ))
     relative_volume_down_negated = _matches(text, (
         r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:leiser|quieter)\b",
         r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?quieter\b",
         r"\b(?:don't|do not|never)\s+(?:decrease|lower|reduce|turn\s+down)\s+(?:the\s+)?(?:audio|sound|volume)\b",
         r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen)\b",
     ))
     relative_volume_up = relative_volume_up_requested and not relative_volume_up_negated
     relative_volume_down = relative_volume_down_requested and not relative_volume_down_negated
