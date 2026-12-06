@@ -177,12 +177,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 f"Ausgabe in {resolution} wird derzeit nicht unterstützt; verfügbar sind 720p und 1080p"
             )
 
-    # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
-    if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
+    # Ausgabeauflösung: widersprüchliche Qualitätsziele nicht stillschweigend wählen.
+    request_720p = _matches(text, (
+        r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b",
+    ))
+    request_1080p = _matches(text, (
+        r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b",
+    ))
+    if request_720p and request_1080p:
+        unsupported.append(
+            "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert"
+        )
+        recognized.append("Widersprüchliche Ausgabeauflösungen erkannt")
+    elif request_720p:
         result["width"] = result["width"] * 2 // 3
         result["height"] = result["height"] * 2 // 3
         recognized.append("720p-Ausgabe")
-    elif _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
+    elif request_1080p:
         recognized.append("1080p-Ausgabe")
 
     # Widersprüchliche Fit-/Crop-Anweisungen nicht stillschweigend priorisieren.
