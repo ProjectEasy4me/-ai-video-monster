@@ -240,8 +240,11 @@ def _download(url: str, destination: Path):
                     )
             header_values = getattr(response.headers, "get_all", None)
             if callable(header_values):
+                content_types = header_values("Content-Type") or []
                 content_lengths = header_values("Content-Length") or []
                 transfer_encodings = header_values("Transfer-Encoding") or []
+                if len(content_types) > 1:
+                    raise ValueError("Mehrfache Content-Type-Angaben der Video-URL.")
                 if len(content_lengths) > 1:
                     raise ValueError("Mehrfache Content-Length-Angaben der Video-URL.")
                 if len(transfer_encodings) > 1:
