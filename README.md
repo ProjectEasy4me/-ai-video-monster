@@ -18,7 +18,7 @@ Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PR
 
 Die Szenen-Analyse erkennt harte Bildwechsel lokal anhand des FFmpeg-Scene-Scores. Sie benötigt keine Agnes- oder andere KI-API und liefert Zeitstempel für erkannte Schnitte. Unterstützt werden reguläre Videodateien mit genau einer aktiven Videospur und einer Dauer von höchstens zehn Minuten; eingebettetes Cover-Art wird ignoriert. Der Schwellenwert liegt zwischen `0.05` und `0.95`, standardmäßig bei `0.30`.
 
-Aufruf im Telegram-Bot: Sende ein Video und starte `/analyze` (optional mit `/analyze 0.45`). Der Bot segmentiert die Aufnahme anhand erkannter Schnittpunkte, erzeugt Szenen-Vorschaubilder und sendet einen chronologischen TikTok-Schnittvorschlag (9:16, 1080x1920, 30 FPS). Das vorgemerkte Video bleibt für deinen normalen Bearbeitungs-Prompt erhalten; es wird kein Bearbeitungsauftrag angelegt.
+Aufruf im Telegram-Bot: Sende ein Video und starte `/analyze` (optional mit `/analyze 0.45`). Der Bot segmentiert die Aufnahme anhand erkannter Schnittpunkte, listet alle Szenen-Intervalle mit Start und Ende auf, erzeugt Szenen-Vorschaubilder und sendet einen chronologischen TikTok-Schnittvorschlag (9:16, 1080x1920, 30 FPS). Das vorgemerkte Video bleibt für deinen normalen Bearbeitungs-Prompt erhalten; es wird kein Bearbeitungsauftrag angelegt.
 
 Aufruf aus Python:
 
