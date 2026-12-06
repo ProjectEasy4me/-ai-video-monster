@@ -227,6 +227,37 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 })
             self.assertTrue(Path(output).is_file())
 
+    def test_primary_video_stream_ignores_attached_cover_art(self):
+        metadata = {
+            "streams": [
+                {"codec_type": "video", "width": 640, "height": 480},
+                {
+                    "codec_type": "video",
+                    "width": 600,
+                    "height": 600,
+                    "disposition": {"attached_pic": 1},
+                },
+            ],
+        }
+        selected = processor._select_primary_video_stream(metadata)
+        self.assertEqual((selected["width"], selected["height"]), (640, 480))
+
+    def test_primary_video_stream_rejects_ambiguous_active_streams(self):
+        metadata = {
+            "streams": [
+                {"codec_type": "video", "width": 1920, "height": 1080},
+                {"codec_type": "video", "width": 1280, "height": 720},
+            ],
+        }
+        with self.assertRaisesRegex(PermanentJobError, "mehrere aktive Videostreams"):
+            processor._select_primary_video_stream(metadata)
+
+    def test_primary_video_stream_rejects_missing_video(self):
+        with self.assertRaisesRegex(PermanentJobError, "keinen Videostream"):
+            processor._select_primary_video_stream({
+                "streams": [{"codec_type": "audio"}],
+            })
+
     def test_input_metadata_validation_rejects_malformed_probe_results(self):
         for metadata in (
             None,
