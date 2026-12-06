@@ -141,3 +141,7 @@ Der Video-Download akzeptiert nur HTTP 200. Eine partielle HTTP-206-Antwort wird
 ### Eindeutiger MIME-Typ bei Agnes-Downloads
 
 Der Download weist Antworten mit mehrfach vorhandenen Content-Type-Headern zurück. So kann eine widersprüchliche MIME-Deklaration nicht je nach HTTP-Parser unterschiedlich interpretiert werden und die frühe Prüfung auf Videodaten umgehen. Die Ablehnung erfolgt vor dem Lesen des Antwortinhalts.
+
+### Eindeutige Content-Encoding-Angaben bei Agnes-Downloads
+
+Der Agnes-Video-Download akzeptiert nur fehlende oder explizit auf `identity` gesetzte Content-Encoding-Angaben. Komprimierte oder unbekannte HTTP-Repräsentationen werden vor dem Lesen des Bodys abgewiesen, weil urllib diese Inhalte nicht automatisch in die ursprünglichen Mediabytes zurückwandelt. Mehrfach vorhandene Content-Encoding-Header werden ebenfalls abgelehnt; dadurch gelangen keine unerwartet komprimierten Daten in die anschließende Medienprüfung.
