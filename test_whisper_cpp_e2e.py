@@ -59,6 +59,16 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(word.end_seconds, word.start_seconds)
             self.assertLessEqual(word.end_seconds, duration + 0.02)
 
+
+    async def test_rejects_token_times_beyond_ffprobe_duration(self):
+        script = self.cli.read_text(encoding="utf-8").replace("'to':800", "'to':9000")
+        self.cli.write_text(script, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "außerhalb der ffprobe-Quelldauer"):
+            await transcribe_whisper_cpp(
+                self.video, self.model, language="en", executable=str(self.cli),
+                cpu_threads=1, timeout_seconds=30,
+            )
+
     async def test_missing_cli_fails_closed_without_network_or_model_download(self):
         with self.assertRaisesRegex(RuntimeError, "CLI fehlt"):
             await transcribe_whisper_cpp(
