@@ -552,7 +552,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Sepia-Retro-Look",
             "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
         )
-        add_video("Sepia-Retro-Vignette", "vignette")
+        if _matches(text, (r"\bretro[- ]?look\b", r"\bsepia retro\b")):
+            add_video("Sepia-Retro-Vignette", "vignette")
 
     # Horizontal spiegeln
     if _matches(text, (
