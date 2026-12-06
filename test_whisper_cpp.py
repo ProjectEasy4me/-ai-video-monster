@@ -1,4 +1,4 @@
-import unittest
+import unittest\nimport tempfile\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nfrom engines.whisper_cpp import transcribe_whisper_cpp_with_fallback\nfrom engines.speech_alignment import AlignmentResult, RecognizedWord
 
 from engines.whisper_cpp import parse_whisper_cpp_full_json
 
@@ -31,6 +31,26 @@ class WhisperCppJsonTests(unittest.TestCase):
             parse_whisper_cpp_full_json('{"transcription":[{"tokens":[{"text":" hi"}]}]}', "en")
         with self.assertRaisesRegex(ValueError, "JSON"):
             parse_whisper_cpp_full_json("{oops", "en")
+
+
+    async def test_missing_cpp_cli_falls_back_to_configured_local_faster_model(self):
+        with tempfile.TemporaryDirectory() as temp:
+            video = Path(temp) / "video.mp4"
+            video.write_bytes(b"synthetic")
+            faster_model = Path(temp) / "faster-model"
+            faster_model.mkdir()
+            expected = AlignmentResult((RecognizedWord("ok", 0.1, 0.2),), "en", None)
+            async def fake_faster(*args, **kwargs):
+                return expected
+            with patch.dict("os.environ", {"MONSTER_WHISPER_MODEL": str(faster_model)}), patch(
+                "engines.whisper_cpp.transcribe_local_words", side_effect=fake_faster, create=True
+            ):
+                # Force CLI lookup failure without invoking FFmpeg or a model.
+                with patch("engines.whisper_cpp.shutil.which", return_value=None):
+                    result = await transcribe_whisper_cpp_with_fallback(
+                        video, Path(temp) / "missing.ggml", language="en"
+                    )
+            self.assertIs(result, expected)
 
     def test_rejects_oversized_json_and_no_words(self):
         with self.assertRaisesRegex(ValueError, "16 MiB"):
