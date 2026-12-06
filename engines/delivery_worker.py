@@ -370,6 +370,23 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     probe.communicate(),
                     timeout=30,
                 )
+            except asyncio.CancelledError:
+                # A cancelled delivery must not leave a detached ffprobe
+                # process running against a temporary artifact.
+                try:
+                    probe.terminate()
+                except ProcessLookupError:
+                    await probe.wait()
+                    raise
+                try:
+                    await asyncio.wait_for(probe.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    try:
+                        probe.kill()
+                    except ProcessLookupError:
+                        pass
+                    await probe.wait()
+                raise
             except asyncio.TimeoutError:
                 try:
                     probe.kill()
