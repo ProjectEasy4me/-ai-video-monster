@@ -372,6 +372,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bmake (?:the )?(?:video|footage|image) darker\b",
         r"\bdim (?:the )?(?:video|footage|image)\b",
     ))
+    # Negierte Richtungswörter dürfen keine Korrektur auslösen (z.B. "nicht heller").
+    brighter_negated = _matches(text, (
+        r"\b(?:nicht|kein(?:e|en)?|ohne)\s+(?:viel\s+)?(?:heller|aufhellen|brighten|brighter)\b",
+        r"\b(?:don't|do not|not)\s+(?:make (?:it )?)?(?:brighter|lighter|brighten)\b",
+    ))
+    darker_negated = _matches(text, (
+        r"\b(?:nicht|kein(?:e|en)?|ohne)\s+(?:viel\s+)?(?:dunkler|abdunkeln|darker|darken)\b",
+        r"\b(?:don't|do not|not)\s+(?:make (?:it )?)?(?:darker|dim|darken)\b",
+    ))
+    if brighter_negated:
+        brighter_requested = False
+    if darker_negated:
+        darker_requested = False
     # Explicit brightness percentages map to bounded FFmpeg eq values.
     # FFmpeg's brightness range is normalized around 0; percentages are
     # interpreted conservatively as percentage points / 100.
