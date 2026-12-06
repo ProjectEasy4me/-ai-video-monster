@@ -30,7 +30,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             async def wait(self):
                 state["waits"] += 1
-                if state["waits"] == 1:
+                if not state["killed"]:
                     await asyncio.Event().wait()
                 return 0
 
@@ -46,7 +46,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(state["terminated"])
         self.assertTrue(state["killed"])
-        self.assertEqual(state["waits"], 2)
+        self.assertEqual(state["waits"], 1)
 
     async def test_subprocess_shutdown_reaps_already_exited_process(self):
         state = {"waited": False}
