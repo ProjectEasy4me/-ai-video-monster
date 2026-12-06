@@ -560,6 +560,42 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
 
+    def test_negated_audio_normalization_does_not_add_loudnorm(self):
+        for prompt in (
+            "Ton nicht normalisieren",
+            "Audio bitte nicht normalisieren",
+            "Lautstärke nie normalisieren",
+            "Don't normalize audio",
+            "Do not normalise the sound",
+            "No loudness normalization",
+            "Without audio normalization",
+            "Ohne Normalisierung",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertNotIn(
+                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    result["audio_filters"],
+                )
+                self.assertIn(
+                    "Lautheitsnormalisierung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
+    def test_positive_audio_normalization_still_works(self):
+        for prompt in ("Ton normalisieren", "Normalize audio", "Loudness normalization"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn(
+                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    result["audio_filters"],
+                )
+                self.assertNotIn(
+                    "Lautheitsnormalisierung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
     def test_audio_normalization_can_be_combined_with_volume_adjustment(self):
         result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
         self.assertEqual(result["status"], "ready")
