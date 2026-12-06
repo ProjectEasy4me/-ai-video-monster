@@ -39,6 +39,13 @@ class DuplicateContentTypeHeaders(dict):
         return None
 
 
+class DuplicateContentEncodingHeaders(dict):
+    def get_all(self, name):
+        if name.lower() == "content-encoding":
+            return ["identity", "gzip"]
+        return None
+
+
 class DuplicateContentLengthHeaders(dict):
     def get_all(self, name):
         if name.lower() == "content-length":
@@ -480,6 +487,55 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             )
             with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
                 with self.assertRaisesRegex(ValueError, "Mehrfache Content-Type"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(response.chunks, [b"payload-must-not-be-read"])
+            self.assertFalse(destination.exists())
+            self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_rejects_unsupported_content_encoding_before_download(self):
+        for content_encoding in ("gzip", "br", "identity, gzip", ""):
+            with self.subTest(content_encoding=content_encoding), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                response = FakeResponse(
+                    [b"payload-must-not-be-read"],
+                    {"Content-Encoding": content_encoding},
+                )
+                with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                    with self.assertRaisesRegex(ValueError, "Nicht unterstützte Content-Encoding"):
+                        agnes_engine._download(
+                            "https://cdn.example/video.mp4", destination
+                        )
+                self.assertTrue(response.closed)
+                self.assertEqual(response.chunks, [b"payload-must-not-be-read"])
+                self.assertFalse(destination.exists())
+                self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_accepts_identity_content_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"video-payload"],
+                {"Content-Encoding": " identity "},
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4", destination
+                )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"video-payload")
+
+    def test_rejects_duplicate_content_encoding_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"payload-must-not-be-read"],
+                DuplicateContentEncodingHeaders({"Content-Encoding": "identity"}),
+            )
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Mehrfache Content-Encoding"):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4", destination
                     )
