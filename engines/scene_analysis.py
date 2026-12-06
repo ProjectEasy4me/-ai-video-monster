@@ -454,6 +454,105 @@ def format_scene_segments(
 
 
 
+async def render_subtitle_preview(
+    input_path: str | Path,
+    subtitle_path: str | Path,
+    output_path: str | Path,
+    *,
+    timestamp_seconds: float = 1.0,
+    subtitle_style: str = "tiktok",
+    subtitle_position: str = "bottom",
+    subtitle_animation: str = "word-pop",
+    subtitle_language: str = "und",
+    subtitle_format: str = "auto",
+    karaoke: bool = True,
+    max_output_bytes: int = 2 * 1024 * 1024,
+) -> dict[str, Any]:
+    """Render one bounded real FFmpeg frame with the selected subtitles burned in."""
+    source = Path(input_path)
+    captions = Path(subtitle_path)
+    output_raw = Path(output_path)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Die Medienquelle für die Untertitelvorschau ist ungültig.")
+    if captions.is_symlink() or not captions.is_file() or captions.suffix.lower() not in (".srt", ".vtt"):
+        raise ValueError("Die Vorschau benötigt eine reguläre SRT- oder VTT-Datei.")
+    if captions.stat().st_size <= 0 or captions.stat().st_size > 1024 * 1024:
+        raise ValueError("Die Untertiteldatei darf höchstens 1 MiB groß sein.")
+    if output_raw.is_symlink() or output_raw.suffix.lower() not in (".jpg", ".jpeg"):
+        raise ValueError("Das Vorschaubild-Ziel muss eine reguläre JPEG-Datei sein.")
+    if (
+        isinstance(timestamp_seconds, bool)
+        or not isinstance(timestamp_seconds, (int, float))
+        or not math.isfinite(float(timestamp_seconds))
+        or not 0 <= float(timestamp_seconds) <= MAX_ANALYSIS_DURATION
+    ):
+        raise ValueError("Der Vorschau-Zeitpunkt ist ungültig.")
+    if type(max_output_bytes) is not int or not 1024 <= max_output_bytes <= 8 * 1024 * 1024:
+        raise ValueError("Das Vorschau-Dateilimit ist ungültig.")
+
+    metadata = await probe_video(source)
+    try:
+        duration = float(metadata.get("format", {}).get("duration"))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Die Videodauer für die Untertitelvorschau ist ungültig.") from exc
+    if not math.isfinite(duration) or not 0 < duration <= MAX_ANALYSIS_DURATION:
+        raise ValueError("Die Videodauer für die Untertitelvorschau ist ungültig.")
+    timestamp = min(float(timestamp_seconds), max(0.0, duration - 0.05))
+
+    from engines.subtitle_engine import build_ass, build_karaoke_ass
+    raw = captions.read_bytes()
+    detected_format = "vtt" if captions.suffix.lower() == ".vtt" else "srt"
+    if subtitle_format not in ("auto", detected_format):
+        raise ValueError("Das Untertitelformat stimmt nicht mit der Datei überein.")
+    ass_content = (
+        build_karaoke_ass(
+            raw, format=detected_format, style=subtitle_style,
+            position=subtitle_position, animation=subtitle_animation,
+            language=subtitle_language,
+        ) if karaoke else build_ass(
+            raw, style=subtitle_style, position=subtitle_position,
+            animation=subtitle_animation, language=subtitle_language,
+        )
+    )
+    output_raw.parent.mkdir(parents=True, exist_ok=True)
+    if output_raw.parent.is_symlink():
+        raise ValueError("Das Vorschau-Verzeichnis darf kein symbolischer Link sein.")
+    output = output_raw.resolve()
+    ass_path = output.with_name(f"{output.stem}.{uuid.uuid4().hex}.preview.ass")
+    temporary = output.with_name(f"{output.stem}.{uuid.uuid4().hex}.processing.jpg")
+    escaped_ass = str(ass_path.resolve()).replace("\\\\", "\\\\\\\\")
+    for character in (":", "'", ",", "[", "]"):
+        escaped_ass = escaped_ass.replace(character, "\\\\" + character)
+    try:
+        ass_path.write_text(ass_content, encoding="utf-8")
+        command = [
+            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{timestamp:.3f}", "-i", str(source.resolve()),
+            "-frames:v", "1", "-an", "-sn", "-dn",
+            "-vf", f"scale=540:-2,subtitles=filename='{escaped_ass}'",
+            "-q:v", "4", "-f", "image2", str(temporary),
+        ]
+        await _run_scene_detection(command, timeout=45.0)
+        if (
+            not temporary.is_file() or temporary.is_symlink()
+            or temporary.stat().st_size <= 0
+            or temporary.stat().st_size > max_output_bytes
+            or not temporary.read_bytes().startswith(bytes.fromhex("ffd8"))
+        ):
+            raise RuntimeError("FFmpeg hat kein gültiges JPEG innerhalb des Dateilimits erzeugt.")
+        os.replace(temporary, output)
+        return {
+            "output_path": str(output),
+            "size_bytes": output.stat().st_size,
+            "timestamp_seconds": round(timestamp, 3),
+        }
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    finally:
+        ass_path.unlink(missing_ok=True)
+
+
 MAX_TIKTOK_OUTPUT_BYTES = 45 * 1024 * 1024
 
 
