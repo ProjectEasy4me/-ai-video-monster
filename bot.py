@@ -384,7 +384,7 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     """Create real word timestamps with an explicitly configured local Whisper model."""
     message = update.effective_message
     source = context.user_data.get("video_path")
-    model_path = os.getenv("MONSTER_WHISPER_MODEL")
+    model_path = None
     if not source or not Path(source).is_file():
         await message.reply_text("Sende zuerst ein Video und starte danach /subtitle-align.")
         return
