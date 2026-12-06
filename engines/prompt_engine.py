@@ -1143,6 +1143,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         int(match.group(1)) for match in volume_matches
     }
     volume_conflict = len(volume_values) > 1
+    relative_volume_up = _matches(text, (r"\bton lauter\b", r"\blauter machen\b", r"\bvolume up\b", r"\blouder audio\b"))
+    relative_volume_down = _matches(text, (r"\bton leiser\b", r"\bleiser machen\b", r"\bvolume down\b", r"\bquieter audio\b"))
+    relative_volume_conflict = relative_volume_up and relative_volume_down
     volume_match = volume_matches[0] if volume_matches else None
 
     if remove_audio:
@@ -1206,20 +1209,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                     f"volume={factor_text}",
                 )
 
-    elif _matches(text, (
-        r"\bton lauter\b",
-        r"\blauter machen\b",
-        r"\bvolume up\b",
-        r"\blouder audio\b",
-    )):
+    elif relative_volume_conflict:
+        unsupported.append(
+            "Relative Lautstärkeänderungen nach oben und unten widersprechen sich"
+        )
+
+    elif relative_volume_up:
         add_audio("Ton lauter", "volume=1.5")
 
-    elif _matches(text, (
-        r"\bton leiser\b",
-        r"\bleiser machen\b",
-        r"\bvolume down\b",
-        r"\bquieter audio\b",
-    )):
+    elif relative_volume_down:
         add_audio("Ton leiser", "volume=0.7")
 
     # Funktionen, die echte KI oder weitere Module benötigen.
