@@ -1130,6 +1130,8 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:don't|do not|not|without|no)\s+(?:add|apply|create)?\s*(?:an?\s+)?(?:echo|hall|reverb)\b",
         r"\b(?:add|apply|create)\s+(?:no|not|without)\s+(?:an?\s+)?(?:echo|hall|reverb)\b",
         r"\b(?:avoid|skip|omit|prevent)\s+(?:adding\s+)?(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:don't|do not|never)\s+(?:add|apply|create)\s+(?:any\s+)?(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:no|not)\s+(?:echo|hall|reverb)\s+(?:please|at all|whatsoever)\b",
         r"\b(?:keep|leave)\s+(?:the\s+)?(?:audio|sound)\s+(?:dry|without\s+(?:echo|reverb))\b",
         r"\b(?:i\s+)?(?:don't|do not|never)\s+(?:want|need)\s+(?:any\s+)?(?:echo|hall|reverb)(?:\s+(?:added|applied))?\b",
     ))
