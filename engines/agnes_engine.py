@@ -376,14 +376,26 @@ async def generate_video(
 
         # Keep each network poll bounded by the remaining overall generation time.
         request_timeout = min(90.0, remaining)
-        result = await asyncio.to_thread(
-            _request,
-            "GET",
-            poll_url,
-            key,
-            None,
-            request_timeout,
-        )
+        try:
+            result = await asyncio.to_thread(
+                _request,
+                "GET",
+                poll_url,
+                key,
+                None,
+                request_timeout,
+            )
+        except HTTPError as exc:
+            # Temporary polling failures must not restart the whole generation
+            # job (which could submit a second billable video request).
+            if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
+                raise
+            logger.warning(
+                "Agnes-Statusabfrage vorübergehend fehlgeschlagen (HTTP %s); "
+                "der bestehende Auftrag wird erneut abgefragt.",
+                exc.code,
+            )
+            continue
 
         if not isinstance(result, dict):
             raise RuntimeError("Agnes lieferte eine ungültige Statusantwort für den Videoauftrag.")
