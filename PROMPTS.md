@@ -121,3 +121,8 @@ Text-zu-Video akzeptiert ein generiertes Artefakt nur mit genau einem Videostrea
 ### Frühe Dateitypprüfung beim Agnes-Download
 
 Der Download prüft den deklarierten MIME-Typ bereits vor dem Lesen des Antwortinhalts. Explizit nicht passende Typen wie PDF, ZIP, Bilder oder Audio werden sofort verworfen, statt bis zu 512 MB unnötig herunterzuladen. Video-MIME-Typen sowie übliche generische CDN-Binärtypen bleiben zulässig; die anschließende FFprobe-Prüfung bleibt weiterhin erforderlich.
+
+
+### Prüfung des generierten Seitenverhältnisses
+
+Nach dem Agnes-Download vergleicht die Qualitätsprüfung die tatsächlichen ffprobe-Bilddimensionen mit dem angeforderten Seitenverhältnis (9:16, 16:9 oder 1:1). Eine Abweichung von mehr als zwei Prozent führt zum Abbruch; das fehlerhafte Artefakt wird entfernt und nicht ausgeliefert. So wird verhindert, dass ein Querformat-Clip stillschweigend als Hochformat-Auftrag akzeptiert wird.
