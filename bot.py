@@ -271,13 +271,13 @@ async def status(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    jobs = database.list_jobs(
-        user_id=update.effective_user.id,
-        limit=5,
-    )
-    from engines.job_status import format_job_status
+    user_id = update.effective_user.id
+    jobs = database.list_jobs(user_id=user_id, limit=5)
+    summary = database.get_job_summary(user_id)
+    from engines.job_status import format_job_status, format_job_summary
 
-    await update.effective_message.reply_text(format_job_status(jobs))
+    report = format_job_summary(summary) + "\\n\\n" + format_job_status(jobs)
+    await update.effective_message.reply_text(report)
 
 
 async def retry_delivery_command(
