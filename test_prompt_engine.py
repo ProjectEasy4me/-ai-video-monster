@@ -788,6 +788,13 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
 
 
+    def test_cinematic_look_adds_subtle_vignette(self):
+        result = parse_prompt("Cinematic look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("eq=contrast=1.15:saturation=1.12", result["video_filters"])
+        self.assertIn("vignette", result["video_filters"])
+        self.assertIn("Cinematic-Vignette", result["recognized"])
+
     def test_bmw_model_cinematic_edit_uses_safe_local_grading(self):
         result = parse_prompt("BMW M4 GTS cinematic edit")
         self.assertEqual(result["status"], "ready")
