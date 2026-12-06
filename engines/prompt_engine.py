@@ -572,12 +572,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
             "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
         )
-        result["video_filters"] = [
-            item for item in result["video_filters"]
+        video_filters[:] = [
+            item for item in video_filters
             if item not in conflicting_color_filters
         ]
-        result["recognized"] = [
-            item for item in result["recognized"]
+        recognized[:] = [
+            item for item in recognized
             if item not in (
                 "Schwarz-Weiß", "Sepia-Retro-Look", "Sepia-Retro-Vignette",
                 "Warmer Farbton", "Kühler Farbton",
