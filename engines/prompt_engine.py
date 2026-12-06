@@ -1437,7 +1437,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Eine 180-Grad-Drehung besteht aus beiden Spiegelachsen. Werden
     # dieselben Achsen zusätzlich angefordert, heben sie sich paarweise auf.
     # Die verbleibenden Filter entsprechen exakt der kombinierten Geometrie.
-    if rotate_180:
+    if rotate_180 and requested_rotations == 1:
         if horizontal_mirror_requested and vertical_mirror_requested:
             video_filters[:] = [
                 item for item in video_filters if item not in ("hflip", "vflip")
