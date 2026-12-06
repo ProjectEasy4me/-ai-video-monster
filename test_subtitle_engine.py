@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.subtitle_engine import build_ass, parse_srt, write_ass
+from engines.subtitle_engine import build_ass, parse_srt, remap_srt_to_timeline, write_ass
 
 
 SRT = """1
@@ -67,6 +67,31 @@ class ASSTests(unittest.TestCase):
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 build_ass(SRT, **options)
+
+    def test_remaps_source_timestamps_through_selected_clips_and_crossfades(self):
+        source_srt = (
+            "1\n00:00:00,500 --> 00:00:01,500\nFirst clip\n\n"
+            "2\n00:00:02,200 --> 00:00:03,000\nDropped section\n\n"
+            "3\n00:00:04,200 --> 00:00:05,000\nSecond clip\n"
+        )
+        selections = [
+            {"source_start_seconds": 0.0, "source_end_seconds": 2.0},
+            {"source_start_seconds": 4.0, "source_end_seconds": 6.0},
+        ]
+        remapped = remap_srt_to_timeline(source_srt, selections, 0.18)
+        cues = parse_srt(remapped)
+        self.assertEqual(len(cues), 2)
+        self.assertEqual((cues[0].start_ms, cues[0].end_ms), (500, 1500))
+        self.assertEqual((cues[1].start_ms, cues[1].end_ms), (4020, 4800))
+        self.assertNotIn("Dropped section", remapped)
+
+    def test_rejects_srt_without_cues_in_selected_source_ranges(self):
+        with self.assertRaisesRegex(ValueError, "Keine SRT-Untertitel"):
+            remap_srt_to_timeline(
+                "1\n00:00:08,000 --> 00:00:09,000\nOutside\n",
+                [{"source_start_seconds": 0.0, "source_end_seconds": 2.0}],
+                0.18,
+            )
 
     def test_writes_srt_to_ass_and_rejects_symlink_source(self):
         with tempfile.TemporaryDirectory() as directory:
