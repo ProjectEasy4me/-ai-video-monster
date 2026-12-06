@@ -1434,6 +1434,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             if feature not in unsupported:
                 unsupported.append(feature)
 
+    # Lautheitsnormalisierung muss nach einer expliziten Pegeländerung laufen.
+    # Sonst würde ein nachgeschalteter volume-Filter das EBU-R128-Ziel
+    # und die True-Peak-Begrenzung wieder verändern.
+    loudnorm_filter = "loudnorm=I=-16:TP=-1.5:LRA=11"
+    if loudnorm_filter in audio_filters:
+        audio_filters.remove(loudnorm_filter)
+        audio_filters.append(loudnorm_filter)
+
     result["video_filters"] = video_filters
     result["audio_filters"] = audio_filters
     result["speed"] = speed
