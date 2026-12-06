@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import ExitStack
 import logging
 import os
 import shutil
@@ -8,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from telegram import Update
+from telegram import InputMediaPhoto, Update
 from telegram.error import BadRequest, Forbidden
 from telegram.ext import (
     Application,
@@ -20,7 +21,13 @@ from telegram.ext import (
 
 from engines import database
 from engines.processor import process_video_job
-from engines.scene_analysis import analyze_scenes, format_scene_report
+from engines.scene_analysis import (
+    MAX_PREVIEW_SCENES,
+    analyze_scenes,
+    create_scene_previews,
+    format_scene_report,
+    format_tiktok_cut_plan,
+)
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -76,7 +83,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Analyze the staged upload without consuming it as a processing job."""
+    """Analyze the staged upload and return scene previews plus an edit plan."""
     message = update.effective_message
     video_path = context.user_data.get("video_path")
     if not video_path:
@@ -109,26 +116,59 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     status_message = await message.reply_text(
-        "🔎 Ich analysiere die Szenen lokal mit FFmpeg. "
-        "Das kann je nach Videolänge etwas dauern."
+        "🔎 Ich analysiere Szenen, erstelle Segment-Vorschauen und plane einen TikTok-Schnitt. "
+        "Das läuft lokal mit FFmpeg."
     )
     try:
-        report = await analyze_scenes(source, threshold=threshold)
-        formatted = format_scene_report(report)
+        report = await analyze_scenes(
+            source,
+            threshold=threshold,
+            max_scenes=MAX_PREVIEW_SCENES - 1,
+        )
+        with tempfile.TemporaryDirectory(
+            prefix="scene-analysis-", dir=VIDEO_DIR
+        ) as preview_dir:
+            assets = await create_scene_previews(source, report, preview_dir)
+            formatted = (
+                format_scene_report(report)
+                + "\n\n"
+                + format_tiktok_cut_plan(assets["tiktok_plan"])
+                + "\n\nDein Video ist weiterhin vorgemerkt. "
+                "Du kannst jetzt wie gewohnt deinen Bearbeitungs-Prompt senden."
+            )
+            await status_message.edit_text(formatted)
+
+            previews = assets["previews"]
+            for offset in range(0, len(previews), 10):
+                batch = previews[offset:offset + 10]
+                with ExitStack() as stack:
+                    media = [
+                        InputMediaPhoto(
+                            media=stack.enter_context(open(path, "rb")),
+                            caption=f"Szenen-Vorschauen {offset + 1}–{offset + len(batch)}"
+                            if index == 0 else None,
+                        )
+                        for index, path in enumerate(batch)
+                    ]
+                    await context.bot.send_media_group(
+                        chat_id=message.chat_id,
+                        media=media,
+                    )
     except asyncio.CancelledError:
         raise
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
-        logger.exception("Szenen-Analyse fehlgeschlagen")
-        formatted = (
-            "❌ Die Szenen-Analyse konnte nicht abgeschlossen werden. "
+        logger.exception("Szenen-Analyse oder Vorschau-Erstellung fehlgeschlagen")
+        await status_message.edit_text(
+            "❌ Die Szenen-Analyse konnte nicht vollständig abgeschlossen werden. "
             "Bitte prüfe das Video und versuche es erneut."
         )
-
-    await status_message.edit_text(
-        formatted
-        + "\n\nDein Video ist weiterhin vorgemerkt. "
-        "Du kannst jetzt wie gewohnt deinen Bearbeitungs-Prompt senden."
-    )
+        return
+    except Exception:
+        logger.exception("Szenen-Vorschauen konnten nicht an Telegram gesendet werden")
+        await message.reply_text(
+            "Der Schnittplan wurde erstellt, aber die Vorschaubilder konnten nicht "
+            "vollständig zugestellt werden."
+        )
 
 
 async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
