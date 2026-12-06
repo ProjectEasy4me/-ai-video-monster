@@ -326,11 +326,9 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     timeout=600,
                 )
             except asyncio.TimeoutError:
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                await process.wait()
+                # The timeout path must reap the process even if another
+                # cancellation arrives while shutdown is in progress.
+                await _terminate_subprocess(process)
                 raise RuntimeError(
                     "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
                 )
@@ -401,11 +399,8 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 await _terminate_subprocess(probe)
                 raise
             except asyncio.TimeoutError:
-                try:
-                    probe.kill()
-                except ProcessLookupError:
-                    pass
-                await probe.wait()
+                # Keep timeout cleanup cancellation-safe just like shutdown.
+                await _terminate_subprocess(probe)
                 _cleanup_compressed_copy(compressed, "compression")
                 logger.warning(
                     "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
