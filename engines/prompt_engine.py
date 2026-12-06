@@ -1100,13 +1100,20 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Festes Sprachverständlichkeit-Preset: tieffrequentes Rumpeln sanft filtern
     # und Präsenz anheben; keine behauptete KI-Rauschunterdrückung.
+    voice_clarity_negated = _matches(text, (
+        r"\b(?:stimme|sprache|dialog)\s+(?:nicht|kein(?:e|en)?)\s+(?:klarer|verständlicher|verstaendlicher)\b",
+        r"\b(?:voice|speech|dialogue)\s+(?:not|no)\s+(?:clearer|clear|clarity)\b",
+        r"\b(?:don't|do not|never)\s+(?:make\s+)?(?:the\s+)?(?:voice|speech|dialogue)\s+clearer\b",
+        r"\b(?:don't|do not|never)\s+(?:improve|enhance)\s+(?:the\s+)?(?:voice|speech|dialogue)\s+clarity\b",
+        r"\b(?:kein|ohne)\s+(?:sprachverständlichkeit|sprachverstaendlichkeit|voice clarity)\b",
+    ))
     voice_clarity_requested = _matches(text, (
         r"\bstimme\s+(?:klarer|verständlicher|verstaendlicher)\b",
         r"\b(?:dialog|sprache)\s+(?:klarer|verständlicher|verstaendlicher)\b",
         r"\b(?:voice|speech|dialogue)\s+clarity\b",
         r"\bmake (?:the )?(?:voice|speech|dialogue) clearer\b",
         r"\bclearer speech\b",
-    ))
+    )) and not voice_clarity_negated
     if voice_clarity_requested:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
         add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
