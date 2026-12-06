@@ -1155,7 +1155,16 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 item for item in recognized
                 if item != "Ton rückwärts abspielen"
             ]
-        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or _matches(text, (
+        # In a mute request, an otherwise unqualified "auf 80 Prozent setzen"
+        # commonly refers to volume. Keep video-property percentages excluded.
+        implicit_percent_audio_edit = _matches(text, (
+            r"\bauf\s+\d{1,3}\s*(?:%|prozent|percent)\s*(?:setzen|stellen|einstellen)\b",
+        )) and not _matches(text, (
+            r"\bhelligkeit\b", r"\bbrightness\b", r"\bsättigung\b",
+            r"\bsaturation\b", r"\bkontrast\b", r"\bcontrast\b",
+            r"\bgeschwindigkeit\b", r"\bspeed\b",
+        ))
+        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or implicit_percent_audio_edit or _matches(text, (
             r"\bton lauter\b", r"\blauter machen\b",
             r"\bton leiser\b", r"\bleiser machen\b",
             r"\bvolume up\b", r"\bvolume down\b",
