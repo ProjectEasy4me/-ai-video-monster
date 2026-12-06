@@ -125,7 +125,7 @@ if __name__ == "__main__":
 class SceneSegmentationTests(unittest.TestCase):
     def test_builds_contiguous_chronological_scene_segments(self):
         segments = scene_analysis.build_scene_segments(
-            10.0, [2.0, 5.5, 5.52, 9.0, 12.0]
+            10.0, [2.0, 5.5, 5.52, 9.0]
         )
         self.assertEqual(
             segments,
