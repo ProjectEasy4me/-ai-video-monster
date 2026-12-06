@@ -1933,6 +1933,24 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
 
 
+    def test_natural_german_volume_commands_and_negations(self):
+        for prompt in ("Mach den Ton lauter", "Mache die Lautstärke hoch", "Lautstärke aufdrehen", "Audio hochregeln"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach den Ton leiser", "Mache die Lautstärke runter", "Lautstärke runterdrehen", "Audio herunterdrehen"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Mach den Ton nicht lauter", "Mache Audio nicht hoch"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach den Ton nicht leiser", "Mache Audio nicht runter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=0.7", result["audio_filters"])
+
     def test_conversational_german_turn_audio_commands_and_negations(self):
         for prompt in ("Dreh den Ton hoch", "Drehe Audio auf", "Dreht die Lautstärke hoch"):
             with self.subTest(prompt=prompt):
