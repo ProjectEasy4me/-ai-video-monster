@@ -1088,6 +1088,80 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(self.output.exists())
 
+    async def test_render_rejects_video_stream_with_truncated_duration(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                    "duration": "2",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Video-/Container-Dauer"):
+                await render_video(self.source, self.output)
+
+        self.assertFalse(self.output.exists())
+
+    async def test_render_accepts_video_stream_duration_within_tolerance(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                    "duration": "4.04",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(self.source, self.output)
+
+        self.assertTrue(result["success"])
+        self.assertTrue(self.output.exists())
+
+    async def test_render_rejects_invalid_video_stream_duration(self):
+        for invalid_duration in ("nan", "0", True, "unknown"):
+            async def fake_run(command, timeout=1800):
+                Path(command[-1]).write_bytes(b"x" * 2048)
+                return ""
+
+            async def fake_probe(_path, duration=invalid_duration):
+                return {
+                    "format": {"duration": "4"},
+                    "streams": [{
+                        "codec_type": "video",
+                        "width": 1080,
+                        "height": 1920,
+                        "duration": duration,
+                    }],
+                }
+
+            with self.subTest(duration=invalid_duration), patch(
+                "engines.video_engine._run", side_effect=fake_run
+            ), patch("engines.video_engine.probe_video", side_effect=fake_probe):
+                with self.assertRaisesRegex(RuntimeError, "Video-Ausgabespur"):
+                    await render_video(self.source, self.output)
+                self.assertFalse(self.output.exists())
+
     async def test_render_rejects_audio_stream_with_truncated_duration(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
