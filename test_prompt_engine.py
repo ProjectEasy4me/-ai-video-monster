@@ -477,7 +477,7 @@ class PromptEngineTests(unittest.TestCase):
         result = parse_prompt("Audio normalisieren und Ton entfernen")
         self.assertEqual(result["status"], "partial")
         self.assertTrue(result["remove_audio"])
-        self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
+        self.assertEqual(result["audio_filters"], [])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
     def test_muting_and_volume_adjustment_are_reported_as_conflicting(self):
