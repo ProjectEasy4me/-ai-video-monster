@@ -562,10 +562,18 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             plan = scene_analysis.build_tiktok_cut_plan(
                 scene_analysis.build_scene_segments(3.0, [1.5])
             )
+            subtitle_file = root / "captions.srt"
+            subtitle_file.write_text(
+                "1\\n00:00:00,200 --> 00:00:01,600\\nBurned-in test subtitle\\n",
+                encoding="utf-8",
+            )
             result = await scene_analysis.export_tiktok_video(
-                source, plan, output
+                source, plan, output, subtitle_path=subtitle_file,
+                subtitle_style="tiktok", subtitle_position="bottom",
+                subtitle_animation="fade", subtitle_language="en",
             )
             self.assertTrue(output.is_file())
+            self.assertFalse(list(root.glob("*.subtitles.ass")))
             self.assertEqual(result["width"], 1080)
             self.assertEqual(result["height"], 1920)
             self.assertEqual(result["fps"], 30)
