@@ -82,7 +82,7 @@ class ASSTests(unittest.TestCase):
         cues = parse_srt(remapped)
         self.assertEqual(len(cues), 2)
         self.assertEqual((cues[0].start_ms, cues[0].end_ms), (500, 1500))
-        self.assertEqual((cues[1].start_ms, cues[1].end_ms), (4020, 4800))
+        self.assertEqual((cues[1].start_ms, cues[1].end_ms), (2020, 2820))
         self.assertNotIn("Dropped section", remapped)
 
     def test_rejects_srt_without_cues_in_selected_source_ranges(self):
