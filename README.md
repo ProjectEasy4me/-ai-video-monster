@@ -18,6 +18,8 @@ Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PR
 
 Die Szenen-Analyse erkennt harte Bildwechsel lokal anhand des FFmpeg-Scene-Scores. Sie benötigt keine Agnes- oder andere KI-API und liefert Zeitstempel für erkannte Schnitte. Unterstützt werden reguläre Videodateien mit genau einer aktiven Videospur und einer Dauer von höchstens zehn Minuten; eingebettetes Cover-Art wird ignoriert. Der Schwellenwert liegt zwischen `0.05` und `0.95`, standardmäßig bei `0.30`.
 
+Aufruf im Telegram-Bot: Sende ein Video und starte `/analyze` (optional mit `/analyze 0.45`). Die Analyse verwendet das vorgemerkte Video, erstellt keinen Bearbeitungsauftrag und lässt es anschließend für deinen normalen Prompt vorgemerkt.
+
 Aufruf aus Python:
 
 ```python
@@ -61,6 +63,7 @@ Niemals echte Tokens oder API-Schlüssel committen oder in Issues/Chats posten.
 - `/start` – Einstieg und Bedienhinweise
 - `/status` – eigene Jobs und Zustellstatus
 - `/health` – Laufzeitstatus der Worker, Datenbank und Speicherplatz
+- `/analyze` – Szenenwechsel des zuletzt gesendeten Videos lokal analysieren (optional mit Schwellenwert, z. B. `/analyze 0.45`)
 - `/cancel` – laufenden/eigenen Auftrag abbrechen
 
 ## GitHub Actions
