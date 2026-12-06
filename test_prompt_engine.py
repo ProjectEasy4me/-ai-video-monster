@@ -1195,6 +1195,7 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden", result["unsupported"])
         self.assertNotIn("hue=s=0", result["video_filters"])
         self.assertFalse(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
+        self.assertNotIn("Sepia-Retro-Look", result["recognized"])
 
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
