@@ -1167,6 +1167,14 @@ class PromptEngineTests(unittest.TestCase):
 
 
 
+    def test_sepia_retro_look_adds_subtle_vignette(self):
+        result = parse_prompt("Bitte Sepia Retro-Look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Sepia-Retro-Look", result["recognized"])
+        self.assertIn("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131", result["video_filters"])
+        self.assertIn("vignette", result["video_filters"])
+        self.assertIn("Sepia-Retro-Vignette", result["recognized"])
+
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
             ("Schwarz-Weiß und Sepia", ("hue=s=0", "colorchannelmixer=")),
