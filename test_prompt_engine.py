@@ -503,6 +503,13 @@ class PromptEngineTests(unittest.TestCase):
         self.assertTrue(result["remove_audio"])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
+    def test_negated_audio_louder_request_does_not_add_volume_filter(self):
+        for prompt in ("Don't make audio louder", "Do not make the sound louder", "Never make volume louder"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+
     def test_muting_and_quieter_request_are_reported_as_conflicting(self):
         result = parse_prompt("Mute and volume down")
         self.assertEqual(result["status"], "partial")
