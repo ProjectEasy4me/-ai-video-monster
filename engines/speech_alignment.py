@@ -233,16 +233,21 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
     previous_end = 0.0
     for word in words:
         if count >= MAX_ALIGNMENT_WORDS:
-            raise ValueError("Die Ausgabe überschreitet 12.000 Wörter.")
+            raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
         if (
             not math.isfinite(word.start_seconds)
             or not math.isfinite(word.end_seconds)
-            or word.start_seconds < previous_end
+            or word.start_seconds < 0
             or word.end_seconds <= word.start_seconds
+            or word.start_seconds < previous_end - 0.08
         ):
             raise ValueError("Die Wortzeitmarken sind ungültig oder überlappen.")
-        start_ms = round(word.start_seconds * 1000)
+        # Whisper can produce tiny boundary overlaps. Clip only this small
+        # numerical overlap; larger overlaps are rejected rather than guessed.
+        start_ms = round(max(word.start_seconds, previous_end) * 1000)
         end_ms = round(word.end_seconds * 1000)
+        if end_ms <= start_ms:
+            continue
         def stamp(ms: int) -> str:
             hours, remainder = divmod(ms, 3_600_000)
             minutes, remainder = divmod(remainder, 60_000)
