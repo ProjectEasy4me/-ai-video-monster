@@ -34,7 +34,14 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.Event().wait()
                 return 0
 
-        with patch("engines.delivery_worker.asyncio.wait_for", side_effect=asyncio.TimeoutError):
+        async def force_grace_timeout(awaitable, timeout):
+            awaitable.close()
+            raise asyncio.TimeoutError
+
+        with patch(
+            "engines.delivery_worker.asyncio.wait_for",
+            side_effect=force_grace_timeout,
+        ):
             await _terminate_subprocess(StubbornProcess(), grace_seconds=0.01)
 
         self.assertTrue(state["terminated"])
