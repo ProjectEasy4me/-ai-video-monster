@@ -532,6 +532,19 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("Expliziter Lautstärkewert", " ".join(result["unsupported"]))
                 self.assertEqual(result["audio_filters"], [])
 
+    def test_negated_relative_volume_direction_is_not_applied(self):
+        for prompt, expected in (
+            ("Nicht lauter, sondern leiser", "volume=0.7"),
+            ("Not louder, quieter instead", "volume=0.7"),
+            ("Nicht leiser, sondern lauter", "volume=1.5"),
+            ("Don't make it louder, make it quieter", "volume=0.7"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+                self.assertFalse(any("widersprechen" in item for item in result["unsupported"]))
+
     def test_opposite_relative_volume_requests_are_rejected(self):
         for prompt in ("Ton lauter und leiser", "Volume up and volume down"):
             with self.subTest(prompt=prompt):
