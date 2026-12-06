@@ -273,13 +273,14 @@ def build_tiktok_cut_plan(
     ]
     selections: list[dict[str, float | int | str]] = []
     elapsed = 0.0
+    per_scene_target = max(2.5, target_duration / max_scenes)
     for segment in ordered:
         if len(selections) >= max_scenes or elapsed >= target_duration - 0.05:
             break
         start = float(segment["start_seconds"])
         end = float(segment["end_seconds"])
         available = end - start
-        clip_duration = min(available, 2.5, target_duration - elapsed)
+        clip_duration = min(available, per_scene_target, target_duration - elapsed)
         if clip_duration < 0.60:
             continue
         role = "Hook" if not selections else "Hauptszene"
@@ -326,7 +327,10 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
     lines = [
         "📱 TikTok-Schnittplan (Vorschlag)",
         f"Format: {plan['format']} · {plan['resolution']} · {plan['fps']} FPS",
-        f"Geplante Länge: {float(plan['target_duration_seconds']):.1f} Sekunden",
+        f"Geplante Länge: {float(plan['target_duration_seconds']):.1f} Sekunden "
+        f"(Ziel: max. {float(plan.get('requested_duration_seconds', plan['target_duration_seconds'])):.1f}s)",
+        f"Szenen: {plan['scene_count']}/{plan.get('max_scenes', plan['scene_count'])} · "
+        f"Hook: Szene {plan.get('hook_scene', plan['selections'][0]['scene'] if plan['selections'] else '–')}",
         "",
     ]
     for item in plan["selections"]:
@@ -341,8 +345,8 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
         )
     lines.extend([
         "",
-        "Schnittidee: mit einem kurzen Hook starten, danach schnelle "
-        "2,5-Sekunden-Szenen im Originalablauf.",
+        "Schnittidee: mit dem ausgewählten Hook starten, danach die übrigen "
+        "Szenen chronologisch mit weichen Übergängen verbinden.",
         "Hinweis: Das ist ein Schnittvorschlag, noch kein fertig gerendertes TikTok.",
     ])
     return "\n".join(lines)
