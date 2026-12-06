@@ -429,11 +429,15 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
     async def test_timed_out_compression_kills_ffmpeg(self):
         class FakeProcess:
             def __init__(self):
+                self.terminated = False
                 self.killed = False
                 self.waited = False
 
             async def communicate(self):
                 raise asyncio.TimeoutError
+
+            def terminate(self):
+                self.terminated = True
 
             def kill(self):
                 self.killed = True
@@ -457,7 +461,8 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "10 Minuten"):
                     await compress_for_delivery(source)
 
-            self.assertTrue(process.killed)
+            self.assertTrue(process.terminated)
+            self.assertFalse(process.killed)
             self.assertTrue(process.waited)
             self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
 
