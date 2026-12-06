@@ -1168,6 +1168,17 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
         add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
 
+    # Eine ausdrücklich angeforderte Höhenkorrektur hat Vorrang vor dem
+    # Präsenz-Boost des Sprach-Presets. So werden widersprüchliche oder
+    # unnötig doppelte Höhenanhebungen nicht hintereinander geschaltet.
+    if voice_clarity_requested and (treble_boost_requested or treble_reduce_requested):
+        clarity_treble_filter = "treble=g=2.5:f=3500:width_type=q:width=1"
+        if clarity_treble_filter in audio_filters:
+            audio_filters.remove(clarity_treble_filter)
+            recognized.append(
+                "Explizite Höhenkorrektur ersetzt Höhenanhebung des Sprach-Presets"
+            )
+
     # Festes Telefonband-Preset: begrenzt Sprache auf einen schmalen Frequenzbereich.
     # Das ist ein klassischer EQ-Effekt, keine Sprachsynthese oder KI-Stimmenbearbeitung.
     telephone_effect_negated = _matches(text, (
