@@ -522,7 +522,7 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("Ton lauter", result["recognized"])
 
     def test_german_gain_direction_verbs_and_negations(self):
-        for prompt in ("Lautstärke erhöhen", "Ton verstärken", "Audio anheben"):
+        for prompt in ("Lautstärke erhöhen", "Ton verstärken", "Audio anheben", "Ton hochdrehen", "Lautstärke hochregeln", "Ton runterdrehen", "Audio herunterdrehen"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertIn("volume=1.5", result["audio_filters"])
