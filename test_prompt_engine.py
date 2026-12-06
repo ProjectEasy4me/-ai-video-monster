@@ -1906,6 +1906,10 @@ class PromptEngineTests(unittest.TestCase):
             "Keine Bassabsenkung",
             "No bass increase",
             "No bass cut",
+            "Ohne Bassanhebung",
+            "Bass bitte unverändert lassen",
+            "Do not change the bass",
+            "Ohne Bassabsenkung",
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
@@ -1924,6 +1928,10 @@ class PromptEngineTests(unittest.TestCase):
             "Keine Höhenabsenkung",
             "No highs increase",
             "No treble cut",
+            "Ohne Höhenanhebung",
+            "Höhen bitte unverändert lassen",
+            "Do not change the highs",
+            "Ohne Höhenabsenkung",
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
