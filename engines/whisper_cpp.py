@@ -175,3 +175,36 @@ async def transcribe_whisper_cpp(
         if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
             raise RuntimeError("whisper.cpp-Ausgabe fehlt oder ist zu groß.")
         return parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+
+
+async def transcribe_whisper_cpp_with_fallback(
+    video_path: str | Path,
+    model_path: str | Path,
+    *,
+    language: str,
+    cpu_threads: int = 2,
+    executable: str | None = None,
+    timeout_seconds: int = MAX_CLI_TIMEOUT_SECONDS,
+) -> AlignmentResult:
+    """Prefer whisper.cpp; fall back only for backend setup failures, never bad media."""
+    cli = executable or os.getenv("MONSTER_WHISPER_CPP_BIN", "whisper-cli")
+    model = Path(model_path)
+    setup_problem = (
+        model.is_symlink() or not model.is_file()
+        or model.stat().st_size <= 0 or model.stat().st_size > 2 * 1024**3
+        or shutil.which(cli) is None
+    )
+    if setup_problem:
+        fallback_model = os.getenv("MONSTER_WHISPER_MODEL")
+        if fallback_model and Path(fallback_model).is_dir() and not Path(fallback_model).is_symlink():
+            from engines.speech_alignment import transcribe_local_words
+            return await transcribe_local_words(
+                video_path, fallback_model, language=language, cpu_threads=cpu_threads
+            )
+        if shutil.which(cli) is None:
+            raise RuntimeError("whisper.cpp CLI fehlt; kein gültiges faster-whisper-Modell für Offline-Fallback konfiguriert.")
+        raise ValueError("GGML-Modell ungültig; kein gültiges faster-whisper-Modell für Offline-Fallback konfiguriert.")
+    return await transcribe_whisper_cpp(
+        video_path, model_path, language=language, cpu_threads=cpu_threads,
+        executable=executable, timeout_seconds=timeout_seconds,
+    )
