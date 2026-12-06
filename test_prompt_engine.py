@@ -1223,7 +1223,7 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
         self.assertNotIn("eq=contrast=1.20", result["video_filters"])
-        self.assertIn("eq=contrast=0.70", result["video_filters"])
+        self.assertIn("eq=contrast=0.85", result["video_filters"])
         self.assertIn("eq=brightness=0.08", result["video_filters"])
         self.assertNotIn("Film-Noir-Kontrast", result["recognized"])
 
