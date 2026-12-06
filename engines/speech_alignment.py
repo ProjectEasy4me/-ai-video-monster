@@ -12,6 +12,8 @@ from typing import Iterable
 MAX_ALIGNMENT_VIDEO_BYTES = 512 * 1024 * 1024
 MAX_ALIGNMENT_DURATION_SECONDS = 600.0
 MAX_ALIGNMENT_WORDS = 500
+MAX_LOCAL_MODEL_BYTES = 2 * 1024 * 1024 * 1024
+MAX_LOCAL_MODEL_FILES = 128
 DEFAULT_CPU_THREADS = 2
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 
@@ -101,6 +103,25 @@ def _validate_video(path: str | Path) -> Path:
     if source.stat().st_size <= 0 or source.stat().st_size > MAX_ALIGNMENT_VIDEO_BYTES:
         raise ValueError("Die Quelle muss zwischen 1 Byte und 512 MiB groß sein.")
     return source
+
+
+
+def _validate_local_model_directory(model_path: str | Path) -> Path:
+    model_dir = _validate_local_model_directory(model_path)
+    total_bytes = 0
+    file_count = 0
+    for item in model_dir.rglob("*"):
+        if item.is_symlink():
+            raise ValueError("Das lokale Whisper-Modell darf keine symbolischen Links enthalten.")
+        if item.is_file():
+            file_count += 1
+            total_bytes += item.stat().st_size
+            if file_count > MAX_LOCAL_MODEL_FILES or total_bytes > MAX_LOCAL_MODEL_BYTES:
+                raise ValueError("Das lokale Whisper-Modell überschreitet 2 GiB oder 128 Dateien.")
+    if file_count == 0:
+        raise ValueError("Der lokale Whisper-Modellordner ist leer.")
+    return model_dir
+
 
 
 def _load_local_model(model_path: str | Path, cpu_threads: int):
