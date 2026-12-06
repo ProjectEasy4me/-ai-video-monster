@@ -278,7 +278,7 @@ async def status(
     summary = database.get_job_summary(user_id)
     from engines.job_status import format_job_status, format_job_summary
 
-    report = format_job_summary(summary) + "\\n\\n" + format_job_status(jobs)
+    report = format_job_summary(summary) + "\n\n" + format_job_status(jobs)
     await update.effective_message.reply_text(report)
 
 
