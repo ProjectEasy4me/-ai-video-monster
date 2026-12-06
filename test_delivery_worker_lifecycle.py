@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from engines.delivery_worker import DeliveryWorker, _delivery_retry_delay
+from engines.delivery_worker import DeliveryWorker, _delivery_retry_delay, _terminate_subprocess
 from engines.database import WorkerOwnershipError
 
 
@@ -17,6 +17,43 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     _delivery_retry_delay(invalid)
 
+
+    async def test_subprocess_shutdown_escalates_to_kill_after_grace_period(self):
+        state = {"terminated": False, "killed": False, "waits": 0}
+
+        class StubbornProcess:
+            def terminate(self):
+                state["terminated"] = True
+
+            def kill(self):
+                state["killed"] = True
+
+            async def wait(self):
+                state["waits"] += 1
+                if state["waits"] == 1:
+                    await asyncio.Event().wait()
+                return 0
+
+        with patch("engines.delivery_worker.asyncio.wait_for", side_effect=asyncio.TimeoutError):
+            await _terminate_subprocess(StubbornProcess(), grace_seconds=0.01)
+
+        self.assertTrue(state["terminated"])
+        self.assertTrue(state["killed"])
+        self.assertEqual(state["waits"], 2)
+
+    async def test_subprocess_shutdown_reaps_already_exited_process(self):
+        state = {"waited": False}
+
+        class ExitedProcess:
+            def terminate(self):
+                raise ProcessLookupError
+
+            async def wait(self):
+                state["waited"] = True
+                return 0
+
+        await _terminate_subprocess(ExitedProcess())
+        self.assertTrue(state["waited"])
 
     async def test_compression_skips_truncated_successful_artifact(self):
         import tempfile
