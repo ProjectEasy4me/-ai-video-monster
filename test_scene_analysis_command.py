@@ -59,7 +59,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze, \
                  patch.object(
                      bot, "create_scene_previews",
-                     new=AsyncMock(return_value={"previews": [], "tiktok_plan": plan}),
+                     new=AsyncMock(return_value={"previews": [], "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 1.0, "duration_seconds": 1.0}], "tiktok_plan": plan}),
                  ) as create_previews, \
                  patch.object(bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"):
                 await bot.analyze_video(update, context)
@@ -70,6 +70,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             result = message.status_message.edit_text.await_args.args[0]
             self.assertIn("Szenen-Analyse abgeschlossen", result)
             self.assertIn("TikTok-Schnittplan", result)
+            self.assertIn("Erkannte Szenen-Segmente", result)
             self.assertIn("weiterhin vorgemerkt", result)
             self.assertEqual(context.user_data["video_path"], str(source))
             context.bot.send_photo.assert_not_awaited()
@@ -182,7 +183,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                 bot, "analyze_scenes", new=AsyncMock(return_value=report)
             ), patch.object(
                 bot, "create_scene_previews",
-                new=AsyncMock(return_value={"previews": previews, "tiktok_plan": plan}),
+                new=AsyncMock(return_value={"previews": previews, "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 20.0, "duration_seconds": 20.0}], "tiktok_plan": plan}),
             ), patch.object(
                 bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"
             ):
