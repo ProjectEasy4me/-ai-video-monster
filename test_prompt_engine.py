@@ -1775,6 +1775,29 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(result["status"], ("partial", "unsupported"))
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
 
+    def test_fixed_telephone_band_effect_is_recognized_and_negation_is_respected(self):
+        for prompt in (
+            "Telefonfilter",
+            "Telefon-Effekt",
+            "Telefonstimme",
+            "Klingt wie am Telefon",
+            "telephone effect",
+            "phone voice effect",
+            "sound like a phone call",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("highpass=f=300", result["audio_filters"])
+                self.assertIn("lowpass=f=3400", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
+
+        for prompt in ("Kein Telefonfilter", "Ohne Telefon-Effekt", "No phone effect"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("highpass=f=300", result["audio_filters"])
+                self.assertNotIn("lowpass=f=3400", result["audio_filters"])
+
     def test_fixed_voice_clarity_preset_adds_only_allowlisted_filters(self):
         for prompt in ("Stimme klarer", "Dialog verständlicher", "voice clarity", "make speech clearer"):
             with self.subTest(prompt=prompt):
