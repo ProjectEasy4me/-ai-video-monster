@@ -127,7 +127,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-show_entries",
         "format=duration,size,format_name:"
         "stream=codec_type,codec_name,width,height,"
-        "avg_frame_rate,bit_rate",
+        "avg_frame_rate,bit_rate,sample_rate,channels,channel_layout",
         "-of", "json", str(source),
     ], timeout=60)
 
@@ -177,6 +177,23 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
                 type(stream[dimension]) is not int or stream[dimension] <= 0
             ):
                 raise RuntimeError("FFprobe-Streamabmessungen sind ungültig")
+        if stream.get("codec_type") == "audio":
+            if "sample_rate" in stream:
+                try:
+                    raw_sample_rate = stream["sample_rate"]
+                    if isinstance(raw_sample_rate, bool):
+                        raise ValueError("boolean sample rate")
+                    sample_rate = int(raw_sample_rate)
+                    if str(sample_rate) != str(raw_sample_rate) or sample_rate <= 0:
+                        raise ValueError("invalid sample rate")
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("FFprobe-Audio-Samplerate ist ungültig") from exc
+            if "channels" in stream and (
+                type(stream["channels"]) is not int or stream["channels"] <= 0
+            ):
+                raise RuntimeError("FFprobe-Audio-Kanalzahl ist ungültig")
+            if "channel_layout" in stream and not isinstance(stream["channel_layout"], str):
+                raise RuntimeError("FFprobe-Audio-Kanallayout ist ungültig")
     return metadata
 
 
