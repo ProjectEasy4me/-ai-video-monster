@@ -1821,5 +1821,24 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_explicit_volume_with_negated_relative_direction_is_not_conflict(self):
+        for prompt, expected in (
+            ("Volume 80 percent, not louder", "volume=0.8"),
+            ("Ton auf 80 Prozent, nicht leiser", "volume=0.8"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+
+    def test_mute_with_negated_relative_direction_is_not_conflict(self):
+        for prompt in ("Mute, not louder", "Ton entfernen, nicht leiser"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(result["remove_audio"])
+                self.assertEqual(result["audio_filters"], [])
+                self.assertFalse(any("gleichzeitig" in item for item in result["unsupported"]))
+
 if __name__ == "__main__":
     unittest.main()
