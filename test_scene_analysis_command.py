@@ -271,5 +271,71 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             context.bot.send_video.assert_not_awaited()
 
 
+    async def test_forwards_duration_scene_count_and_resolution_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(
+                user_data={"video_path": str(source)},
+                args=["0.4", "35", "5", "720p"],
+                bot=SimpleNamespace(
+                    send_photo=AsyncMock(), send_media_group=AsyncMock(),
+                    send_video=AsyncMock(),
+                ),
+            )
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 5.0, "scene_count": 1, "selections": [],
+            }
+            with patch.object(
+                bot, "analyze_scenes", new=AsyncMock(return_value={
+                    "duration_seconds": 10.0, "threshold": 0.4,
+                    "scene_changes_seconds": [], "scene_count": 0,
+                }),
+            ), patch.object(
+                bot, "create_scene_previews",
+                new=AsyncMock(return_value={"previews": [], "segments": [{
+                    "index": 1, "start_seconds": 0.0, "end_seconds": 10.0,
+                    "duration_seconds": 10.0,
+                }], "tiktok_plan": plan}),
+            ) as previews, patch.object(
+                bot, "format_tiktok_cut_plan", return_value="Plan"
+            ), patch.object(
+                bot, "export_tiktok_video", new=AsyncMock(return_value={
+                    "output_path": str(source), "duration_seconds": 5.0,
+                    "width": 720, "height": 1280, "size_bytes": 1000,
+                }),
+            ):
+                await bot.analyze_video(update, context)
+
+            previews.assert_awaited_once()
+            kwargs = previews.await_args.kwargs
+            self.assertEqual(kwargs["target_duration_seconds"], 35.0)
+            self.assertEqual(kwargs["max_plan_scenes"], 5)
+            self.assertEqual(kwargs["resolution"], "720p")
+            self.assertIn("720×1280", message.status_message.edit_text.await_args.args[0])
+
+    async def test_rejects_invalid_duration_scene_count_and_resolution(self):
+        invalid_args = [
+            ["0.3", "4"],
+            ["0.3", "61"],
+            ["0.3", "20", "11"],
+            ["0.3", "20", "5", "4k"],
+        ]
+        for args in invalid_args:
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "clip.mp4"
+                source.write_bytes(b"fixture")
+                message = FakeMessage()
+                update = SimpleNamespace(effective_message=message)
+                context = SimpleNamespace(user_data={"video_path": str(source)}, args=args)
+                with patch.object(bot, "analyze_scenes", new=AsyncMock()) as analyze:
+                    await bot.analyze_video(update, context)
+                analyze.assert_not_awaited()
+                self.assertIn("TikTok", message.reply_text.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
