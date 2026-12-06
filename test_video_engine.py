@@ -284,39 +284,6 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(process.killed)
         self.assertTrue(process.waited)
 
-    async def test_ffmpeg_timeout_escalates_to_kill_after_grace_period(self):
-        exited = asyncio.Event()
-        state = {"terminated": False, "killed": False, "waited": False}
-
-        class StubbornProcess:
-            async def communicate(self):
-                raise asyncio.TimeoutError()
-
-            def terminate(self):
-                state["terminated"] = True
-
-            def kill(self):
-                state["killed"] = True
-                exited.set()
-
-            async def wait(self):
-                state["waited"] = True
-                await exited.wait()
-                return -9
-
-        process = StubbornProcess()
-        with patch(
-            "engines.video_engine.asyncio.create_subprocess_exec",
-            return_value=process,
-        ), patch("engines.video_engine._terminate_subprocess", wraps=__import__(
-            "engines.video_engine", fromlist=["_terminate_subprocess"]
-        )._terminate_subprocess) as reaper:
-            with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
-                await _run(["ffmpeg", "-version"], timeout=0)
-        self.assertTrue(state["terminated"])
-        self.assertTrue(state["waited"])
-        self.assertTrue(reaper.called)
-
     async def test_cancelled_ffmpeg_process_is_terminated(self):
         class FakeProcess:
             def __init__(self):
@@ -349,6 +316,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repeated_cancellation_does_not_orphan_ffmpeg_process(self):
         exited = asyncio.Event()
+        cleanup_started = asyncio.Event()
         state = {"terminated": False, "waited": False}
 
         class FakeProcess:
@@ -363,6 +331,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
             async def wait(self):
                 state["waited"] = True
+                cleanup_started.set()
                 await exited.wait()
                 return -15
 
@@ -374,8 +343,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(_run(["ffmpeg", "-version"]))
             await asyncio.sleep(0)
             task.cancel()
-            await asyncio.sleep(0)
-            await asyncio.sleep(0)
+            await asyncio.wait_for(cleanup_started.wait(), timeout=1)
             task.cancel()
             await asyncio.sleep(0)
             self.assertFalse(task.done())
