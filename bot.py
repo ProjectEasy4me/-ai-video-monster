@@ -103,7 +103,7 @@ async def configure_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE
     if len(context.args) > 5:
         await update.effective_message.reply_text(
             "Nutzung: /subtitles [tiktok|bold|minimal] [bottom|center|top] "
-            "[none|fade|pop|word-pop] [de|en|...] [karaoke|plain]\n"
+            "[none|fade|pop|word-pop|word-fade|word-bounce] [de|en|...] [karaoke|plain]\n"
             "Beispiel: /subtitles bold center word-pop de karaoke"
         )
         return
