@@ -47,7 +47,7 @@ jobs:
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py test_runtime_health.py test_job_summary.py test_job_summary_format.py test_scene_analysis.py test_scene_analysis_command.py
+          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py test_runtime_health.py test_job_summary.py test_job_summary_format.py test_scene_analysis.py test_scene_analysis_command.py test_subtitle_engine.py
 
       - name: Run Agnes parameter validation tests
         run: python -m unittest -v test_agnes_engine.py
@@ -98,7 +98,7 @@ jobs:
         run: python -m unittest -v test_video_engine.py
 
       - name: Run local scene analysis tests
-        run: python -m unittest -v test_scene_analysis.py test_scene_analysis_command.py
+        run: python -m unittest -v test_scene_analysis.py test_scene_analysis_command.py test_subtitle_engine.py
 
       - name: Run processor simulation
         run: python test_processor.py
