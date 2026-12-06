@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
 import uuid
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
 from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
+from engines.runtime_health import format_runtime_health
 from engines.upload_validation import (
     validate_downloaded_video,
     validate_video_metadata,
@@ -230,6 +232,39 @@ async def receive_prompt(
         "Status: Warteschlange\n\n"
         "Du erhältst dein Video automatisch hier im Chat."
     )
+
+
+async def health(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Show database, worker and disk health without exposing internal paths."""
+    app = context.application
+    database_ok = True
+    try:
+        database.initialize()
+        database.list_jobs(user_id=update.effective_user.id, limit=1)
+    except Exception:
+        database_ok = False
+        logger.exception("Systemstatus: Datenbankprüfung fehlgeschlagen")
+
+    worker = app.bot_data.get("worker")
+    delivery_worker = app.bot_data.get("delivery_worker")
+    maintenance_task = app.bot_data.get("maintenance_task")
+
+    try:
+        free_bytes = shutil.disk_usage(VIDEO_DIR).free
+    except OSError:
+        free_bytes = None
+
+    report = format_runtime_health(
+        database_ok=database_ok,
+        processing_worker=bool(worker and worker.running),
+        delivery_worker=bool(delivery_worker and delivery_worker.running),
+        maintenance_task=bool(maintenance_task and not maintenance_task.done()),
+        free_bytes=free_bytes,
+    )
+    await update.effective_message.reply_text(report)
 
 
 async def status(
@@ -478,6 +513,7 @@ def main():
     app.add_handler(CommandHandler("canceljob", cancel_job_command))
     app.add_handler(CommandHandler("retrydelivery", retry_delivery_command))
     app.add_handler(CommandHandler("status", status))
+    app.add_handler(CommandHandler("health", health))
     app.add_handler(CommandHandler("capabilities", capabilities))
 
     app.add_handler(
