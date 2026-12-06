@@ -1201,7 +1201,6 @@ class PromptEngineTests(unittest.TestCase):
         cases = (
             ("Film Noir und wärmer", "colorbalance=rs=0.08"),
             ("Noir-Look und kühler Farbton", "colorbalance=rs=-0.06"),
-            ("Film Noir und Schwarz-Weiß", "hue=s=0"),
         )
         for prompt, conflicting_filter in cases:
             with self.subTest(prompt=prompt):
@@ -1215,6 +1214,14 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("Film-Noir-Schwarz-Weiß", result["recognized"])
                 self.assertIn("eq=brightness=0.08", result["video_filters"])
                 self.assertIn("Heller", result["recognized"])
+
+    def test_film_noir_and_explicit_monochrome_are_redundant_not_conflicting(self):
+        result = parse_prompt("Film Noir und Schwarz-Weiß")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hue=s=0", result["video_filters"])
+        self.assertIn("eq=contrast=1.20", result["video_filters"])
+        self.assertIn("Film-Noir-Schwarz-Weiß", result["recognized"])
+        self.assertFalse(result["unsupported"])
 
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
