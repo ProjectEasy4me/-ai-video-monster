@@ -556,5 +556,51 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             )
 
 
+    def test_rejects_declared_non_video_content_types_before_download(self):
+        for content_type in (
+            "application/pdf",
+            "application/zip",
+            "image/jpeg",
+            "audio/mpeg",
+        ):
+            with self.subTest(content_type=content_type), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                response = FakeResponse(
+                    [b"payload-must-not-be-read"],
+                    {"Content-Type": content_type},
+                )
+                with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                    with self.assertRaisesRegex(ValueError, "nicht unterstützten Dateityp"):
+                        agnes_engine._download(
+                            "https://cdn.example/video.mp4", destination
+                        )
+                self.assertTrue(response.closed)
+                self.assertEqual(response.chunks, [b"payload-must-not-be-read"])
+                self.assertFalse(destination.exists())
+                self.assertFalse(any(path.name.endswith(".part") for path in Path(directory).iterdir()))
+
+    def test_accepts_video_and_generic_binary_content_types(self):
+        for content_type in (
+            "video/mp4",
+            "video/quicktime",
+            "application/mp4",
+            "application/octet-stream",
+            "application/x-mp4",
+            "binary/octet-stream",
+        ):
+            with self.subTest(content_type=content_type), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                response = FakeResponse(
+                    [b"video-payload"],
+                    {"Content-Type": content_type + "; charset=binary"},
+                )
+                with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+                self.assertTrue(response.closed)
+                self.assertEqual(destination.read_bytes(), b"video-payload")
+
+
 if __name__ == "__main__":
     unittest.main()
