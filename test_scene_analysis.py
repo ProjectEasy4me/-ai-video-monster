@@ -385,7 +385,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             ), patch.object(
                 scene_analysis, "_run_scene_detection", new=AsyncMock()
             ) as run:
-                with self.assertRaisesRegex(ValueError, "Ausgabelänge"):
+                with self.assertRaisesRegex(ValueError, "Keine SRT-Untertitel"):
                     await scene_analysis.export_tiktok_video(
                         source, self._plan(), root / "result.mp4",
                         subtitle_path=subtitle,
