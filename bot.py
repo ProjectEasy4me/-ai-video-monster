@@ -26,6 +26,7 @@ from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
 from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
 from engines.runtime_health import format_runtime_health
+from engines.user_messages import format_text_to_video_availability
 from engines.upload_validation import (
     validate_downloaded_video,
     validate_video_metadata,
@@ -54,11 +55,9 @@ MAX_PROMPT_LENGTH = 4000
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    ai_video_help = (
-        "🤖 KI-Video erstellen:\n"
-        "Schicke einen Textprompt ohne Video.\n\n"
-        if os.getenv("AGNES_API_KEY")
-        else "🤖 KI-Videoerstellung ist aktuell nicht eingerichtet.\n\n"
+    ai_video_help = format_text_to_video_availability(
+        os.getenv("AGNES_API_KEY"),
+        os.getenv("AGNES_ALLOW_PAID"),
     )
     await update.message.reply_text(
         "🔥 AI VIDEO MONSTER\n\n"
@@ -94,11 +93,14 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Untertitel automatisch erstellen/übersetzen\n"
         "• KI-Video verlängern, Szenen generieren oder Lip-Sync\n"
         "• KI-Upscaling, Stabilisierung und Zwischenbilder\n\n"
-        "Text-zu-Video (mit AGNES_API_KEY): 4–12 ganze Sekunden, 720p/1080p "
-        "und 9:16, 16:9 oder 1:1. Ausdrücklich angeforderte Dauer und "
-        "Auflösung werden übernommen; nicht unterstützte lokale Filter/FPS "
-        "werden nicht stillschweigend ignoriert.\n"
-        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
+        + format_text_to_video_availability(
+            os.getenv("AGNES_API_KEY"),
+            os.getenv("AGNES_ALLOW_PAID"),
+        )
+        + "Wenn freigegeben: Text-zu-Video unterstützt 4–12 ganze Sekunden, "
+        "720p/1080p und 9:16, 16:9 oder 1:1. Nicht unterstützte lokale "
+        "Filter/FPS werden nicht stillschweigend ignoriert.\\n"
+        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher."
     )
 
