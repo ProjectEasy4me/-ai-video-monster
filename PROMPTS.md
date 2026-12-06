@@ -41,6 +41,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
 - **Normalisieren:** „Ton normalisieren.“
 - **Dezenter Echo-/Hall-Effekt:** „leichter Hall“, „dezenter Hall“, „sanfter Echo“, „subtle reverb“ oder „light reverb“. Es wird ein festes, zurückhaltendes Echo-Preset verwendet.
 - **Telefonklang:** „Telefonfilter“, „Telefon-Effekt“, „Telefonstimme“ oder „telephone effect“. Das feste EQ-Preset begrenzt den Frequenzbereich auf 300–3400 Hz; es ist kein KI-Stimmenfilter.
+- **Sprachverständlichkeit:** „Stimme klarer“, „Dialog verständlicher“ oder „make speech clearer“. Verneinungen wie „Stimme nicht klarer machen“ aktivieren das Preset nicht.
 - **Audio aus-/einblenden:** „Ton langsam einblenden“ oder „Ton ausblenden“.
 
 ## Noch nicht verfügbar
