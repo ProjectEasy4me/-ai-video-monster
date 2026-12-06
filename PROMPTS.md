@@ -2,6 +2,11 @@
 
 Diese Anleitung beschreibt die aktuell lokal unterstützten Bearbeitungen. Schreibe den gewünschten Edit nach dem Hochladen des Videos als normalen Text.
 
+## Szenen-Analyse im Telegram-Bot
+
+Sende ein Video und starte `/analyze`, um deutliche Bildwechsel lokal zu erkennen. Optional kannst du einen Empfindlichkeitswert angeben, zum Beispiel `/analyze 0.45` (erlaubt: `0.05` bis `0.95`, Standard: `0.30`). Die Antwort enthält die erkannten Schnittzeitpunkte. Die Analyse verbraucht keinen Agnes-Aufruf und lässt das Video für deinen anschließenden Bearbeitungs-Prompt vorgemerkt.
+
+Die Erkennung basiert auf FFmpeg-Bildunterschieden. Sie ist keine semantische KI-Szenenerkennung und kann je nach Bewegung, Lichtwechsel und Bildinhalt auch visuell auffällige Wechsel melden, die kein tatsächlicher Schnitt sind.
 ## Ausgabeformate und Auflösung
 
 | Wunsch | Beispiel |
