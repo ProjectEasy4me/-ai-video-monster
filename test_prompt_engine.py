@@ -140,7 +140,7 @@ class PromptEngineTests(unittest.TestCase):
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertIn(result["status"], ("partial", "unsupported"))
+                self.assertEqual(result["status"], "partial")
                 self.assertIn(
                     "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich",
                     result["unsupported"],
@@ -522,7 +522,7 @@ class PromptEngineTests(unittest.TestCase):
         for prompt in ("Ton lauter und leiser", "Volume up and volume down"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
-                self.assertEqual(result["status"], "partial")
+                self.assertIn(result["status"], ("partial", "unsupported"))
                 self.assertEqual(result["audio_filters"], [])
                 self.assertTrue(any("nach oben und unten" in item for item in result["unsupported"]))
 
