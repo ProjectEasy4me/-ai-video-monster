@@ -335,3 +335,36 @@ async def create_scene_previews(
         "previews": previews,
         "tiktok_plan": plan,
     }
+
+
+
+def format_scene_segments(
+    segments: list[dict[str, float | int]],
+) -> str:
+    """Format the detected source intervals as a compact segment index."""
+    if not isinstance(segments, list) or not 1 <= len(segments) <= MAX_PREVIEW_SCENES:
+        raise ValueError("Die Segmentliste muss 1 bis 20 Szenen enthalten.")
+
+    def display_time(seconds: float) -> str:
+        milliseconds = round(seconds * 1000)
+        minutes, remainder = divmod(milliseconds, 60_000)
+        whole_seconds, fraction = divmod(remainder, 1000)
+        return f"{minutes:02d}:{whole_seconds:02d}.{fraction:03d}"
+
+    lines = ["✂️ Erkannte Szenen-Segmente:"]
+    for expected_index, segment in enumerate(segments, start=1):
+        if int(segment["index"]) != expected_index:
+            raise ValueError("Die Segmentreihenfolge ist ungültig.")
+        start = float(segment["start_seconds"])
+        end = float(segment["end_seconds"])
+        duration = float(segment["duration_seconds"])
+        if (
+            not all(math.isfinite(value) for value in (start, end, duration))
+            or start < 0 or end <= start or abs((end - start) - duration) > 0.01
+        ):
+            raise ValueError("Ein Szenen-Segment enthält ungültige Zeitwerte.")
+        lines.append(
+            f"Szene {expected_index:02d}: {display_time(start)}–"
+            f"{display_time(end)} ({duration:.2f}s)"
+        )
+    return "\n".join(lines)
