@@ -125,3 +125,47 @@ async def analyze_scenes(
         "scene_changes_seconds": scenes,
         "analysis": "ffmpeg_scene_score",
     }
+
+
+def format_scene_report(report: dict[str, Any], max_display: int = 20) -> str:
+    """Format a compact, Telegram-safe German summary of a scene report."""
+    if type(max_display) is not int or not 1 <= max_display <= 20:
+        raise ValueError("Die Anzeigebegrenzung muss zwischen 1 und 20 liegen.")
+
+    duration = float(report["duration_seconds"])
+    threshold = float(report["threshold"])
+    timestamps = report["scene_changes_seconds"]
+    if not math.isfinite(duration) or duration < 0:
+        raise ValueError("Ungültige Videodauer im Analysebericht.")
+    if not math.isfinite(threshold):
+        raise ValueError("Ungültiger Schwellenwert im Analysebericht.")
+
+    def display_time(seconds: float) -> str:
+        total_ms = max(0, round(seconds * 1000))
+        hours, remainder = divmod(total_ms, 3_600_000)
+        minutes, remainder = divmod(remainder, 60_000)
+        whole_seconds, milliseconds = divmod(remainder, 1000)
+        if hours:
+            return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d}.{milliseconds:03d}"
+        return f"{minutes:02d}:{whole_seconds:02d}.{milliseconds:03d}"
+
+    lines = [
+        "🎬 Szenen-Analyse abgeschlossen",
+        f"Videolänge: {display_time(duration)}",
+        f"Erkannte Schnittpunkte: {len(timestamps)}",
+        f"Empfindlichkeit: {threshold:.2f}",
+        "",
+    ]
+    if not timestamps:
+        lines.append("Keine deutlichen Szenenwechsel erkannt.")
+    else:
+        lines.append("Schnittzeitpunkte:")
+        for index, timestamp in enumerate(timestamps[:max_display], start=1):
+            value = float(timestamp)
+            if not math.isfinite(value) or not 0 <= value < duration:
+                continue
+            lines.append(f"{index}. {display_time(value)}")
+        remaining = max(0, len(timestamps) - max_display)
+        if remaining:
+            lines.append(f"… und {remaining} weitere Schnittpunkte.")
+    return "\n".join(lines)
