@@ -169,3 +169,169 @@ def format_scene_report(report: dict[str, Any], max_display: int = 20) -> str:
         if remaining:
             lines.append(f"… und {remaining} weitere Schnittpunkte.")
     return "\n".join(lines)
+
+
+MAX_PREVIEW_SCENES = 20
+MAX_TIKTOK_PLAN_SCENES = 10
+
+
+def build_scene_segments(
+    duration: float,
+    scene_changes: list[float],
+) -> list[dict[str, float | int]]:
+    """Convert detected cut timestamps into chronological scene intervals."""
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        raise ValueError("Die Videodauer für die Segmentierung ist ungültig.")
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Die Videodauer für die Segmentierung ist ungültig.")
+    if not isinstance(scene_changes, list) or len(scene_changes) > MAX_SCENES:
+        raise ValueError("Die Schnittpunktliste ist ungültig.")
+
+    boundaries = [0.0]
+    previous = 0.0
+    for raw_value in scene_changes:
+        if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+            raise ValueError("Ein erkannter Schnittzeitpunkt ist ungültig.")
+        value = float(raw_value)
+        if not math.isfinite(value) or not 0 < value < duration:
+            raise ValueError("Ein erkannter Schnittzeitpunkt liegt außerhalb des Videos.")
+        if value <= previous + 0.05:
+            continue
+        boundaries.append(value)
+        previous = value
+    boundaries.append(float(duration))
+
+    return [
+        {
+            "index": index,
+            "start_seconds": round(start, 3),
+            "end_seconds": round(end, 3),
+            "duration_seconds": round(end - start, 3),
+        }
+        for index, (start, end) in enumerate(zip(boundaries, boundaries[1:]), start=1)
+    ]
+
+
+def build_tiktok_cut_plan(
+    segments: list[dict[str, float | int]],
+    max_scenes: int = MAX_TIKTOK_PLAN_SCENES,
+) -> dict[str, Any]:
+    """Build a transparent, chronological 9:16 short-form edit suggestion."""
+    if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_TIKTOK_PLAN_SCENES:
+        raise ValueError("Die Planbegrenzung muss zwischen 1 und 10 liegen.")
+
+    selections: list[dict[str, float | int | str]] = []
+    elapsed = 0.0
+    for position, segment in enumerate(segments[:max_scenes]):
+        start = float(segment["start_seconds"])
+        end = float(segment["end_seconds"])
+        available = end - start
+        if not math.isfinite(start) or not math.isfinite(end) or available <= 0:
+            raise ValueError("Ein Szenen-Segment ist ungültig.")
+        target = 1.5 if position == 0 else 2.5
+        selected_duration = min(available, target)
+        selections.append({
+            "scene": int(segment["index"]),
+            "source_start_seconds": round(start, 3),
+            "source_end_seconds": round(start + selected_duration, 3),
+            "duration_seconds": round(selected_duration, 3),
+            "timeline_start_seconds": round(elapsed, 3),
+            "timeline_end_seconds": round(elapsed + selected_duration, 3),
+            "role": "Hook" if position == 0 else (
+                "Abschluss" if position == min(len(segments), max_scenes) - 1
+                else "Hauptszene"
+            ),
+        })
+        elapsed += selected_duration
+
+    return {
+        "format": "9:16",
+        "resolution": "1080x1920",
+        "fps": 30,
+        "target_duration_seconds": round(elapsed, 3),
+        "scene_count": len(selections),
+        "selections": selections,
+        "note": (
+            "Chronologischer Vorschlag anhand erkannter Bildwechsel; "
+            "keine semantische Bewertung des Bildinhalts."
+        ),
+    }
+
+
+def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
+    """Format the suggested TikTok timeline for a Telegram text message."""
+    lines = [
+        "📱 TikTok-Schnittplan (Vorschlag)",
+        f"Format: {plan['format']} · {plan['resolution']} · {plan['fps']} FPS",
+        f"Geplante Länge: {float(plan['target_duration_seconds']):.1f} Sekunden",
+        "",
+    ]
+    for item in plan["selections"]:
+        source_start = float(item["source_start_seconds"])
+        source_end = float(item["source_end_seconds"])
+        timeline_start = float(item["timeline_start_seconds"])
+        timeline_end = float(item["timeline_end_seconds"])
+        lines.append(
+            f"{item['role']} · Szene {item['scene']}: "
+            f"{source_start:.2f}–{source_end:.2f}s "
+            f"→ Timeline {timeline_start:.2f}–{timeline_end:.2f}s"
+        )
+    lines.extend([
+        "",
+        "Schnittidee: mit einem kurzen Hook starten, danach schnelle "
+        "2,5-Sekunden-Szenen im Originalablauf.",
+        "Hinweis: Das ist ein Schnittvorschlag, noch kein fertig gerendertes TikTok.",
+    ])
+    return "\n".join(lines)
+
+
+async def create_scene_previews(
+    input_path: str | Path,
+    report: dict[str, Any],
+    output_dir: str | Path,
+) -> dict[str, Any]:
+    """Create one lightweight midpoint thumbnail for each detected scene."""
+    source = Path(input_path)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Die Medienquelle für Vorschaubilder ist ungültig.")
+
+    raw_output = Path(output_dir)
+    if raw_output.is_symlink():
+        raise ValueError("Das Vorschaubild-Verzeichnis darf kein symbolischer Link sein.")
+    raw_output.mkdir(parents=True, exist_ok=True)
+    if not raw_output.is_dir():
+        raise ValueError("Das Vorschaubild-Verzeichnis ist ungültig.")
+    output = raw_output.resolve()
+
+    duration = float(report["duration_seconds"])
+    changes = report["scene_changes_seconds"]
+    segments = build_scene_segments(duration, changes)
+    if len(segments) > MAX_PREVIEW_SCENES:
+        raise ValueError(
+            f"Für Vorschaubilder sind maximal {MAX_PREVIEW_SCENES} Szenen erlaubt."
+        )
+
+    previews: list[str] = []
+    for segment in segments:
+        midpoint = (
+            float(segment["start_seconds"]) + float(segment["end_seconds"])
+        ) / 2.0
+        thumbnail = output / f"scene_{int(segment['index']):03d}.jpg"
+        command = [
+            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{midpoint:.3f}", "-i", str(source),
+            "-frames:v", "1", "-an", "-sn", "-dn",
+            "-vf", "scale=480:-2",
+            "-q:v", "4", "-update", "1", str(thumbnail),
+        ]
+        await _run_scene_detection(command, timeout=45.0)
+        if not thumbnail.is_file() or thumbnail.is_symlink() or thumbnail.stat().st_size <= 0:
+            raise RuntimeError(f"Vorschaubild für Szene {segment['index']} fehlt.")
+        previews.append(str(thumbnail))
+
+    plan = build_tiktok_cut_plan(segments)
+    return {
+        "segments": segments,
+        "previews": previews,
+        "tiktok_plan": plan,
+    }
