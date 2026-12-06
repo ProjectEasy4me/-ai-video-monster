@@ -1192,7 +1192,7 @@ class PromptEngineTests(unittest.TestCase):
     def test_film_noir_conflicts_with_explicit_other_color_grade(self):
         result = parse_prompt("Film Noir und Sepia")
         self.assertEqual(result["status"], "partial")
-        self.assertIn("Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden", result["unsupported"])
+        self.assertIn("Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast", result["unsupported"])
         self.assertNotIn("hue=s=0", result["video_filters"])
         self.assertFalse(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
         self.assertNotIn("Sepia-Retro-Look", result["recognized"])
@@ -1207,13 +1207,25 @@ class PromptEngineTests(unittest.TestCase):
                 result = parse_prompt(prompt + " und heller")
                 self.assertEqual(result["status"], "partial")
                 self.assertIn(
-                    "Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden",
+                    "Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast",
                     result["unsupported"],
                 )
                 self.assertFalse(any(conflicting_filter in item for item in result["video_filters"]))
                 self.assertNotIn("Film-Noir-Schwarz-Weiß", result["recognized"])
                 self.assertIn("eq=brightness=0.08", result["video_filters"])
                 self.assertIn("Heller", result["recognized"])
+
+    def test_film_noir_conflicts_with_explicitly_lowered_contrast_but_keeps_other_edits(self):
+        result = parse_prompt("Film Noir, weniger Kontrast und heller")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast",
+            result["unsupported"],
+        )
+        self.assertNotIn("eq=contrast=1.20", result["video_filters"])
+        self.assertIn("eq=contrast=0.70", result["video_filters"])
+        self.assertIn("eq=brightness=0.08", result["video_filters"])
+        self.assertNotIn("Film-Noir-Kontrast", result["recognized"])
 
     def test_film_noir_and_explicit_monochrome_are_redundant_not_conflicting(self):
         result = parse_prompt("Film Noir und Schwarz-Weiß")
