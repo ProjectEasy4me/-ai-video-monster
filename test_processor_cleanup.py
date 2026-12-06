@@ -17,6 +17,17 @@ async def _fake_agnes_generation(**kwargs):
 
 
 class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # These tests mock the provider and verify request validation, not
+        # whether paid generation is enabled in the production environment.
+        self._paid_generation_env = patch.dict(
+            os.environ, {"AGNES_ALLOW_PAID": "true"}
+        )
+        self._paid_generation_env.start()
+
+    def tearDown(self):
+        self._paid_generation_env.stop()
+
     async def test_partial_local_output_is_removed_when_render_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.mp4"
