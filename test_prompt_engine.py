@@ -94,6 +94,23 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("hue=s=0", result["video_filters"])
 
+    def test_conflicting_output_resolutions_are_rejected(self):
+        result = parse_prompt("Bitte in 720p und 1080p exportieren")
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn(
+            "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert",
+            result["unsupported"],
+        )
+        self.assertEqual((result["width"], result["height"]), (1080, 1920))
+
+    def test_720p_and_1080p_are_each_supported_individually(self):
+        hd = parse_prompt("Exportiere in 720p")
+        full_hd = parse_prompt("Exportiere in 1080p")
+        self.assertEqual(hd["status"], "ready")
+        self.assertEqual((hd["width"], hd["height"]), (720, 1280))
+        self.assertEqual(full_hd["status"], "ready")
+        self.assertEqual((full_hd["width"], full_hd["height"]), (1080, 1920))
+
     def test_landscape_prompt_selects_16_by_9(self):
         result = parse_prompt("Bitte im Querformat 16:9 exportieren")
         self.assertEqual(result["status"], "ready")
