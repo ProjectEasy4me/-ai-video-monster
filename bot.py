@@ -28,11 +28,15 @@ from engines.scene_analysis import (
     analyze_scenes,
     create_scene_previews,
     export_tiktok_video,
+    render_subtitle_preview,
     format_scene_report,
     format_scene_segments,
     format_tiktok_cut_plan,
 )
-from engines.subtitle_engine import build_ass, build_subtitle_preview_text, parse_subtitles
+from engines.subtitle_engine import (
+    build_ass, build_subtitle_preview_text, parse_subtitles, edit_subtitle_cue,
+)
+from engines.speech_alignment import transcribe_local_words, write_word_vtt
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -371,6 +375,148 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "erhältst du Szenen-Vorschauen und ein fertig gerendertes TikTok. "
         "Beispiel: /analyze 0.30 20 8 auto."
     )
+
+
+async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Create real word timestamps with an explicitly configured local Whisper model."""
+    message = update.effective_message
+    source = context.user_data.get("video_path")
+    model_path = os.getenv("MONSTER_WHISPER_MODEL")
+    if not source or not Path(source).is_file():
+        await message.reply_text("Sende zuerst ein Video und starte danach /subtitle-align.")
+        return
+    if not model_path:
+        await message.reply_text(
+            "❌ Lokale Spracherkennung ist nicht eingerichtet. Setze MONSTER_WHISPER_MODEL "
+            "auf einen bereits lokal vorhandenen faster-whisper-Modellordner. Es wird nichts heruntergeladen."
+        )
+        return
+    if len(context.args) > 1:
+        await message.reply_text("Nutzung: /subtitle-align [de|en|fr|...]")
+        return
+    language = context.args[0].lower() if context.args else None
+    cpu_threads = 2
+    try:
+        cpu_threads = int(os.getenv("MONSTER_WHISPER_CPU_THREADS", "2"))
+        status = await message.reply_text(
+            "🎙️ Lokale Worterkennung läuft auf der CPU (INT8). "
+            "Es werden keine externen APIs oder Modell-Downloads verwendet."
+        )
+        result = await transcribe_local_words(
+            source, model_path, language=language, cpu_threads=cpu_threads
+        )
+        selected_language = language or result.language
+        if not re.fullmatch(r"[a-z]{2,3}", selected_language):
+            raise ValueError("Die erkannte Sprache hat einen ungültigen Sprachcode.")
+        tracks = context.user_data.setdefault("subtitle_tracks", {})
+        if selected_language not in tracks and len(tracks) >= 5:
+            raise ValueError("Es sind maximal fünf Sprachfassungen pro Schnitt erlaubt.")
+        target = VIDEO_DIR / (
+            f"subtitles_{update.effective_user.id}_{selected_language}_{uuid.uuid4().hex}.vtt"
+        )
+        write_word_vtt(result.words, target)
+        previous = tracks.get(selected_language)
+        if previous:
+            remove_temporary_upload(previous, VIDEO_DIR)
+        tracks[selected_language] = str(target)
+        formats = context.user_data.setdefault("subtitle_formats", {})
+        formats[selected_language] = "vtt"
+        options = context.user_data.get("subtitle_options", {})
+        options["language"] = selected_language
+        context.user_data["subtitle_options"] = options
+        preview_text = build_subtitle_preview_text(target.read_bytes(), format="vtt")
+        await status.edit_text(
+            f"✅ {len(result.words)} echte Wortzeitmarken erkannt · Sprache {selected_language} · "
+            f"Backend {result.backend}\n\n{preview_text}\n\n"
+            "Die Wortzeiten stammen aus der lokalen Audioanalyse. Du kannst einzelne Wörter "
+            "mit /subtitle-edit korrigieren oder /subtitle-preview aufrufen."
+        )
+        with tempfile.TemporaryDirectory(prefix="subtitle-preview-", dir=VIDEO_DIR) as directory:
+            preview = await render_subtitle_preview(
+                source, target, Path(directory) / "word-preview.jpg",
+                timestamp_seconds=1.0,
+                subtitle_style=options.get("style", "tiktok"),
+                subtitle_position=options.get("position", "bottom"),
+                subtitle_animation=options.get("animation", "word-pop"),
+                subtitle_language=selected_language,
+                subtitle_format="vtt",
+                karaoke=True,
+            )
+            with open(preview["output_path"], "rb") as photo:
+                await message.reply_photo(photo=photo, caption="Visuelle Untertitelvorschau · lokale Wortzeiten")
+    except asyncio.CancelledError:
+        raise
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        logger.exception("Lokale Worterkennung fehlgeschlagen")
+        await message.reply_text(f"❌ Lokale Worterkennung nicht abgeschlossen: {exc}")
+
+
+async def subtitle_preview_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Render a visual preview from the selected staged language track."""
+    message = update.effective_message
+    if len(context.args) > 1:
+        await message.reply_text("Nutzung: /subtitle-preview [Sekunde]")
+        return
+    try:
+        timestamp = float(context.args[0].replace(",", ".")) if context.args else 1.0
+        source = context.user_data.get("video_path")
+        tracks = context.user_data.get("subtitle_tracks", {})
+        language = context.user_data.get("subtitle_options", {}).get("language", "de")
+        subtitle_file = tracks.get(language)
+        if not source or not subtitle_file:
+            raise ValueError("Sende zuerst ein Video und eine Untertiteldatei für das aktive Sprachprofil.")
+        options = context.user_data.get("subtitle_options", {})
+        with tempfile.TemporaryDirectory(prefix="subtitle-preview-", dir=VIDEO_DIR) as directory:
+            preview = await render_subtitle_preview(
+                source, subtitle_file, Path(directory) / "preview.jpg",
+                timestamp_seconds=timestamp,
+                subtitle_style=options.get("style", "tiktok"),
+                subtitle_position=options.get("position", "bottom"),
+                subtitle_animation=options.get("animation", "word-pop"),
+                subtitle_language=language,
+                subtitle_format=context.user_data.get("subtitle_formats", {}).get(language, "auto"),
+                karaoke=options.get("karaoke", True),
+            )
+            with open(preview["output_path"], "rb") as photo:
+                await message.reply_photo(
+                    photo=photo,
+                    caption=f"Untertitelvorschau · {language} · {preview['timestamp_seconds']:.2f}s",
+                )
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        await message.reply_text(f"❌ Vorschau konnte nicht erstellt werden: {exc}")
+
+
+async def subtitle_edit_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Edit a cue by number, start/end time and text; write atomically as SRT."""
+    message = update.effective_message
+    if len(context.args) < 5:
+        await message.reply_text(
+            "Nutzung: /subtitle-edit SPRACHE NUMMER HH:MM:SS.mmm HH:MM:SS.mmm Neuer Untertiteltext"
+        )
+        return
+    language = context.args[0].lower()
+    try:
+        if not re.fullmatch(r"[a-z]{2,3}", language):
+            raise ValueError("Ungültiger Sprachcode.")
+        cue_number = int(context.args[1])
+        tracks = context.user_data.get("subtitle_tracks", {})
+        subtitle_file = tracks.get(language)
+        if not subtitle_file:
+            raise ValueError("Für diese Sprache wurde noch keine Untertiteldatei hochgeladen.")
+        edited = edit_subtitle_cue(
+            subtitle_file, cue_number, context.args[2], context.args[3],
+            " ".join(context.args[4:]),
+        )
+        context.user_data.setdefault("subtitle_formats", {})[language] = "srt"
+        options = context.user_data.get("subtitle_options", {})
+        options["language"] = language
+        context.user_data["subtitle_options"] = options
+        await message.reply_text(
+            f"✅ Untertitel {cue_number} in {language} wurde sicher gespeichert. "
+            "Die Datei wurde atomar aktualisiert. Starte /subtitle-preview zur Kontrolle."
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        await message.reply_text(f"❌ Untertitelkorrektur fehlgeschlagen: {exc}")
 
 
 async def receive_video(
@@ -795,6 +941,9 @@ def main():
     app.add_handler(CommandHandler("capabilities", capabilities))
     app.add_handler(CommandHandler("analyze", analyze_video))
     app.add_handler(CommandHandler("subtitles", configure_subtitles))
+    app.add_handler(CommandHandler("subtitle-align", subtitle_align_command))
+    app.add_handler(CommandHandler("subtitle-preview", subtitle_preview_command))
+    app.add_handler(CommandHandler("subtitle-edit", subtitle_edit_command))
     app.add_handler(MessageHandler(
         filters.Document.FileExtension("srt") | filters.Document.FileExtension("vtt"),
         receive_subtitles,
