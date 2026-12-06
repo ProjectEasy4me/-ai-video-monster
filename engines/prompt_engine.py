@@ -1066,11 +1066,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
         r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?bass\b",
         r"\bno\s+bass\s+boost\b",
+        r"\bkein(?:en)?\s+bass[- ]boost\b",
+        r"\bno\s+bass\s+increase\b",
     ))
     bass_reduce_negated = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:reduzieren|absenken|senken)\b",
         r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?bass\b",
         r"\bno\s+bass\s+reduction\b",
+        r"\bkeine?\s+bassabsenkung\b",
+        r"\bno\s+bass\s+cut\b",
     ))
     bass_boost_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
@@ -1100,11 +1104,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
         r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?(?:treble|highs)\b",
         r"\bno\s+(?:treble|highs)\s+boost\b",
+        r"\bkeine?\s+h[oö]henanhebung\b",
+        r"\bno\s+(?:treble|highs)\s+increase\b",
     ))
     treble_reduce_negated = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|absenken|senken)\b",
         r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?(?:treble|highs)\b",
         r"\bno\s+(?:treble|highs)\s+reduction\b",
+        r"\bkeine?\s+h[oö]henabsenkung\b",
+        r"\bno\s+(?:treble|highs)\s+cut\b",
     ))
     treble_boost_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
