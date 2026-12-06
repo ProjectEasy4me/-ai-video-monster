@@ -81,8 +81,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
-        "Sende optional eine .srt-Datei als Dokument, um Untertitel einzubrennen.\n"
-        "Mit /subtitles bold center pop de stellst du Stil, Position, Animation und Sprache ein.\n"
+        "Sende .srt- oder .vtt-Dateien für bis zu fünf Sprachfassungen; der Bot zeigt eine Textvorschau und rendert je Sprache ein Video.\n"
+        "Mit /subtitles bold center word-pop de karaoke aktivierst du wortweise Karaoke-Hervorhebung.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -631,6 +631,9 @@ async def cancel(
     subtitle_path = context.user_data.pop("subtitle_path", None)
     if subtitle_path:
         remove_temporary_upload(subtitle_path, VIDEO_DIR)
+    for staged_path in context.user_data.pop("subtitle_tracks", {}).values():
+        remove_temporary_upload(staged_path, VIDEO_DIR)
+    context.user_data.pop("subtitle_formats", None)
     context.user_data.pop("prompt", None)
 
     cleanup_failed = bool(old_path) and not remove_temporary_upload(old_path, VIDEO_DIR)
@@ -792,7 +795,10 @@ def main():
     app.add_handler(CommandHandler("capabilities", capabilities))
     app.add_handler(CommandHandler("analyze", analyze_video))
     app.add_handler(CommandHandler("subtitles", configure_subtitles))
-    app.add_handler(MessageHandler(filters.Document.FileExtension("srt"), receive_subtitles))
+    app.add_handler(MessageHandler(
+        filters.Document.FileExtension("srt") | filters.Document.FileExtension("vtt"),
+        receive_subtitles,
+    ))
 
     app.add_handler(
         MessageHandler(
