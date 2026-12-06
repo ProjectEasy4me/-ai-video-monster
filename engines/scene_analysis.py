@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import re
 import stat
+import uuid
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -368,3 +371,215 @@ def format_scene_segments(
             f"{display_time(end)} ({duration:.2f}s)"
         )
     return "\n".join(lines)
+
+
+
+MAX_TIKTOK_OUTPUT_BYTES = 45 * 1024 * 1024
+
+
+async def export_tiktok_video(
+    input_path: str | Path,
+    plan: dict[str, Any],
+    output_path: str | Path,
+    max_output_bytes: int = MAX_TIKTOK_OUTPUT_BYTES,
+) -> dict[str, Any]:
+    """Render a real 1080x1920 TikTok MP4 from the selected source intervals."""
+    source_raw = Path(input_path)
+    output_raw = Path(output_path)
+    if source_raw.is_symlink() or not source_raw.is_file():
+        raise ValueError("Die Medienquelle für den TikTok-Export ist ungültig.")
+    if output_raw.is_symlink():
+        raise ValueError("Das TikTok-Ausgabeziel darf kein symbolischer Link sein.")
+    if source_raw.resolve() == output_raw.resolve():
+        raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein.")
+    if output_raw.suffix.lower() != ".mp4":
+        raise ValueError("Der TikTok-Export benötigt eine MP4-Ausgabedatei.")
+    if type(max_output_bytes) is not int or not 1 <= max_output_bytes <= 512 * 1024 * 1024:
+        raise ValueError("Die maximale TikTok-Dateigröße ist ungültig.")
+
+    if not isinstance(plan, dict) or (
+        plan.get("format") != "9:16"
+        or plan.get("resolution") != "1080x1920"
+        or plan.get("fps") != 30
+    ):
+        raise ValueError("Der Schnittplan hat kein unterstütztes TikTok-Zielformat.")
+    selections = plan.get("selections")
+    if not isinstance(selections, list) or not 1 <= len(selections) <= MAX_TIKTOK_PLAN_SCENES:
+        raise ValueError("Der Schnittplan muss 1 bis 10 Szenen enthalten.")
+
+    source_metadata = await probe_video(source_raw)
+    source_duration_raw = source_metadata.get("format", {}).get("duration")
+    if isinstance(source_duration_raw, bool):
+        raise ValueError("Die Quelldauer für den TikTok-Export ist ungültig.")
+    try:
+        source_duration = float(source_duration_raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Die Quelldauer für den TikTok-Export ist ungültig.") from exc
+    if not math.isfinite(source_duration) or not 0 < source_duration <= MAX_ANALYSIS_DURATION:
+        raise ValueError("Die Quelldauer für den TikTok-Export ist ungültig.")
+
+    streams = source_metadata.get("streams", [])
+    active_video = [
+        item for item in streams
+        if item.get("codec_type") == "video"
+        and not (
+            isinstance(item.get("disposition"), dict)
+            and item["disposition"].get("attached_pic") in (True, 1, "1")
+        )
+    ]
+    audio_streams = [item for item in streams if item.get("codec_type") == "audio"]
+    if len(active_video) != 1 or len(audio_streams) > 1:
+        raise ValueError(
+            "Für den TikTok-Export werden genau eine aktive Videospur "
+            "und höchstens eine Audiospur benötigt."
+        )
+
+    normalized: list[tuple[float, float]] = []
+    previous_source_end = -0.001
+    expected_timeline_start = 0.0
+    for selection in selections:
+        if not isinstance(selection, dict):
+            raise ValueError("Der TikTok-Schnittplan enthält ungültige Szenendaten.")
+        values = (
+            selection.get("source_start_seconds"),
+            selection.get("source_end_seconds"),
+            selection.get("duration_seconds"),
+            selection.get("timeline_start_seconds"),
+            selection.get("timeline_end_seconds"),
+        )
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+            raise ValueError("Der TikTok-Schnittplan enthält ungültige Zeitwerte.")
+        start, end, duration, timeline_start, timeline_end = map(float, values)
+        if not all(math.isfinite(value) for value in (start, end, duration, timeline_start, timeline_end)):
+            raise ValueError("Der TikTok-Schnittplan enthält nicht endliche Zeitwerte.")
+        if (
+            start < 0 or end <= start or end > source_duration + 0.05
+            or duration <= 0 or abs((end - start) - duration) > 0.02
+            or start < previous_source_end - 0.001
+            or abs(timeline_start - expected_timeline_start) > 0.02
+            or abs((timeline_end - timeline_start) - duration) > 0.02
+        ):
+            raise ValueError("Der TikTok-Schnittplan enthält überlappende oder inkonsistente Schnitte.")
+        normalized.append((start, min(end, source_duration)))
+        previous_source_end = end
+        expected_timeline_start = timeline_end
+
+    plan_duration = plan.get("target_duration_seconds")
+    if (
+        isinstance(plan_duration, bool)
+        or not isinstance(plan_duration, (int, float))
+        or not math.isfinite(float(plan_duration))
+        or abs(float(plan_duration) - expected_timeline_start) > 0.05
+        or not 0 < expected_timeline_start <= 60
+    ):
+        raise ValueError("Die geplante TikTok-Gesamtdauer ist ungültig.")
+
+    output_raw.parent.mkdir(parents=True, exist_ok=True)
+    if output_raw.parent.is_symlink():
+        raise ValueError("Das TikTok-Ausgabeverzeichnis darf kein symbolischer Link sein.")
+    if output_raw.exists() and not stat.S_ISREG(output_raw.lstat().st_mode):
+        raise ValueError("Das TikTok-Ausgabeziel muss eine reguläre Datei sein.")
+
+    output = output_raw.resolve()
+    temporary = output.with_name(
+        f"{output.stem}.{uuid.uuid4().hex}.processing.mp4"
+    )
+    filters: list[str] = []
+    for index, (start, end) in enumerate(normalized):
+        filters.append(
+            f"[0:v:0]trim=start={start:.3f}:end={end:.3f},"
+            "setpts=PTS-STARTPTS,"
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+            f"[v{index}]"
+        )
+        if audio_streams:
+            filters.append(
+                f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},"
+                "asetpts=PTS-STARTPTS,aresample=48000"
+                f"[a{index}]"
+            )
+    concat_inputs = "".join(
+        f"[v{index}]" + (f"[a{index}]" if audio_streams else "")
+        for index in range(len(normalized))
+    )
+    filters.append(
+        f"{concat_inputs}concat=n={len(normalized)}:v=1:a={1 if audio_streams else 0}"
+        f"[vout]" + ("[aout]" if audio_streams else "")
+    )
+    command = [
+        FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(source_raw.resolve()),
+        "-filter_complex", ";".join(filters),
+        "-map", "[vout]",
+    ]
+    if audio_streams:
+        command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"])
+    else:
+        command.append("-an")
+    command.extend([
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-maxrate", "8M", "-bufsize", "16M",
+        "-r", "30", "-fps_mode", "cfr", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", "-t", f"{expected_timeline_start:.3f}",
+        "-f", "mp4", str(temporary),
+    ])
+
+    try:
+        await _run_scene_detection(command, timeout=900.0)
+        if not temporary.is_file() or temporary.is_symlink() or temporary.stat().st_size <= 0:
+            raise RuntimeError("FFmpeg hat keine gültige TikTok-MP4 erzeugt.")
+        size_bytes = temporary.stat().st_size
+        if size_bytes > max_output_bytes:
+            raise RuntimeError(
+                f"Das TikTok-Video überschreitet das Dateilimit von {max_output_bytes} Bytes."
+            )
+
+        rendered = await probe_video(temporary)
+        rendered_streams = rendered.get("streams", [])
+        rendered_video = [
+            item for item in rendered_streams if item.get("codec_type") == "video"
+        ]
+        rendered_audio = [
+            item for item in rendered_streams if item.get("codec_type") == "audio"
+        ]
+        if len(rendered_video) != 1 or len(rendered_audio) != len(audio_streams):
+            raise RuntimeError("Die TikTok-Ausgabe enthält unerwartete Medienstreams.")
+        video = rendered_video[0]
+        if video.get("width") != 1080 or video.get("height") != 1920:
+            raise RuntimeError("Die TikTok-Ausgabe hat nicht die Auflösung 1080x1920.")
+        raw_rate = video.get("avg_frame_rate")
+        if raw_rate is not None:
+            try:
+                actual_rate = float(Fraction(str(raw_rate)))
+            except (ValueError, ZeroDivisionError, OverflowError) as exc:
+                raise RuntimeError("Die TikTok-Ausgabe hat eine ungültige Bildrate.") from exc
+            if not math.isfinite(actual_rate) or abs(actual_rate - 30) > 0.6:
+                raise RuntimeError("Die TikTok-Ausgabe hat nicht die erwarteten 30 FPS.")
+        try:
+            rendered_duration = float(rendered.get("format", {}).get("duration"))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError("Die TikTok-Ausgabe hat keine gültige Laufzeit.") from exc
+        if (
+            not math.isfinite(rendered_duration)
+            or abs(rendered_duration - expected_timeline_start) > max(0.25, expected_timeline_start * 0.03)
+        ):
+            raise RuntimeError("Die Laufzeit der TikTok-Ausgabe stimmt nicht mit dem Schnittplan überein.")
+        if temporary.stat().st_size > max_output_bytes:
+            raise RuntimeError("Die TikTok-Ausgabe überschreitet das Dateilimit.")
+
+        os.replace(temporary, output)
+        return {
+            "success": True,
+            "output_path": str(output),
+            "size_bytes": output.stat().st_size,
+            "duration_seconds": round(rendered_duration, 3),
+            "width": 1080,
+            "height": 1920,
+            "fps": 30,
+            "audio": bool(audio_streams),
+            "segments": len(normalized),
+        }
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
