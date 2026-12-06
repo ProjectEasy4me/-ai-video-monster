@@ -91,9 +91,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "12" if Path(path) == self.source else "4"
             return {
-                "format": {"duration": "12"},
+                "format": {"duration": duration},
                 "streams": [{
                     "codec_type": "video",
                     "width": 1080,
@@ -571,9 +572,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "30" if Path(path) == self.source else "5"
             return {
-                "format": {"duration": "30"},
+                "format": {"duration": duration},
                 "streams": [{"codec_type": "video", "width": 1080, "height": 1920}],
             }
 
@@ -965,6 +967,68 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             None,
         )
         self.assertEqual(command[command.index("-b:v") + 1], "4M")
+
+    async def test_render_rejects_wrong_duration_after_trim_and_speed_change(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(path):
+            duration = "12" if Path(path) == self.source else "8"
+            return {
+                "format": {"duration": duration},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Falsche Ausgabe-Dauer"):
+                await render_video(
+                    self.source,
+                    self.output,
+                    speed=2.0,
+                    trim_start_seconds=2.0,
+                    trim_end_seconds=10.0,
+                )
+
+        self.assertFalse(self.output.exists())
+
+    async def test_render_accepts_expected_duration_with_small_container_tolerance(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(path):
+            duration = "12" if Path(path) == self.source else "4.04"
+            return {
+                "format": {"duration": duration},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source,
+                self.output,
+                speed=2.0,
+                trim_start_seconds=2.0,
+                trim_end_seconds=10.0,
+            )
+
+        self.assertTrue(result["success"])
+        self.assertTrue(self.output.exists())
 
     async def test_render_rejects_wrong_output_frame_rate(self):
         async def fake_run(command, timeout=1800):
