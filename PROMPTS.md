@@ -70,3 +70,8 @@ Die Audio-Geschwindigkeitsfilter werden für jeden Render-Versuch aus einer unve
 ### Automatische Dauerprüfung nach Schnitt und Zeitraffer
 
 Bei Render-Aufträgen mit Schnitt oder Geschwindigkeitsänderung wird die erwartete Ausgabelänge aus Quelldauer, Schnittbereich und Wiedergabegeschwindigkeit berechnet. ffprobe prüft anschließend die fertige Datei mit einer kleinen Toleranz für Container- und Audio-Zeitstempel. Ein Render mit deutlich falscher Länge wird verworfen und nicht ausgeliefert.
+
+
+### Prüfung der Audio-Entfernung
+
+Wenn ein Auftrag das Entfernen der Tonspur verlangt, kontrolliert die Render-Nachprüfung die tatsächlichen ffprobe-Streams. Eine Datei, die trotz dieser Anforderung noch eine Audiospur enthält, wird nicht als erfolgreiches Ergebnis ausgeliefert.
