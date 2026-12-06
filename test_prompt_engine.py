@@ -596,6 +596,22 @@ class PromptEngineTests(unittest.TestCase):
                     result["recognized"],
                 )
 
+    def test_audio_normalization_runs_after_explicit_volume_adjustment(self):
+        result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
+        self.assertEqual(result["status"], "ready")
+        self.assertLess(
+            result["audio_filters"].index("volume=0.8"),
+            result["audio_filters"].index("loudnorm=I=-16:TP=-1.5:LRA=11"),
+        )
+
+    def test_audio_normalization_runs_after_relative_volume_adjustment(self):
+        result = parse_prompt("Normalize audio and make it louder")
+        self.assertEqual(result["status"], "ready")
+        self.assertLess(
+            result["audio_filters"].index("volume=1.5"),
+            result["audio_filters"].index("loudnorm=I=-16:TP=-1.5:LRA=11"),
+        )
+
     def test_audio_normalization_can_be_combined_with_volume_adjustment(self):
         result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
         self.assertEqual(result["status"], "ready")
