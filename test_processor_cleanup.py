@@ -752,7 +752,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             os.environ["AGNES_API_KEY"] = "mock-key"
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
+                with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 720, "height": 1280}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=_fake_agnes_generation) as generate:
                     await processor.process_video_job({
                         "id": "t2v-default-720p",
                         "prompt": "Erstelle ein Video im Hochformat 9:16",
@@ -994,6 +994,68 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                         await processor.process_video_job({
                             "id": "t2v-multiple-video-streams",
                             "prompt": "Erstelle ein Video im Querformat 16:9",
+                            "input_path": "",
+                        })
+                self.assertEqual(list(Path(directory).glob("*.mp4")), [])
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+                if old_paid is None:
+                    os.environ.pop("AGNES_ALLOW_PAID", None)
+                else:
+                    os.environ["AGNES_ALLOW_PAID"] = old_paid
+
+
+    def test_generated_video_aspect_ratio_validation_accepts_supported_geometry(self):
+        for width, height, ratio in (
+            (1280, 720, "16:9"),
+            (720, 1280, "9:16"),
+            (720, 720, "1:1"),
+            (1920, 1080, "16:9"),
+            (1080, 1920, "9:16"),
+        ):
+            with self.subTest(width=width, height=height, ratio=ratio):
+                processor._validate_generated_video_aspect_ratio(width, height, ratio)
+
+    def test_generated_video_aspect_ratio_validation_rejects_mismatch_and_invalid_target(self):
+        for width, height, ratio in (
+            (1280, 720, "9:16"),
+            (720, 1280, "16:9"),
+            (1280, 720, "1:1"),
+            (1280, 720, "4:5"),
+        ):
+            with self.subTest(width=width, height=height, ratio=ratio):
+                with self.assertRaisesRegex(RuntimeError, "Seitenverhältnis"):
+                    processor._validate_generated_video_aspect_ratio(width, height, ratio)
+
+    async def test_t2v_rejects_wrong_aspect_ratio_and_cleans_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            old_paid = os.environ.get("AGNES_ALLOW_PAID")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            os.environ["AGNES_ALLOW_PAID"] = "true"
+
+            async def fake_generation(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.write_bytes(b"mock-generated-video")
+                return str(output)
+
+            metadata = {
+                "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+                "format": {"duration": "8.0", "format_name": "mp4"},
+            }
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                    agnes, "generate_video", side_effect=fake_generation
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "falschem Seitenverhältnis"):
+                        await processor.process_video_job({
+                            "id": "t2v-wrong-aspect-ratio",
+                            "prompt": "Erstelle ein Video im Hochformat 9:16",
                             "input_path": "",
                         })
                 self.assertEqual(list(Path(directory).glob("*.mp4")), [])
