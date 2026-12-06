@@ -27,7 +27,8 @@ STYLES = {
                 "outline_width": 2, "margin_v": 120},
 }
 POSITIONS = {"bottom": 2, "center": 5, "top": 8}
-ANIMATIONS = {"none", "fade", "pop"}
+ANIMATIONS = {"none", "fade", "pop", "word-pop"}
+MAX_VTT_BYTES = MAX_SRT_BYTES
 
 
 @dataclass(frozen=True)
@@ -117,8 +118,9 @@ def build_ass(
     position: str = "bottom",
     animation: str = "fade",
     language: str = "und",
+    karaoke: bool = False,
 ) -> str:
-    """Create ASS from SRT using allowlisted styles, positions and per-cue animations."""
+    """Create ASS from SRT using allowlisted styles, positions and animations."""
     if style not in STYLES:
         raise ValueError("Unbekannter Untertitelstil.")
     if position not in POSITIONS:
@@ -135,7 +137,7 @@ def build_ass(
         "PlayResY: 1920", "ScaledBorderAndShadow: yes", "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Default,{font},{size},{primary},&H000000FF,{outline},{back},{bold},0,0,0,100,100,0,0,1,{outline_width},1,{alignment},60,60,{margin_v},1".format(
+        "Style: Default,{font},{size},{primary},&H0000FFFF,{outline},{back},{bold},0,0,0,100,100,0,0,1,{outline_width},1,{alignment},60,60,{margin_v},1".format(
             **selected, alignment=alignment
         ),
         "", "[Events]",
@@ -143,9 +145,11 @@ def build_ass(
     ]
     for cue in cues:
         text = cue.text.replace("\n", r"\N")
+        if karaoke:
+            text = _karaoke_text(cue)
         if animation == "fade":
             text = r"{\fad(120,120)}" + text
-        elif animation == "pop":
+        elif animation in ("pop", "word-pop"):
             text = r"{\fscx85\fscy85\t(0,120,\fscx100\fscy100)}" + text
         lines.append(
             f"Dialogue: 0,{_ass_time(cue.start_ms)},{_ass_time(cue.end_ms)},"
@@ -236,3 +240,138 @@ def remap_srt_to_timeline(
         for index, cue in enumerate(normalized, start=1)
     ]
     return "\n\n".join(blocks) + "\n"
+
+
+def _decode_subtitle(source: str | bytes, max_bytes: int = MAX_SRT_BYTES) -> str:
+    if isinstance(source, bytes):
+        if len(source) > max_bytes:
+            raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
+        try:
+            return source.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                return source.decode("utf-16")
+            except UnicodeDecodeError as exc:
+                raise ValueError("Untertitel müssen UTF-8 oder UTF-16 kodiert sein.") from exc
+    if not isinstance(source, str):
+        raise ValueError("Untertitelinhalt muss Text oder Bytes sein.")
+    if len(source.encode("utf-8")) > max_bytes:
+        raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
+    return source.lstrip("\ufeff")
+
+
+def parse_vtt(source: str | bytes, *, max_bytes: int = MAX_VTT_BYTES) -> list[Cue]:
+    """Parse bounded WebVTT cues; ignore metadata blocks and reject invalid timing."""
+    text = _decode_subtitle(source, max_bytes).replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    if not lines or not lines[0].strip().startswith("WEBVTT"):
+        raise ValueError("WebVTT-Datei muss mit WEBVTT beginnen.")
+    blocks = re.split(r"\n\s*\n", "\n".join(lines[1:]).strip())
+    cues: list[Cue] = []
+    previous_end = -1
+    for block in blocks:
+        raw = block.strip()
+        if not raw or raw.startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        rows = raw.split("\n")
+        timing_index = next((i for i, row in enumerate(rows[:2]) if "-->" in row), -1)
+        if timing_index < 0:
+            raise ValueError("WebVTT-Block enthält keine Zeitzeile.")
+        timing = rows[timing_index].split("-->", 1)
+        if len(timing) != 2:
+            raise ValueError("Ungültige WebVTT-Zeitzeile.")
+        start_text = timing[0].strip()
+        end_text = timing[1].strip().split()[0]
+        def parse_time(value: str) -> int:
+            parts = value.split(":")
+            if len(parts) == 2:
+                value = "00:" + value
+            return _timestamp_ms(value.replace(".", ","))
+        start, end = parse_time(start_text), parse_time(end_text)
+        body = "\n".join(rows[timing_index + 1:]).strip()
+        body = re.sub(r"<\d{2}:\d{2}(?::\d{2})?\.\d{3}>", "", body)
+        body = re.sub(r"</?(?:v|c|i|b|u)(?:\.[^ >]+)?(?:\s+[^>]*)?>", "", body)
+        body = re.sub(r"<[^>]{0,80}>", "", body)
+        body = body.replace("{", "｛").replace("}", "｝").replace("\\", "／")
+        body = body.replace("\x00", "").strip()
+        if not body or len(body) > MAX_CUE_CHARS or start >= end:
+            raise ValueError("WebVTT-Text oder Zeitbereich ist ungültig.")
+        if start < previous_end:
+            raise ValueError("WebVTT-Untertitel dürfen sich nicht überlappen.")
+        cues.append(Cue(start, end, body))
+        if len(cues) > MAX_CUES:
+            raise ValueError("WebVTT darf höchstens 500 Untertitel enthalten.")
+        previous_end = end
+    if not cues:
+        raise ValueError("WebVTT enthält keine gültigen Untertitel.")
+    return cues
+
+
+def parse_subtitles(source: str | bytes, format: str = "srt") -> list[Cue]:
+    if format == "srt":
+        return parse_srt(source)
+    if format == "vtt":
+        return parse_vtt(source)
+    if format == "auto":
+        header = source[:32] if isinstance(source, bytes) else source[:32].encode("utf-8")
+        return parse_vtt(source) if header.lstrip(b"\xef\xbb\xbf").startswith(b"WEBVTT") else parse_srt(source)
+    raise ValueError("Untertitelformat muss srt, vtt oder auto sein.")
+
+
+def _karaoke_text(cue: Cue) -> str:
+    """Assign deterministic character-weighted word timings inside a cue."""
+    words = re.findall(r"\S+", cue.text)
+    if not words:
+        return ""
+    weights = [max(1, len(re.sub(r"\W", "", word))) for word in words]
+    total_weight = sum(weights)
+    total_cs = max(len(words), (cue.end_ms - cue.start_ms) // 10)
+    remaining = total_cs
+    result: list[str] = []
+    for index, (word, weight) in enumerate(zip(words, weights)):
+        duration = remaining if index == len(words) - 1 else max(1, round(total_cs * weight / total_weight))
+        duration = min(duration, remaining - (len(words) - index - 1))
+        remaining -= duration
+        result.append(r"{\kf" + str(duration) + "}" + word)
+    return " ".join(result)
+
+
+def build_karaoke_ass(
+    source: str | bytes,
+    *,
+    format: str = "srt",
+    style: str = "tiktok",
+    position: str = "bottom",
+    animation: str = "word-pop",
+    language: str = "und",
+) -> str:
+    """Build word-highlighted ASS from SRT or WebVTT, using FFmpeg/libass karaoke tags."""
+    cues = parse_subtitles(source, format=format)
+    normalized = "\n\n".join(
+        f"{index}\n{_format_srt_time(cue.start_ms)} --> {_format_srt_time(cue.end_ms)}\n{cue.text}"
+        for index, cue in enumerate(cues, start=1)
+    )
+    return build_ass(
+        normalized, style=style, position=position, animation=animation,
+        language=language, karaoke=True,
+    )
+
+
+def _format_srt_time(milliseconds: int) -> str:
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, fraction = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{fraction:03d}"
+
+
+def build_subtitle_preview_text(source: str | bytes, format: str = "srt") -> str:
+    """Return a short plain-text preview suitable for Telegram messages."""
+    cues = parse_subtitles(source, format=format)
+    preview = []
+    for cue in cues[:5]:
+        start = cue.start_ms / 1000
+        end = cue.end_ms / 1000
+        preview.append(f"{start:05.2f}s–{end:05.2f}s  {cue.text}")
+    if len(cues) > 5:
+        preview.append(f"… und {len(cues) - 5} weitere Untertitel")
+    return "\n".join(preview)
