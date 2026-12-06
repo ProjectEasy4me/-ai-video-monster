@@ -111,3 +111,8 @@ Vorübergehende HTTP-Fehler (408, 429 und 5xx) während der Statusabfrage starte
 ### Agnes-Gesamtzeitlimit ab Auftragserstellung
 
 Das konfigurierte Zeitlimit umfasst jetzt auch das Absenden des Text-zu-Video-Auftrags. Bereits die initiale API-Anfrage erhält ein begrenztes Netzwerk-Timeout; dauert die Erstellung zu lange, wird danach keine weitere Statusabfrage gestartet. Die Zeitmessung beginnt vor dem ersten API-Aufruf und gilt durchgehend bis zum Ende der Generierung.
+
+
+### Agnes-Ausgabe mit genau einer Videospur
+
+Text-zu-Video akzeptiert ein generiertes Artefakt nur mit genau einem Videostream. Dateien mit fehlendem oder mehreren Videostreams werden abgewiesen; das unbrauchbare Artefakt wird beim Fehlerpfad entfernt, bevor der Job zur Auslieferung gelangt.
