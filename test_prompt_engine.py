@@ -1197,6 +1197,25 @@ class PromptEngineTests(unittest.TestCase):
         self.assertFalse(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
         self.assertNotIn("Sepia-Retro-Look", result["recognized"])
 
+    def test_film_noir_conflicts_with_all_explicit_color_grades_but_preserves_unrelated_edits(self):
+        cases = (
+            ("Film Noir und wärmer", "colorbalance=rs=0.08"),
+            ("Noir-Look und kühler Farbton", "colorbalance=rs=-0.06"),
+            ("Film Noir und Schwarz-Weiß", "hue=s=0"),
+        )
+        for prompt, conflicting_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt + " und heller")
+                self.assertEqual(result["status"], "partial")
+                self.assertIn(
+                    "Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden",
+                    result["unsupported"],
+                )
+                self.assertFalse(any(conflicting_filter in item for item in result["video_filters"]))
+                self.assertNotIn("Film-Noir-Schwarz-Weiß", result["recognized"])
+                self.assertIn("eq=brightness=0.08", result["video_filters"])
+                self.assertIn("Heller", result["recognized"])
+
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
             ("Schwarz-Weiß und Sepia", ("hue=s=0", "colorchannelmixer=")),
