@@ -16,7 +16,7 @@ Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PR
 ## Installation (Termux)
 
 1. Python, Git und FFmpeg installieren.
-2. Projektabhängigkeiten aus der vorhandenen Projektumgebung installieren.
+2. Projektabhängigkeiten installieren: `python -m pip install -r requirements.txt`.
 3. Eine lokale `.env` mit `TELEGRAM_BOT_TOKEN` anlegen.
 4. Bot mit `python bot.py` starten.
 
