@@ -326,13 +326,18 @@ def _karaoke_text(cue: Cue) -> str:
         return ""
     weights = [max(1, len(re.sub(r"\W", "", word))) for word in words]
     total_weight = sum(weights)
-    total_cs = max(len(words), (cue.end_ms - cue.start_ms) // 10)
-    remaining = total_cs
+    total_cs = max(0, (cue.end_ms - cue.start_ms) // 10)
+    elapsed_cs = 0
+    elapsed_weight = 0
     result: list[str] = []
     for index, (word, weight) in enumerate(zip(words, weights)):
-        duration = remaining if index == len(words) - 1 else max(1, round(total_cs * weight / total_weight))
-        duration = min(duration, remaining - (len(words) - index - 1))
-        remaining -= duration
+        elapsed_weight += weight
+        boundary = (
+            total_cs if index == len(words) - 1
+            else round(total_cs * elapsed_weight / total_weight)
+        )
+        duration = max(0, boundary - elapsed_cs)
+        elapsed_cs = boundary
         result.append(r"{\kf" + str(duration) + "}" + word)
     return " ".join(result)
 
