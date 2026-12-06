@@ -278,6 +278,10 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 raise RuntimeError(
                     "Agnes lieferte eine Datei ohne gültigen Videostream."
                 )
+            if len(generated_video_streams) != 1:
+                raise RuntimeError(
+                    "Agnes lieferte eine unerwartete Anzahl von Video-Ausgabespuren."
+                )
             generated_stream = generated_video_streams[0]
             generated_width = generated_stream.get("width")
             generated_height = generated_stream.get("height")
