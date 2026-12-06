@@ -146,7 +146,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-show_entries",
         "format=duration,size,format_name:"
         "stream=codec_type,codec_name,width,height,"
-        "avg_frame_rate,bit_rate,duration,sample_rate,channels,channel_layout",
+        "avg_frame_rate,bit_rate,duration,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
         "-of", "json", str(source),
     ], timeout=60)
 
