@@ -634,6 +634,24 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result_720["height"], 1280)
             self.assertTrue(output_720.is_file())
 
+            visual_preview = root / "subtitle-preview.jpg"
+            preview_result = await scene_analysis.render_subtitle_preview(
+                source, subtitle_file, visual_preview,
+                timestamp_seconds=1.0,
+                subtitle_style="bold",
+                subtitle_position="center",
+                subtitle_animation="word-pop",
+                subtitle_language="en",
+                subtitle_format="vtt",
+                karaoke=True,
+            )
+            self.assertTrue(visual_preview.is_file())
+            self.assertTrue(visual_preview.read_bytes().startswith(bytes.fromhex("ffd8")))
+            self.assertLessEqual(
+                preview_result["size_bytes"], 2 * 1024 * 1024
+            )
+            self.assertFalse(list(root.glob("*.preview.ass")))
+
 
 if __name__ == "__main__":
     unittest.main()
