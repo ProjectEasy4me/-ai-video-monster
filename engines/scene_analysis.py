@@ -527,9 +527,12 @@ async def render_subtitle_preview(
         ass_path.write_text(ass_content, encoding="utf-8")
         command = [
             FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", f"{timestamp:.3f}", "-i", str(source.resolve()),
-            "-frames:v", "1", "-an", "-sn", "-dn",
-            "-vf", f"scale=540:-2,subtitles=filename='{escaped_ass}'",
+            "-i", str(source.resolve()),
+            "-vf", (
+                f"scale=540:-2,subtitles=filename='{escaped_ass}',"
+                f"select='gte(t,{timestamp:.3f})'"
+            ),
+            "-vsync", "0", "-frames:v", "1", "-an", "-sn", "-dn",
             "-q:v", "4", "-f", "image2", str(temporary),
         ]
         await _run_scene_detection(command, timeout=45.0)
