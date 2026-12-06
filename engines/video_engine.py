@@ -437,9 +437,19 @@ async def render_video(
         try:
             source_duration = float(source_metadata["format"]["duration"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("Videodauer für Schnitt oder Zeitänderung nicht ermittelbar") from exc
+            message = (
+                "Videodauer für Fade-out nicht ermittelbar"
+                if fade_markers else
+                "Videodauer für Schnitt oder Zeitänderung nicht ermittelbar"
+            )
+            raise ValueError(message) from exc
         if not math.isfinite(source_duration) or source_duration <= 0:
-            raise ValueError("Ungültige Quelldauer für Schnitt oder Zeitänderung")
+            message = (
+                "Ungültige Videodauer für Fade-out"
+                if fade_markers else
+                "Ungültige Quelldauer für Schnitt oder Zeitänderung"
+            )
+            raise ValueError(message)
         effective_duration = max(0.0, source_duration - trim_start_seconds)
         if trim_duration is not None:
             effective_duration = min(effective_duration, trim_duration)
