@@ -277,6 +277,51 @@ class SceneSegmentFormattingTests(unittest.TestCase):
             ])
 
 
+class TikTokPlanConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        self.segments = scene_analysis.build_scene_segments(
+            20.0, [1.0, 3.5, 6.0, 9.0, 12.0, 15.0]
+        )
+
+    def test_configurable_duration_and_scene_limit_are_respected(self):
+        plan = scene_analysis.build_tiktok_cut_plan(
+            self.segments, max_scenes=3, target_duration_seconds=6.0
+        )
+        self.assertLessEqual(plan["scene_count"], 3)
+        self.assertLessEqual(plan["target_duration_seconds"], 6.0)
+        self.assertEqual(plan["max_scenes"], 3)
+        self.assertEqual(plan["requested_duration_seconds"], 6.0)
+
+    def test_hook_heuristic_prefers_concise_early_scene_and_explains_it(self):
+        plan = scene_analysis.build_tiktok_cut_plan(
+            self.segments, max_scenes=4, target_duration_seconds=12.0
+        )
+        self.assertEqual(plan["hook_scene"], 2)
+        self.assertEqual(plan["selections"][0]["role"], "Hook")
+        self.assertGreater(plan["selections"][0]["hook_score"], 0)
+        self.assertIn("keine semantische", plan["note"])
+
+    def test_auto_resolution_uses_free_storage_budget(self):
+        low = scene_analysis.build_tiktok_cut_plan(
+            self.segments, resolution="auto", available_bytes=128 * 1024 * 1024
+        )
+        high = scene_analysis.build_tiktok_cut_plan(
+            self.segments, resolution="auto", available_bytes=1024 * 1024 * 1024
+        )
+        self.assertEqual(low["resolution"], "720x1280")
+        self.assertEqual(high["resolution"], "1080x1920")
+
+    def test_explicit_resolution_and_invalid_configuration(self):
+        plan = scene_analysis.build_tiktok_cut_plan(self.segments, resolution="720p")
+        self.assertEqual(plan["resolution"], "720x1280")
+        with self.assertRaises(ValueError):
+            scene_analysis.build_tiktok_cut_plan(self.segments, target_duration_seconds=4)
+        with self.assertRaises(ValueError):
+            scene_analysis.build_tiktok_cut_plan(self.segments, max_scenes=11)
+        with self.assertRaises(ValueError):
+            scene_analysis.build_tiktok_cut_plan(self.segments, resolution="4k")
+
+
 class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
     def _plan(self):
         segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
@@ -300,7 +345,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             streams.append({"codec_type": "audio", "sample_rate": "48000"})
         return {
             "streams": streams,
-            "format": {"duration": "5.5", "format_name": "mov,mp4,m4a"},
+            "format": {"duration": "5.14", "format_name": "mov,mp4,m4a"},
         }
 
     async def test_renders_validated_portrait_mp4_with_audio_and_atomic_publish(self):
@@ -327,15 +372,16 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
                 )
 
             self.assertTrue(result["success"])
-            self.assertEqual(result["width"], 1080)
-            self.assertEqual(result["height"], 1920)
+            self.assertIn(result["width"], (720, 1080))
+            self.assertEqual(result["height"], result["width"] * 16 // 9)
             self.assertEqual(result["fps"], 30)
             self.assertTrue(result["audio"])
             self.assertEqual(result["segments"], 3)
             self.assertEqual(output.read_bytes(), b"rendered-mp4")
             command = run.await_args.args[0]
             graph = command[command.index("-filter_complex") + 1]
-            self.assertIn("concat=n=3:v=1:a=1", graph)
+            self.assertIn("xfade=transition=fade", graph)
+            self.assertIn("acrossfade=d=0.180", graph)
             self.assertIn("atrim=start=0.000:end=1.500", graph)
             self.assertIn("-c:a", command)
             self.assertEqual(run.await_args.kwargs["timeout"], 900.0)
@@ -367,7 +413,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             command = run.await_args.args[0]
             self.assertIn("-an", command)
             graph = command[command.index("-filter_complex") + 1]
-            self.assertIn("concat=n=3:v=1:a=0", graph)
+            self.assertIn("xfade=transition=fade", graph)
             self.assertNotIn("[aout]", graph)
 
     async def test_rejects_overlapping_or_inconsistent_plan_before_render(self):
@@ -518,8 +564,8 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ]
             self.assertEqual(len(video), 1)
             self.assertEqual(len(audio), 1)
-            self.assertEqual(video[0]["width"], 1080)
-            self.assertEqual(video[0]["height"], 1920)
+            self.assertEqual(video[0]["width"], result["width"])
+            self.assertEqual(video[0]["height"], result["height"])
             self.assertEqual(audio[0]["sample_rate"], "48000")
 
 
