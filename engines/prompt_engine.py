@@ -1062,18 +1062,28 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("0,8-fache Geschwindigkeit")
 
     # Feste, moderate Bass-Presets: keine freien Filterparameter aus Prompts.
+    bass_boost_negated = _matches(text, (
+        r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
+        r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?bass\b",
+        r"\bno\s+bass\s+boost\b",
+    ))
+    bass_reduce_negated = _matches(text, (
+        r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:reduzieren|absenken|senken)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?bass\b",
+        r"\bno\s+bass\s+reduction\b",
+    ))
     bass_boost_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
         r"\bmehr bass\b",
         r"\bbass boost\b",
         r"\bboost the bass\b",
-    ))
+    )) and not bass_boost_negated
     bass_reduce_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger bass\b",
         r"\breduce the bass\b",
         r"\bbass reduction\b",
-    ))
+    )) and not bass_reduce_negated
     if bass_boost_requested and bass_reduce_requested:
         unsupported.append("Widersprüchliche Bass-Anweisungen")
         recognized.append("Widersprüchliche Basskorrektur erkannt")
@@ -1082,14 +1092,24 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif bass_reduce_requested:
         add_audio("Bass moderat reduzieren", "bass=g=-4:f=100:width_type=q:width=1")
 
+    treble_boost_negated = _matches(text, (
+        r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
+        r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?(?:treble|highs)\b",
+        r"\bno\s+(?:treble|highs)\s+boost\b",
+    ))
+    treble_reduce_negated = _matches(text, (
+        r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|absenken|senken)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?(?:treble|highs)\b",
+        r"\bno\s+(?:treble|highs)\s+reduction\b",
+    ))
     treble_boost_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
         r"\bmehr höhen\b", r"\btreble boost\b", r"\bboost the treble\b",
-    ))
+    )) and not treble_boost_negated
     treble_reduce_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger höhen\b", r"\breduce the treble\b",
-    ))
+    )) and not treble_reduce_negated
     if treble_boost_requested and treble_reduce_requested:
         unsupported.append("Widersprüchliche Höhen-Anweisungen")
         recognized.append("Widersprüchliche Höhenkorrektur erkannt")
