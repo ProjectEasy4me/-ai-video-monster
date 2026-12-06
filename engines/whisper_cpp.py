@@ -174,7 +174,7 @@ async def transcribe_whisper_cpp(
         json_path = output_prefix.with_suffix(".json")
         if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
             raise RuntimeError("whisper.cpp-Ausgabe fehlt oder ist zu groß.")
-        return parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+        result = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)\n        if any(word.end_seconds > source_duration + 0.05 for word in result.words):\n            raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")\n        return result
 
 
 async def transcribe_whisper_cpp_with_fallback(
