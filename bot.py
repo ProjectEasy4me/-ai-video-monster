@@ -32,6 +32,7 @@ from engines.scene_analysis import (
     format_scene_segments,
     format_tiktok_cut_plan,
 )
+from engines.subtitle_engine import parse_srt
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -80,11 +81,43 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
+        "Sende optional eine .srt-Datei als Dokument, um Untertitel einzubrennen.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
         "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut."
     )
+
+async def receive_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Stage a small SRT track for the next local TikTok render."""
+    message = update.effective_message
+    document = message.document
+    if not document or not document.file_name or not document.file_name.lower().endswith(".srt"):
+        await message.reply_text("Bitte sende eine SRT-Datei als Dokument.")
+        return
+    if document.file_size is not None and document.file_size > 1024 * 1024:
+        await message.reply_text("Die Untertiteldatei darf höchstens 1 MiB groß sein.")
+        return
+    target = VIDEO_DIR / f"subtitles_{update.effective_user.id}_{uuid.uuid4().hex}.srt"
+    try:
+        telegram_file = await document.get_file()
+        await telegram_file.download_to_drive(custom_path=target)
+        if target.is_symlink() or not target.is_file() or target.stat().st_size > 1024 * 1024:
+            raise ValueError("Die Untertiteldatei ist ungültig oder zu groß.")
+        parse_srt(target.read_bytes())
+    except (OSError, ValueError, BadRequest) as exc:
+        target.unlink(missing_ok=True)
+        await message.reply_text(f"❌ SRT konnte nicht übernommen werden: {exc}")
+        return
+    previous = context.user_data.get("subtitle_path")
+    if previous:
+        remove_temporary_upload(previous, VIDEO_DIR)
+    context.user_data["subtitle_path"] = str(target)
+    await message.reply_text(
+        "✅ SRT übernommen. Sende jetzt ein Video und starte /analyze. "
+        "Der TikTok-Export brennt die Untertitel mit TikTok-Stil, Fade-Animation und unterer Position ein."
+    )
+
 
 async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Analyze the staged upload and return scene previews plus an edit plan."""
@@ -197,7 +230,8 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 render_path = Path(preview_dir) / "tiktok_final.mp4"
                 rendered = await export_tiktok_video(
-                    source, assets["tiktok_plan"], render_path
+                    source, assets["tiktok_plan"], render_path,
+                    subtitle_path=context.user_data.get("subtitle_path"),
                 )
                 with open(rendered["output_path"], "rb") as rendered_file:
                     await context.bot.send_video(
@@ -687,6 +721,7 @@ def main():
     app.add_handler(CommandHandler("health", health))
     app.add_handler(CommandHandler("capabilities", capabilities))
     app.add_handler(CommandHandler("analyze", analyze_video))
+    app.add_handler(MessageHandler(filters.Document.FileExtension("srt"), receive_subtitles))
 
     app.add_handler(
         MessageHandler(
