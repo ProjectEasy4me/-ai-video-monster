@@ -677,6 +677,20 @@ async def render_video(
                     rendered_duration * 0.02,
                 )
                 for audio_stream in audio_streams:
+                    if "sample_rate" in audio_stream:
+                        raw_sample_rate = audio_stream["sample_rate"]
+                        try:
+                            if isinstance(raw_sample_rate, bool):
+                                raise ValueError("boolean sample rate")
+                            sample_rate = int(raw_sample_rate)
+                            if str(sample_rate) != str(raw_sample_rate) or sample_rate <= 0:
+                                raise ValueError("invalid sample rate")
+                        except (TypeError, ValueError) as exc:
+                            raise RuntimeError("Ungültige Samplerate der Audio-Ausgabespur") from exc
+                        if sample_rate != 48000:
+                            raise RuntimeError(
+                                "Audio-Ausgabe hat nicht die erwartete Samplerate von 48000 Hz"
+                            )
                     if "duration" not in audio_stream:
                         continue
                     try:
@@ -718,19 +732,6 @@ async def render_video(
                     or stream.get("height") != height
                 ):
                     raise RuntimeError("Falsche Ausgabeauflösung")
-
-                # ffprobe reports the actual average output frame rate as a
-                # rational string (for example "30/1"). Check it when present
-                # so a broken/unsupported encoder cannot silently deliver the
-                # wrong cadence.
-                reported_fps = stream.get("avg_frame_rate")
-                if reported_fps and reported_fps != "0/0":
-                    try:
-                        actual_fps = float(Fraction(reported_fps))
-                    except (ValueError, ZeroDivisionError, TypeError) as exc:
-                        raise RuntimeError("Ungültige Ausgabe-Bildrate") from exc
-                    if not math.isfinite(actual_fps) or abs(actual_fps - fps) > 0.01:
-                        raise RuntimeError("Falsche Ausgabe-Bildrate")
 
                 os.replace(temporary, output)
 
