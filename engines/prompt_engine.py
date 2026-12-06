@@ -1084,6 +1084,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\breduce the bass\b",
         r"\bbass reduction\b",
     )) and not bass_reduce_negated
+    if bass_boost_negated:
+        recognized.append("Bassverstärkung ausdrücklich ausgeschlossen")
+    if bass_reduce_negated:
+        recognized.append("Bassabsenkung ausdrücklich ausgeschlossen")
     if bass_boost_requested and bass_reduce_requested:
         unsupported.append("Widersprüchliche Bass-Anweisungen")
         recognized.append("Widersprüchliche Basskorrektur erkannt")
@@ -1110,6 +1114,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:höhen|hohen|treble)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger höhen\b", r"\breduce the treble\b",
     )) and not treble_reduce_negated
+    if treble_boost_negated:
+        recognized.append("Höhenanhebung ausdrücklich ausgeschlossen")
+    if treble_reduce_negated:
+        recognized.append("Höhenabsenkung ausdrücklich ausgeschlossen")
     if treble_boost_requested and treble_reduce_requested:
         unsupported.append("Widersprüchliche Höhen-Anweisungen")
         recognized.append("Widersprüchliche Höhenkorrektur erkannt")
