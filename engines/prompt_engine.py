@@ -1165,15 +1165,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 item for item in recognized
                 if item != "Ton rückwärts abspielen"
             ]
-        if audio_filters or volume_match or _matches(text, (
+        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or _matches(text, (
             r"\bauf\s+\d{1,3}\s*(?:%|prozent|percent)\b",
             r"\bton lauter\b", r"\blauter machen\b",
             r"\bton leiser\b", r"\bleiser machen\b",
             r"\bvolume up\b", r"\bvolume down\b",
-        )):
+        )))
+        if mute_conflicts_with_audio_edits:
             unsupported.append(
                 "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden"
             )
+            # Mute wins deterministically; never retain audio filters for a silent render.
+            audio_filters.clear()
 
     elif volume_conflict:
         unsupported.append(
