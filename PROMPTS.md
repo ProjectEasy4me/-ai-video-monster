@@ -126,3 +126,8 @@ Der Download prüft den deklarierten MIME-Typ bereits vor dem Lesen des Antworti
 ### Prüfung des generierten Seitenverhältnisses
 
 Nach dem Agnes-Download vergleicht die Qualitätsprüfung die tatsächlichen ffprobe-Bilddimensionen mit dem angeforderten Seitenverhältnis (9:16, 16:9 oder 1:1). Eine Abweichung von mehr als zwei Prozent führt zum Abbruch; das fehlerhafte Artefakt wird entfernt und nicht ausgeliefert. So wird verhindert, dass ein Querformat-Clip stillschweigend als Hochformat-Auftrag akzeptiert wird.
+
+
+### Bildratenprüfung für generierte Videos
+
+Wenn FFprobe eine durchschnittliche Bildrate ausweist, wird sie als rationale Zahl ausgewertet (zum Beispiel 24/1 oder 24000/1001). Ungültige, nicht endliche, unter 1 FPS oder über 120 FPS liegende Werte führen zum Abbruch. Fehlende optionale Bildraten-Metadaten bleiben kompatibel; die übrigen Prüfungen von Videodauer, Dimensionen und Seitenverhältnis gelten weiterhin.
