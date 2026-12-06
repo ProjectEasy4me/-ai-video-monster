@@ -536,6 +536,10 @@ async def export_tiktok_video(
             )
 
         rendered = await probe_video(temporary)
+        rendered_format = rendered.get("format", {})
+        format_names = rendered_format.get("format_name", "") if isinstance(rendered_format, dict) else ""
+        if not isinstance(format_names, str) or "mp4" not in format_names.split(","):
+            raise RuntimeError("Die TikTok-Ausgabe ist keine gültige MP4-Datei.")
         rendered_streams = rendered.get("streams", [])
         rendered_video = [
             item for item in rendered_streams if item.get("codec_type") == "video"
@@ -560,11 +564,33 @@ async def export_tiktok_video(
             rendered_duration = float(rendered.get("format", {}).get("duration"))
         except (TypeError, ValueError, OverflowError) as exc:
             raise RuntimeError("Die TikTok-Ausgabe hat keine gültige Laufzeit.") from exc
+        duration_tolerance = max(0.25, expected_timeline_start * 0.03)
         if (
             not math.isfinite(rendered_duration)
-            or abs(rendered_duration - expected_timeline_start) > max(0.25, expected_timeline_start * 0.03)
+            or abs(rendered_duration - expected_timeline_start) > duration_tolerance
         ):
             raise RuntimeError("Die Laufzeit der TikTok-Ausgabe stimmt nicht mit dem Schnittplan überein.")
+        if "duration" in video:
+            try:
+                video_duration = float(video["duration"])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise RuntimeError("Die TikTok-Videospur hat eine ungültige Laufzeit.") from exc
+            if not math.isfinite(video_duration) or abs(video_duration - rendered_duration) > duration_tolerance:
+                raise RuntimeError("Die Laufzeit der TikTok-Videospur stimmt nicht.")
+        for audio_stream in rendered_audio:
+            try:
+                sample_rate = int(audio_stream.get("sample_rate", 0))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise RuntimeError("Die TikTok-Audiospur hat eine ungültige Samplerate.") from exc
+            if sample_rate != 48000:
+                raise RuntimeError("Die TikTok-Audiospur hat nicht 48000 Hz.")
+            if "duration" in audio_stream:
+                try:
+                    audio_duration = float(audio_stream["duration"])
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise RuntimeError("Die TikTok-Audiospur hat eine ungültige Laufzeit.") from exc
+                if not math.isfinite(audio_duration) or abs(audio_duration - rendered_duration) > duration_tolerance:
+                    raise RuntimeError("Die Laufzeit der TikTok-Audiospur stimmt nicht.")
         if temporary.stat().st_size > max_output_bytes:
             raise RuntimeError("Die TikTok-Ausgabe überschreitet das Dateilimit.")
 
@@ -581,5 +607,8 @@ async def export_tiktok_video(
             "segments": len(normalized),
         }
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
         raise
