@@ -624,6 +624,31 @@ def recover_stale_jobs(timeout_seconds: int = 120) -> int:
         ).fetchone()[0]
 
 
+
+def get_job_summary(user_id: int) -> dict[str, dict[str, int]]:
+    """Return owner-scoped aggregate counts without loading job prompts or paths."""
+    _validate_user_id(user_id)
+    with _connect() as db:
+        job_rows = db.execute(
+            "SELECT status, COUNT(*) AS amount FROM jobs "
+            "WHERE user_id = ? GROUP BY status",
+            (user_id,),
+        ).fetchall()
+        delivery_rows = db.execute(
+            "SELECT delivery_status, COUNT(*) AS amount FROM jobs "
+            "WHERE user_id = ? GROUP BY delivery_status",
+            (user_id,),
+        ).fetchall()
+
+    return {
+        "jobs": {str(row["status"]): int(row["amount"]) for row in job_rows},
+        "deliveries": {
+            str(row["delivery_status"]): int(row["amount"])
+            for row in delivery_rows
+        },
+    }
+
+
 def list_jobs(
     user_id: Optional[int] = None,
     status: Optional[str] = None,
