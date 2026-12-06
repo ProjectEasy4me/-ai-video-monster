@@ -68,6 +68,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         + "Dein Auftrag wird automatisch verarbeitet.\n\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
+        "Mit /analyze analysierst du Szenenwechsel im zuletzt gesendeten Video.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -125,7 +126,7 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await status_message.edit_text(
         formatted
-        + "\\n\\nDein Video ist weiterhin vorgemerkt. "
+        + "\n\nDein Video ist weiterhin vorgemerkt. "
         "Du kannst jetzt wie gewohnt deinen Bearbeitungs-Prompt senden."
     )
 
@@ -158,7 +159,7 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "720p/1080p und 9:16, 16:9 oder 1:1. Nicht unterstützte lokale "
         "Filter/FPS werden nicht stillschweigend ignoriert.\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
-        "Mit /health prüfst du den Systemstatus und freien Speicher.\\n"
+        "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erkennst du lokale Szenenwechsel im vorgemerkten Video."
     )
 
