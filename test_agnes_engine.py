@@ -55,6 +55,38 @@ class AgnesApiResponseTests(unittest.TestCase):
                     "GET", "https://api.example/status", "test-key"
                 )
 
+    def test_retry_after_delay_is_parsed_and_bounded(self):
+        from urllib.error import HTTPError
+
+        cases = (
+            ({"Retry-After": "17"}, 17.0),
+            ({"Retry-After": "999"}, 60.0),
+            ({"Retry-After": "-5"}, 1.0),
+            ({"Retry-After": "not-a-date"}, 8.0),
+            ({}, 8.0),
+        )
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                error = HTTPError(
+                    "https://api.example/status", 429, "Rate limited", headers, None
+                )
+                self.assertEqual(
+                    agnes_engine._retry_after_seconds(error), expected
+                )
+
+    def test_retry_after_http_date_is_supported(self):
+        from urllib.error import HTTPError
+
+        error = HTTPError(
+            "https://api.example/status",
+            429,
+            "Rate limited",
+            {"Retry-After": "Thu, 01 Jan 1970 00:02:40 GMT"},
+            None,
+        )
+        with patch("engines.agnes_engine.time.time", return_value=100.0):
+            self.assertEqual(agnes_engine._retry_after_seconds(error), 60.0)
+
     def test_rate_limit_and_server_errors_remain_retryable(self):
         from urllib.error import HTTPError
 
@@ -558,6 +590,51 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(poll_requests, 2)
                 self.assertEqual(sleep.await_count, 2)
                 self.assertEqual(destination.read_bytes(), b"generated-video")
+
+    async def test_polling_honors_retry_after_without_creating_another_job(self):
+        from urllib.error import HTTPError
+
+        create_requests = 0
+        poll_requests = 0
+
+        async def fake_to_thread(function, *args):
+            nonlocal create_requests, poll_requests
+            if function is agnes_engine._request:
+                if args[0] == "POST":
+                    create_requests += 1
+                    return {"video_id": "same-job"}
+                poll_requests += 1
+                if poll_requests == 1:
+                    raise HTTPError(
+                        "https://api.example/status",
+                        429,
+                        "Rate limited",
+                        {"Retry-After": "17"},
+                        None,
+                    )
+                return {
+                    "status": "completed",
+                    "url": "https://cdn.example/video.mp4",
+                }
+            if function is agnes_engine._download:
+                args[1].write_bytes(b"video")
+                return None
+            raise AssertionError(f"Unexpected thread function: {function}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "generated.mp4"
+            with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
+                with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                    await generate_video(
+                        "A cinematic sports car",
+                        destination,
+                        timeout=60,
+                    )
+
+            self.assertEqual([call.args[0] for call in sleep.await_args_list], [8.0, 17.0])
+            self.assertEqual(create_requests, 1)
+            self.assertEqual(poll_requests, 2)
+            self.assertEqual(destination.read_bytes(), b"video")
 
     async def test_nontransient_poll_http_error_is_not_retried(self):
         from urllib.error import HTTPError
