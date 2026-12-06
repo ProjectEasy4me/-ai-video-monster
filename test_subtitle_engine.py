@@ -73,6 +73,14 @@ Second language track
         self.assertIn(r"\t(0,120,\fscx100\fscy100)", ass)
         self.assertIn(",en,0,0,0,,", ass)
 
+    def test_karaoke_word_durations_never_extend_past_short_cue(self):
+        ass = build_karaoke_ass(
+            "1\\n00:00:00,000 --> 00:00:00,050\\nOne two three\\n",
+            animation="none",
+        )
+        durations = [int(value) for value in __import__("re").findall(r"\\\\kf(\\d+)", ass)]
+        self.assertEqual(sum(durations), 5)
+
     def test_accepts_webvtt_minute_timestamp_and_skips_notes(self):
         source = "WEBVTT\n\nNOTE metadata ignored\nnot a cue\n\n00:01.200 --> 00:02.500\nWord timing\n"
         cues = parse_vtt(source)
