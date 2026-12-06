@@ -1172,12 +1172,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
 
     volume_matches = list(re.finditer(
-        r"(?:\\blautstärke\\b|\\blautstaerke\\b|\\bton\\b|\\bvolume\\b|\\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\\b|\\bmusic(?:\\s+volume)?\\b|\\baudio(?:\\s+volume)?\\b)"
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b|\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\b|\bmusic(?:\s+volume)?\b|\baudio(?:\s+volume)?\b)"
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(-?\d+)(?![\d.,])\s*(?:%|prozent|percent)",
         text,
     ))
     malformed_decimal_volume = _matches(text, (
-        r"(?:\\blautstärke\\b|\\blautstaerke\\b|\\bton\\b|\\bvolume\\b|\\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\\b|\\bmusic(?:\\s+volume)?\\b|\\baudio(?:\\s+volume)?\\b)"
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b|\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\b|\bmusic(?:\s+volume)?\b|\baudio(?:\s+volume)?\b)"
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*-?\d+[.,]\d+\s*(?:%|prozent|percent)",
     ))
     if malformed_decimal_volume:
