@@ -1807,6 +1807,22 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_voice_clarity_negations_do_not_activate_the_preset(self):
+        for prompt in (
+            "Stimme nicht klarer machen",
+            "Sprache nicht verständlicher",
+            "Don't make the voice clearer",
+            "Do not improve speech clarity",
+            "Kein Voice Clarity Effekt",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("highpass=f=90", result["audio_filters"])
+                self.assertNotIn(
+                    "treble=g=2.5:f=3500:width_type=q:width=1",
+                    result["audio_filters"],
+                )
+
     def test_cinematic_letterbox_preset_adds_fixed_black_bars(self):
         result = parse_prompt("Cinematic black bars")
         self.assertEqual(result["status"], "ready")
