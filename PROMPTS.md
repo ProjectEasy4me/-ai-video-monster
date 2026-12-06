@@ -150,7 +150,11 @@ Der Agnes-Video-Download akzeptiert nur fehlende oder explizit auf `identity` ge
 
 Wird ein Versandauftrag während der ffprobe-Prüfung einer komprimierten MP4 abgebrochen, beendet der Delivery Worker den gestarteten ffprobe-Prozess kontrolliert (mit begrenzter Wartezeit und anschließendem Kill-Fallback). Die temporäre Komprimierungskopie wird danach weiterhin entfernt. So bleiben bei Bot-Shutdown oder Worker-Abbruch keine verwaisten Prüfprozesse zurück.
 
+### Bildraten- und Audioformatprüfung der gerenderten Videos
+Die Bildratenprüfung verwendet eine einheitliche Toleranz von maximal 2 Prozent beziehungsweise mindestens 0,5 FPS; kleine Zeitstempel-/Rationalisierungsabweichungen werden damit akzeptiert, deutlich falsche Bildraten nicht. Die vorhandene Audiospur wird zusätzlich auf die vom Renderer angeforderte Samplerate von 48.000 Hz geprüft, sofern FFprobe diesen Wert meldet. Abweichende Sampleraten werden vor der Veröffentlichung verworfen.
+
 ### Bildratenprüfung der gerenderten Videos
+
 FFprobe-Bildraten werden auf gültige rationale Werte geprüft; `0/0` bleibt bei Eingabequellen als Kennzeichnung für eine unbekannte Bildrate zulässig. Nach dem Rendering wird eine vorhandene durchschnittliche Bildrate mit dem angeforderten FPS-Ziel verglichen. Abweichungen außerhalb der Toleranz von maximal 2 Prozent beziehungsweise mindestens 0,5 FPS verwerfen das Artefakt, bevor es als fertige Ausgabe veröffentlicht wird.
 
 ### Einheitliches Beenden von FFmpeg- und ffprobe-Unterprozessen
