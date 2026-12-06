@@ -483,6 +483,10 @@ async def export_tiktok_video(
         raise ValueError("Der TikTok-Export benötigt eine MP4-Ausgabedatei.")
     if type(max_output_bytes) is not int or not 1 <= max_output_bytes <= 512 * 1024 * 1024:
         raise ValueError("Die maximale TikTok-Dateigröße ist ungültig.")
+    if type(karaoke) is not bool:
+        raise ValueError("Die Karaoke-Einstellung muss boolesch sein.")
+    if subtitle_format not in ("auto", "srt", "vtt"):
+        raise ValueError("Das Untertitelformat muss auto, srt oder vtt sein.")
 
     if not isinstance(plan, dict) or (
         plan.get("format") != "9:16"
