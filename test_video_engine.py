@@ -450,9 +450,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "8" if Path(path) == self.source else "4"
             return {
-                "format": {"duration": "8"},
+                "format": {"duration": duration},
                 "streams": [{
                     "codec_type": "video",
                     "width": 1080,
@@ -537,9 +538,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "30" if Path(path) == self.source else "15"
             return {
-                "format": {"duration": "30"},
+                "format": {"duration": duration},
                 "streams": [{
                     "codec_type": "video",
                     "width": 1080,
@@ -903,9 +905,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
 
-        async def fake_probe(_path):
+        async def fake_probe(path):
+            duration = "8" if Path(path) == self.source else "4"
             return {
-                "format": {"duration": "4"},
+                "format": {"duration": duration},
                 "streams": [{
                     "codec_type": "video",
                     "width": 1080,
