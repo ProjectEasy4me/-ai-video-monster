@@ -171,3 +171,6 @@ FFmpeg und ffprobe verwenden beim Abbruch denselben Shutdown-Pfad: Zuerst wird e
 ### Eindeutige Hauptbildspur bei Eingabevideos
 
 Bei Eingabevideos wird jetzt genau eine aktive Videospur verlangt. Eingebettete Cover-/Thumbnail-Bilder (FFprobe `attached_pic`) werden dabei ignoriert. Dateien mit mehreren echten Videospuren werden abgewiesen, statt stillschweigend nur die erste Kameraperspektive zu bearbeiten. So bleibt die Auswahl der Bildquelle eindeutig und reproduzierbar.
+
+
+Auch bei Agnes-generierten Ausgaben werden eingebettete Coverbilder anhand von FFprobe `disposition.attached_pic` ignoriert. Die Prüfung unterscheidet damit echte bewegte Videospuren von statischen Coverbildern und akzeptiert die gängigen numerischen, booleschen und textuellen FFprobe-Darstellungen des Flags.
