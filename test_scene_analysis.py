@@ -301,6 +301,17 @@ class TikTokPlanConfigurationTests(unittest.TestCase):
         self.assertGreater(plan["selections"][0]["hook_score"], 0)
         self.assertIn("keine semantische", plan["note"])
 
+    def test_short_targets_are_not_truncated_when_only_one_or_two_scenes_are_allowed(self):
+        segments = scene_analysis.build_scene_segments(20.0, [10.0])
+        one = scene_analysis.build_tiktok_cut_plan(
+            segments, max_scenes=1, target_duration_seconds=5.0
+        )
+        two = scene_analysis.build_tiktok_cut_plan(
+            segments, max_scenes=2, target_duration_seconds=5.0
+        )
+        self.assertEqual(one["target_duration_seconds"], 5.0)
+        self.assertEqual(two["target_duration_seconds"], 5.0)
+
     def test_long_target_duration_is_distributed_across_configured_scenes(self):
         segments = scene_analysis.build_scene_segments(
             60.0, [6.0, 12.0, 18.0, 24.0, 30.0, 36.0, 42.0, 48.0, 54.0]
