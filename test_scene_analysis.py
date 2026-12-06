@@ -355,7 +355,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             streams.append({"codec_type": "audio", "sample_rate": "48000"})
         return {
             "streams": streams,
-            "format": {"duration": "5.64", "format_name": "mov,mp4,m4a"},
+            "format": {"duration": "5.14", "format_name": "mov,mp4,m4a"},
         }
 
     async def test_renders_validated_portrait_mp4_with_audio_and_atomic_publish(self):
@@ -549,7 +549,7 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
 
             plan = scene_analysis.build_tiktok_cut_plan(
-                scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+                scene_analysis.build_scene_segments(3.0, [1.5])
             )
             result = await scene_analysis.export_tiktok_video(
                 source, plan, output
