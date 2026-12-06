@@ -166,3 +166,8 @@ Auch wiederholte Abbruchsignale unterbrechen diese Aufräumphase nicht: Der eige
 
 
 FFmpeg und ffprobe verwenden beim Abbruch denselben Shutdown-Pfad: Zuerst wird ein reguläres Beenden angefordert und bis zu fünf Sekunden auf das Ende gewartet. Reagiert der Prozess nicht, wird er beendet und anschließend vollständig eingesammelt. Ist er bereits beendet, wird sein Exit-Status trotzdem eingesammelt. Das verhindert verwaiste Unterprozesse und hält die temporären Versanddateien sauber.
+
+
+### Eindeutige Hauptbildspur bei Eingabevideos
+
+Bei Eingabevideos wird jetzt genau eine aktive Videospur verlangt. Eingebettete Cover-/Thumbnail-Bilder (FFprobe `attached_pic`) werden dabei ignoriert. Dateien mit mehreren echten Videospuren werden abgewiesen, statt stillschweigend nur die erste Kameraperspektive zu bearbeiten. So bleibt die Auswahl der Bildquelle eindeutig und reproduzierbar.
