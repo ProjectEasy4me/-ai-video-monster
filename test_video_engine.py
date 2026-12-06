@@ -153,6 +153,10 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             '{"streams": [], "format": {"duration": true}}',
             '{"streams": [{"codec_type": "video", "width": "1920"}]}',
             '{"streams": [{"codec_type": "video", "height": 0}]}',
+            '{"streams": [{"codec_type": "video", "avg_frame_rate": "nan"}]}',
+            '{"streams": [{"codec_type": "video", "avg_frame_rate": "1/0"}]}',
+            '{"streams": [{"codec_type": "video", "avg_frame_rate": "-1/1"}]}',
+            '{"streams": [{"codec_type": "video", "avg_frame_rate": true}]}',
         )
         for payload in invalid_payloads:
             with self.subTest(payload=payload), patch(
@@ -1259,6 +1263,56 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "Video-Ausgabespur"):
                     await render_video(self.source, self.output)
                 self.assertFalse(self.output.exists())
+
+    async def test_render_rejects_output_with_wrong_or_invalid_frame_rate(self):
+        for frame_rate in ("24/1", "nan", "0/0", "120/1"):
+            async def fake_run(command, timeout=1800):
+                Path(command[-1]).write_bytes(b"x" * 2048)
+                return ""
+
+            async def fake_probe(_path, rate=frame_rate):
+                return {
+                    "format": {"duration": "4"},
+                    "streams": [{
+                        "codec_type": "video",
+                        "width": 1080,
+                        "height": 1920,
+                        "avg_frame_rate": rate,
+                    }],
+                }
+
+            with self.subTest(frame_rate=frame_rate), patch(
+                "engines.video_engine._run", side_effect=fake_run
+            ), patch(
+                "engines.video_engine.probe_video", side_effect=fake_probe
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Bildrate"):
+                    await render_video(self.source, self.output, fps=30)
+                self.assertFalse(self.output.exists())
+
+    async def test_render_accepts_output_frame_rate_within_target_tolerance(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(self.source, self.output, fps=30)
+
+        self.assertTrue(result["success"])
+        self.assertTrue(self.output.exists())
 
     async def test_render_rejects_audio_stream_with_truncated_duration(self):
         async def fake_run(command, timeout=1800):
