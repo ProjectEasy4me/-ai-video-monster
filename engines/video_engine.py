@@ -640,6 +640,26 @@ async def render_video(
                     ):
                         raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
 
+                # Validate the video track itself as well as the container.
+                # A muxed file can report a plausible overall duration while
+                # its primary video stream ends substantially earlier.
+                for video_stream in video_streams:
+                    if "duration" not in video_stream:
+                        continue
+                    try:
+                        raw_video_duration = video_stream["duration"]
+                        if isinstance(raw_video_duration, bool):
+                            raise ValueError("boolean video duration")
+                        video_duration = float(raw_video_duration)
+                    except (TypeError, ValueError) as exc:
+                        raise RuntimeError("Ungültige Dauer der Video-Ausgabespur") from exc
+                    if (
+                        not math.isfinite(video_duration)
+                        or video_duration <= 0
+                        or abs(video_duration - rendered_duration) > stream_duration_tolerance
+                    ):
+                        raise RuntimeError("Video-/Container-Dauer der Ausgabe weicht zu stark ab")
+
                 stream = video_streams[0]
 
                 if (
