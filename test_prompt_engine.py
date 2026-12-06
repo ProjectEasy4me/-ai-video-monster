@@ -1733,5 +1733,25 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("Widersprüchliche Bass-Anweisungen", conflict["unsupported"])
         self.assertFalse(any(item.startswith("bass=") for item in conflict["audio_filters"]))
 
+    def test_mute_conflict_clears_audio_effect_filters_deterministically(self):
+        result = parse_prompt("Ton entfernen und Bass verstärken")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertEqual(result["audio_filters"], [])
+        self.assertIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
+    def test_mute_conflict_with_relative_volume_does_not_leave_volume_filter(self):
+        result = parse_prompt("Mute and volume up")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertEqual(result["audio_filters"], [])
+        self.assertIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
 if __name__ == "__main__":
     unittest.main()
