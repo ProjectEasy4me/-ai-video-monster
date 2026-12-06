@@ -666,8 +666,8 @@ async def export_tiktok_video(
     if subtitle_path is not None:
         subtitle_source = Path(subtitle_path)
         if (subtitle_source.is_symlink() or not subtitle_source.is_file()
-                or subtitle_source.suffix.lower() not in (".srt", ".ass")):
-            raise ValueError("Untertitel müssen eine reguläre SRT- oder ASS-Datei sein.")
+                or subtitle_source.suffix.lower() != ".srt"):
+            raise ValueError("Untertitel müssen eine reguläre SRT-Datei sein.")
         if subtitle_source.stat().st_size > 1 * 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
         if subtitle_source.suffix.lower() == ".srt":
@@ -680,14 +680,6 @@ async def export_tiktok_video(
                     language=subtitle_language,
                 ), encoding="utf-8"
             )
-        else:
-            if any(value != default for value, default in (
-                (subtitle_style, "tiktok"), (subtitle_position, "bottom"),
-                (subtitle_animation, "fade"), (subtitle_language, "und")
-            )):
-                raise ValueError("ASS-Dateien enthalten bereits Stil, Position und Animation.")
-            subtitle_ass = subtitle_source
-
     expected_output_duration = expected_timeline_start - (
         transition_seconds * (len(normalized) - 1)
     )
