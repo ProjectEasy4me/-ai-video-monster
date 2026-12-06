@@ -870,6 +870,63 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         graph = captured["command"][captured["command"].index("-vf") + 1]
         self.assertIn("color=white", graph)
 
+    async def test_build_command_does_not_mutate_audio_filters_for_speed(self):
+        audio_filters = ["volume=0.8"]
+        command = _build_command(
+            self.source,
+            self.output,
+            [],
+            audio_filters,
+            1080,
+            1920,
+            30,
+            2.0,
+            False,
+            "h264_mediacodec",
+            19,
+            0.0,
+            None,
+        )
+        audio_chain = command[command.index("-af") + 1]
+        self.assertEqual(audio_chain, "atempo=2.0,volume=0.8")
+        self.assertEqual(audio_filters, ["volume=0.8"])
+
+    async def test_hardware_fallback_does_not_duplicate_audio_speed_filters(self):
+        commands = []
+
+        async def fake_run(command, timeout=1800):
+            commands.append(command)
+            if len(commands) == 1:
+                raise RuntimeError("simulated hardware encoder failure")
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(
+                self.source,
+                self.output,
+                speed=2.0,
+                audio_filters=["volume=0.8"],
+            )
+
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            audio_chain = command[command.index("-af") + 1]
+            self.assertEqual(audio_chain, "atempo=2.0,volume=0.8")
+
     async def test_hardware_encoder_bitrate_tracks_quality_profile(self):
         for crf, expected_bitrate in ((16, "14M"), (19, "10M"), (22, "7M"), (28, "4M")):
             with self.subTest(crf=crf):
