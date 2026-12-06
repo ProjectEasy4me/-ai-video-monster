@@ -107,7 +107,11 @@ def _validate_video(path: str | Path) -> Path:
 
 
 def _validate_local_model_directory(model_path: str | Path) -> Path:
-    model_dir = _validate_local_model_directory(model_path)
+    model_dir = Path(model_path)
+    if model_dir.is_symlink() or not model_dir.is_dir():
+        raise FileNotFoundError(
+            "Kein lokales Whisper-Modell gefunden. Setze MONSTER_WHISPER_MODEL auf einen vorhandenen Modellordner."
+        )
     total_bytes = 0
     file_count = 0
     for item in model_dir.rglob("*"):
@@ -125,11 +129,7 @@ def _validate_local_model_directory(model_path: str | Path) -> Path:
 
 
 def _load_local_model(model_path: str | Path, cpu_threads: int):
-    model_dir = Path(model_path)
-    if model_dir.is_symlink() or not model_dir.is_dir():
-        raise FileNotFoundError(
-            "Kein lokales Whisper-Modell gefunden. Setze MONSTER_WHISPER_MODEL auf einen vorhandenen Modellordner."
-        )
+    model_dir = _validate_local_model_directory(model_path)
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
