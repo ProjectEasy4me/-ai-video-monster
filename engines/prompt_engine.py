@@ -564,6 +564,25 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if noir_requested and requested_color_looks:
         unsupported.append("Film-Noir-Look kann nicht mit einem anderen Farblook kombiniert werden")
         recognized.append("Widersprüchliche Film-Noir-/Farblook-Anforderung erkannt")
+        # Konflikt: sämtliche Farblook-Filter entfernen, damit kein widersprüchlicher
+        # Effekt unbemerkt ausgeführt wird. Andere unabhängige Editierfilter bleiben.
+        conflicting_color_filters = (
+            "hue=s=0",
+            "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+            "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+            "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+        )
+        result["video_filters"] = [
+            item for item in result["video_filters"]
+            if item not in conflicting_color_filters
+        ]
+        result["recognized"] = [
+            item for item in result["recognized"]
+            if item not in (
+                "Schwarz-Weiß", "Sepia-Retro-Look", "Sepia-Retro-Vignette",
+                "Warmer Farbton", "Kühler Farbton",
+            )
+        ]
     elif noir_requested:
         add_video("Film-Noir-Schwarz-Weiß", "hue=s=0")
         add_video("Film-Noir-Kontrast", "eq=contrast=1.20")
