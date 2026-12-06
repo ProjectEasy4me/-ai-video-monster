@@ -77,9 +77,10 @@ class LocalBackendGuardTests(unittest.IsolatedAsyncioTestCase):
             source.write_bytes(b"")
             with self.assertRaises(ValueError):
                 await transcribe_local_words(source, directory)
-            source.write_bytes(b"x" * (512 * 1024 * 1024 + 1))
-            with self.assertRaisesRegex(ValueError, "512 MiB"):
-                await transcribe_local_words(source, directory)
+            source.write_bytes(b"oversized")
+            with patch("engines.speech_alignment.MAX_ALIGNMENT_VIDEO_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "512 MiB"):
+                    await transcribe_local_words(source, directory)
 
     async def test_rejects_invalid_cpu_and_language_before_probe(self):
         with tempfile.TemporaryDirectory() as directory:
