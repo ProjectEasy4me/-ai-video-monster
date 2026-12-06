@@ -1110,6 +1110,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Dezentes, festes Echo-Preset (kein frei parametrisierter Filtergraph).
     echo_requested = _matches(text, (
         r"\b(?:echo|hall|reverb)\s+(?:hinzufügen|hinzufuegen|erzeugen|add|apply)\b",
+        r"\b(?:füge|fuege|add|apply|create|erzeuge|erstellen)\b.{0,30}\b(?:echo|hall|reverb)\b",
         r"\b(?:echo effect|echo preset|subtle echo)\b",
         r"\b(?:mit|with)\s+(?:einem?\s+)?(?:echo|hall)\b",
     ))
