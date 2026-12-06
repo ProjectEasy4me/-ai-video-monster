@@ -242,6 +242,34 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
         selected = processor._select_primary_video_stream(metadata)
         self.assertEqual((selected["width"], selected["height"]), (640, 480))
 
+    def test_active_video_streams_ignore_attached_cover_art_variants(self):
+        metadata = {
+            "streams": [
+                {"codec_type": "video", "width": 1280, "height": 720},
+                {
+                    "codec_type": "video",
+                    "width": 600,
+                    "height": 600,
+                    "disposition": {"attached_pic": 1},
+                },
+                {
+                    "codec_type": "video",
+                    "width": 600,
+                    "height": 600,
+                    "disposition": {"attached_pic": "1"},
+                },
+                {
+                    "codec_type": "video",
+                    "width": 600,
+                    "height": 600,
+                    "disposition": {"attached_pic": True},
+                },
+            ],
+        }
+        active = processor._active_video_streams(metadata)
+        self.assertEqual(len(active), 1)
+        self.assertEqual((active[0]["width"], active[0]["height"]), (1280, 720))
+
     def test_primary_video_stream_rejects_ambiguous_active_streams(self):
         metadata = {
             "streams": [
