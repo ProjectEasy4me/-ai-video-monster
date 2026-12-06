@@ -116,3 +116,8 @@ Das konfigurierte Zeitlimit umfasst jetzt auch das Absenden des Text-zu-Video-Au
 ### Agnes-Ausgabe mit genau einer Videospur
 
 Text-zu-Video akzeptiert ein generiertes Artefakt nur mit genau einem Videostream. Dateien mit fehlendem oder mehreren Videostreams werden abgewiesen; das unbrauchbare Artefakt wird beim Fehlerpfad entfernt, bevor der Job zur Auslieferung gelangt.
+
+
+### Frühe Dateitypprüfung beim Agnes-Download
+
+Der Download prüft den deklarierten MIME-Typ bereits vor dem Lesen des Antwortinhalts. Explizit nicht passende Typen wie PDF, ZIP, Bilder oder Audio werden sofort verworfen, statt bis zu 512 MB unnötig herunterzuladen. Video-MIME-Typen sowie übliche generische CDN-Binärtypen bleiben zulässig; die anschließende FFprobe-Prüfung bleibt weiterhin erforderlich.
