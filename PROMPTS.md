@@ -4,7 +4,7 @@ Diese Anleitung beschreibt die aktuell lokal unterstützten Bearbeitungen. Schre
 
 ## Szenen-Analyse im Telegram-Bot
 
-Sende ein Video und starte `/analyze`, um deutliche Bildwechsel lokal zu erkennen. Optional kannst du einen Empfindlichkeitswert angeben, zum Beispiel `/analyze 0.45` (erlaubt: `0.05` bis `0.95`, Standard: `0.30`). Die Antwort enthält Schnittzeitpunkte, Szenen-Intervalle, Vorschaubilder und einen chronologischen TikTok-Schnittvorschlag im Format 9:16 / 1080x1920 / 30 FPS. Die erste Szene wird als kurzer Hook vorgeschlagen, weitere Szenen als schnelle Beats. Die Analyse verbraucht keinen Agnes-Aufruf und lässt das Video für deinen anschließenden Bearbeitungs-Prompt vorgemerkt.
+Sende ein Video und starte `/analyze`, um deutliche Bildwechsel lokal zu erkennen. Optional kannst du einen Empfindlichkeitswert angeben, zum Beispiel `/analyze 0.45` (erlaubt: `0.05` bis `0.95`, Standard: `0.30`). Die Antwort enthält Schnittzeitpunkte, eine nummerierte Liste aller Szenen-Intervalle mit Start-/Endzeiten, Vorschaubilder und einen chronologischen TikTok-Schnittvorschlag im Format 9:16 / 1080x1920 / 30 FPS. Die erste Szene wird als kurzer Hook vorgeschlagen, weitere Szenen als schnelle Beats. Die Analyse verbraucht keinen Agnes-Aufruf und lässt das Video für deinen anschließenden Bearbeitungs-Prompt vorgemerkt.
 
 Die Erkennung basiert auf FFmpeg-Bildunterschieden. Sie ist keine semantische KI-Szenenerkennung und kann je nach Bewegung, Lichtwechsel und Bildinhalt auch visuell auffällige Wechsel melden, die kein tatsächlicher Schnitt sind. Die Vorschau-Erstellung ist auf 20 Szenen begrenzt. Der Schnittplan ist eine editierbare Empfehlung und rendert noch keine fertige TikTok-Datei.
 ## Ausgabeformate und Auflösung
