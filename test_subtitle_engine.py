@@ -1,0 +1,88 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from engines.subtitle_engine import build_ass, parse_srt, write_ass
+
+
+SRT = """1
+00:00:00,250 --> 00:00:01,800
+Hello {\\an8} world
+
+2
+00:00:01,900 --> 00:00:02,800
+Second line
+"""
+
+
+class SRTParserTests(unittest.TestCase):
+    def test_parses_utf8_and_normalizes_milliseconds(self):
+        cues = parse_srt(SRT.encode("utf-8"))
+        self.assertEqual(len(cues), 2)
+        self.assertEqual(cues[0].start_ms, 250)
+        self.assertEqual(cues[0].end_ms, 1800)
+        self.assertIn("｛", cues[0].text)
+
+    def test_accepts_utf16_bom(self):
+        self.assertEqual(len(parse_srt(SRT.encode("utf-16"))), 2)
+
+    def test_rejects_overlapping_or_reversed_cues(self):
+        with self.assertRaisesRegex(ValueError, "überlappen"):
+            parse_srt("1\n00:00:00,000 --> 00:00:02,000\nA\n\n2\n00:00:01,000 --> 00:00:03,000\nB")
+        with self.assertRaises(ValueError):
+            parse_srt("1\n00:00:02,000 --> 00:00:01,000\nA")
+
+    def test_rejects_oversized_and_too_many_cues(self):
+        with self.assertRaisesRegex(ValueError, "1 MiB"):
+            parse_srt("x" * (1024 * 1024 + 1))
+        many = "\n\n".join(
+            f"{i}\n00:00:{i // 60:02d},{(i % 60) * 10:03d} --> 00:00:{i // 60:02d},{(i % 60) * 10 + 5:03d}\nX"
+            for i in range(501)
+        )
+        with self.assertRaisesRegex(ValueError, "500"):
+            parse_srt(many)
+
+    def test_rejects_invalid_timestamp_and_empty_cue(self):
+        with self.assertRaises(ValueError):
+            parse_srt("1\n00:99:00,000 --> 00:99:01,000\nX")
+        with self.assertRaises(ValueError):
+            parse_srt("1\n00:00:00,000 --> 00:00:01,000\n")
+
+
+class ASSTests(unittest.TestCase):
+    def test_generates_allowlisted_tiktok_style_with_animation_and_position(self):
+        ass = build_ass(SRT, style="bold", position="top", animation="pop", language="de")
+        self.assertIn("Style: Default,DejaVu Sans,72", ass)
+        self.assertIn(r"{\fscx85\fscy85\t(0,120,\fscx100\fscy100)}", ass)
+        self.assertIn(",8,60,60,190,1", ass)
+        self.assertIn(",de,0,0,0,,", ass)
+        self.assertNotIn(r"{\an8}", ass)
+
+    def test_rejects_unknown_style_position_animation_and_language(self):
+        for options in (
+            {"style": "custom"},
+            {"position": "outside"},
+            {"animation": "execute"},
+            {"language": "de;malicious"},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                build_ass(SRT, **options)
+
+    def test_writes_srt_to_ass_and_rejects_symlink_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, target = root / "captions.srt", root / "captions.ass"
+            source.write_text(SRT, encoding="utf-8")
+            self.assertEqual(write_ass(source, target), target)
+            self.assertIn("[Events]", target.read_text(encoding="utf-8"))
+            link = root / "link.srt"
+            try:
+                link.symlink_to(source)
+            except OSError:
+                self.skipTest("Symlinks are not supported")
+            with self.assertRaisesRegex(ValueError, "reguläre"):
+                write_ass(link, root / "link.ass")
+
+
+if __name__ == "__main__":
+    unittest.main()
