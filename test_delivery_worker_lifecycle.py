@@ -20,6 +20,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_subprocess_shutdown_escalates_to_kill_after_grace_period(self):
         state = {"terminated": False, "killed": False, "waits": 0}
+        exited = asyncio.Event()
 
         class StubbornProcess:
             def terminate(self):
@@ -27,15 +28,15 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             def kill(self):
                 state["killed"] = True
+                exited.set()
 
             async def wait(self):
                 state["waits"] += 1
-                if not state["killed"]:
-                    await asyncio.Event().wait()
+                await exited.wait()
                 return 0
 
         async def force_grace_timeout(awaitable, timeout):
-            awaitable.close()
+            awaitable.cancel()
             raise asyncio.TimeoutError
 
         with patch(
