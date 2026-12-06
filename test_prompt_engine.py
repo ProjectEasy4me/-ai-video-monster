@@ -1996,6 +1996,10 @@ class PromptEngineTests(unittest.TestCase):
             ("Music to 125 percent", "volume=1.25"),
             ("Audio auf 0%", "volume=0"),
             ("Ton auf 100 Prozent", "volume=1"),
+            ("Hintergrundmusik auf 70%", "volume=0.7"),
+            ("Musiklautstärke auf 80%", "volume=0.8"),
+            ("Music Volume to 120 percent", "volume=1.2"),
+            ("Audio Volume auf 90%", "volume=0.9"),
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
@@ -2009,7 +2013,7 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertTrue(any("0 und 200" in item or "zwischen 0 und 200" in item
                                    for item in result["unsupported"]))
 
-        decimal = parse_prompt("Musik auf 80,5 Prozent")
+        decimal = parse_prompt("Musiklautstärke auf 80,5 Prozent")
         self.assertEqual(decimal["status"], "unsupported")
         self.assertTrue(any("ganze Prozentzahl" in item for item in decimal["unsupported"]))
 
