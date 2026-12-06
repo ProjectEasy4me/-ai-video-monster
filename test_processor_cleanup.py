@@ -965,5 +965,48 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                     os.environ["AGNES_API_KEY"] = old_key
 
 
+    async def test_t2v_rejects_multiple_video_streams_and_cleans_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            old_paid = os.environ.get("AGNES_ALLOW_PAID")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+            os.environ["AGNES_ALLOW_PAID"] = "true"
+
+            async def fake_generation(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.write_bytes(b"mock-generated-video")
+                return str(output)
+
+            metadata = {
+                "streams": [
+                    {"codec_type": "video", "width": 1280, "height": 720},
+                    {"codec_type": "video", "width": 1280, "height": 720},
+                ],
+                "format": {"duration": "8.0", "format_name": "mp4"},
+            }
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(processor, "probe_video", return_value=metadata), patch.object(
+                    agnes, "generate_video", side_effect=fake_generation
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "unerwartete Anzahl"):
+                        await processor.process_video_job({
+                            "id": "t2v-multiple-video-streams",
+                            "prompt": "Erstelle ein Video im Querformat 16:9",
+                            "input_path": "",
+                        })
+                self.assertEqual(list(Path(directory).glob("*.mp4")), [])
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+                if old_paid is None:
+                    os.environ.pop("AGNES_ALLOW_PAID", None)
+                else:
+                    os.environ["AGNES_ALLOW_PAID"] = old_paid
+
+
 if __name__ == "__main__":
     unittest.main()
