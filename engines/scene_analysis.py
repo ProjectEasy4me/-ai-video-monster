@@ -676,15 +676,15 @@ async def export_tiktok_video(
             raise ValueError("Untertitel müssen eine reguläre SRT-Datei sein.")
         if subtitle_source.stat().st_size > 1 * 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
-        from engines.subtitle_engine import build_ass, parse_srt
+        from engines.subtitle_engine import build_ass, remap_srt_to_timeline
         subtitle_bytes = subtitle_source.read_bytes()
-        cues = parse_srt(subtitle_bytes)
-        if cues[-1].end_ms > round(expected_output_duration * 1000) + 100:
-            raise ValueError("Die Untertitel reichen über die TikTok-Ausgabelänge hinaus.")
+        timeline_srt = remap_srt_to_timeline(
+            subtitle_bytes, selections, transition_seconds
+        )
         subtitle_ass = output_raw.parent / f"{output_raw.stem}.{uuid.uuid4().hex}.subtitles.ass"
         subtitle_ass.write_text(
             build_ass(
-                subtitle_bytes, style=subtitle_style,
+                timeline_srt, style=subtitle_style,
                 position=subtitle_position, animation=subtitle_animation,
                 language=subtitle_language,
             ), encoding="utf-8"
