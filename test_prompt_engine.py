@@ -1990,5 +1990,39 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("Ton leiser", result["recognized"])
 
 
+    def test_explicit_music_and_audio_percentage_levels_and_validation(self):
+        for prompt, expected in (
+            ("Musik auf 80 Prozent", "volume=0.8"),
+            ("Music to 125 percent", "volume=1.25"),
+            ("Audio auf 0%", "volume=0"),
+            ("Ton auf 100 Prozent", "volume=1"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+
+        for prompt in ("Musik auf 201 Prozent", "Audio auf 250 percent"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertTrue(any("0 und 200" in item or "zwischen 0 und 200" in item
+                                   for item in result["unsupported"]))
+
+        decimal = parse_prompt("Musik auf 80,5 Prozent")
+        self.assertEqual(decimal["status"], "partial")
+        self.assertTrue(any("ganze Prozentzahl" in item for item in decimal["unsupported"]))
+
+    def test_explicit_music_percentage_conflicts_with_mute_and_relative_volume(self):
+        muted = parse_prompt("Ton entfernen und Musik auf 80 Prozent")
+        self.assertEqual(muted["status"], "partial")
+        self.assertEqual(muted["audio_filters"], [])
+        self.assertTrue(any("gleichzeitig" in item for item in muted["unsupported"]))
+
+        conflict = parse_prompt("Musik auf 80 Prozent und lauter")
+        self.assertEqual(conflict["status"], "partial")
+        self.assertTrue(any("relative Lautstärkeänderung" in item for item in conflict["unsupported"]))
+
+
 if __name__ == "__main__":
     unittest.main()
