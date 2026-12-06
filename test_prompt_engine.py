@@ -526,7 +526,7 @@ class PromptEngineTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertIn("volume=1.5", result["audio_filters"])
-        for prompt in ("Lautstärke nicht erhöhen", "Ton nie verstärken", "Audio nicht anheben"):
+        for prompt in ("Lautstärke nicht erhöhen", "Ton nie verstärken", "Audio nicht anheben", "Ton nicht hochdrehen", "Lautstärke nie hochregeln", "Audio nicht runterdrehen", "Ton nicht herunterdrehen"):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertNotIn("volume=1.5", result["audio_filters"])
