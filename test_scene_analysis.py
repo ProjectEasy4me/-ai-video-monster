@@ -301,6 +301,16 @@ class TikTokPlanConfigurationTests(unittest.TestCase):
         self.assertGreater(plan["selections"][0]["hook_score"], 0)
         self.assertIn("keine semantische", plan["note"])
 
+    def test_long_target_duration_is_distributed_across_configured_scenes(self):
+        segments = scene_analysis.build_scene_segments(
+            60.0, [6.0, 12.0, 18.0, 24.0, 30.0, 36.0, 42.0, 48.0, 54.0]
+        )
+        plan = scene_analysis.build_tiktok_cut_plan(
+            segments, max_scenes=10, target_duration_seconds=60.0
+        )
+        self.assertEqual(plan["scene_count"], 10)
+        self.assertEqual(plan["target_duration_seconds"], 60.0)
+
     def test_auto_resolution_uses_free_storage_budget(self):
         low = scene_analysis.build_tiktok_cut_plan(
             self.segments, resolution="auto", available_bytes=128 * 1024 * 1024
