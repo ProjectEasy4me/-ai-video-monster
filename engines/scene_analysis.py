@@ -678,8 +678,8 @@ async def export_tiktok_video(
     if subtitle_path is not None:
         subtitle_source = Path(subtitle_path)
         if (subtitle_source.is_symlink() or not subtitle_source.is_file()
-                or subtitle_source.suffix.lower() != ".srt"):
-            raise ValueError("Untertitel müssen eine reguläre SRT-Datei sein.")
+                or subtitle_source.suffix.lower() not in (".srt", ".vtt")):
+            raise ValueError("Untertitel müssen eine reguläre SRT- oder WebVTT-Datei sein.")
         if subtitle_source.stat().st_size > 1 * 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
         from engines.subtitle_engine import (
