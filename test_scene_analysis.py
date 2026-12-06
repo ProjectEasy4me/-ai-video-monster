@@ -345,7 +345,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             streams.append({"codec_type": "audio", "sample_rate": "48000"})
         return {
             "streams": streams,
-            "format": {"duration": "5.14", "format_name": "mov,mp4,m4a"},
+            "format": {"duration": "5.64", "format_name": "mov,mp4,m4a"},
         }
 
     async def test_renders_validated_portrait_mp4_with_audio_and_atomic_publish(self):
@@ -382,7 +382,7 @@ class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
             graph = command[command.index("-filter_complex") + 1]
             self.assertIn("xfade=transition=fade", graph)
             self.assertIn("acrossfade=d=0.180", graph)
-            self.assertIn("atrim=start=0.000:end=1.500", graph)
+            self.assertIn("atrim=start=0.000:end=2.000", graph)
             self.assertIn("-c:a", command)
             self.assertEqual(run.await_args.kwargs["timeout"], 900.0)
 
