@@ -469,10 +469,21 @@ async def export_tiktok_video(
 
     if not isinstance(plan, dict) or (
         plan.get("format") != "9:16"
-        or plan.get("resolution") != "1080x1920"
+        or plan.get("resolution") not in ("720x1280", "1080x1920")
         or plan.get("fps") != 30
     ):
         raise ValueError("Der Schnittplan hat kein unterstütztes TikTok-Zielformat.")
+    width, height = (720, 1280) if plan["resolution"] == "720x1280" else (1080, 1920)
+    video_bitrate = "5M" if width == 720 else "8M"
+    transition_seconds = plan.get("transition_seconds", 0.18)
+    if (
+        isinstance(transition_seconds, bool)
+        or not isinstance(transition_seconds, (int, float))
+        or not math.isfinite(float(transition_seconds))
+        or not 0 <= float(transition_seconds) <= 0.5
+    ):
+        raise ValueError("Die TikTok-Übergangsdauer ist ungültig.")
+    transition_seconds = float(transition_seconds)
     selections = plan.get("selections")
     if not isinstance(selections, list) or not 1 <= len(selections) <= MAX_TIKTOK_PLAN_SCENES:
         raise ValueError("Der Schnittplan muss 1 bis 10 Szenen enthalten.")
@@ -505,7 +516,6 @@ async def export_tiktok_video(
         )
 
     normalized: list[tuple[float, float]] = []
-    previous_source_end = -0.001
     expected_timeline_start = 0.0
     for selection in selections:
         if not isinstance(selection, dict):
@@ -525,13 +535,11 @@ async def export_tiktok_video(
         if (
             start < 0 or end <= start or end > source_duration + 0.05
             or duration <= 0 or abs((end - start) - duration) > 0.02
-            or start < previous_source_end - 0.001
             or abs(timeline_start - expected_timeline_start) > 0.02
             or abs((timeline_end - timeline_start) - duration) > 0.02
         ):
             raise ValueError("Der TikTok-Schnittplan enthält überlappende oder inkonsistente Schnitte.")
         normalized.append((start, min(end, source_duration)))
-        previous_source_end = end
         expected_timeline_start = timeline_end
 
     plan_duration = plan.get("target_duration_seconds")
@@ -555,12 +563,13 @@ async def export_tiktok_video(
         f"{output.stem}.{uuid.uuid4().hex}.processing.mp4"
     )
     filters: list[str] = []
+    clip_durations = [end - start for start, end in normalized]
     for index, (start, end) in enumerate(normalized):
         filters.append(
             f"[0:v:0]trim=start={start:.3f}:end={end:.3f},"
             "setpts=PTS-STARTPTS,"
-            "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},setsar=1,fps=30,format=yuv420p"
             f"[v{index}]"
         )
         if audio_streams:
@@ -569,14 +578,74 @@ async def export_tiktok_video(
                 "asetpts=PTS-STARTPTS,aresample=48000"
                 f"[a{index}]"
             )
-    concat_inputs = "".join(
-        f"[v{index}]" + (f"[a{index}]" if audio_streams else "")
-        for index in range(len(normalized))
+
+    if len(normalized) == 1:
+        duration = clip_durations[0]
+        if transition_seconds > 0:
+            fade_length = min(transition_seconds, duration / 3)
+            filters.append(
+                f"[v0]fade=t=in:st=0:d={fade_length:.3f},"
+                f"fade=t=out:st={max(0.0, duration - fade_length):.3f}:d={fade_length:.3f}[vout]"
+            )
+            if audio_streams:
+                filters.append(
+                    f"[a0]afade=t=in:st=0:d={fade_length:.3f},"
+                    f"afade=t=out:st={max(0.0, duration - fade_length):.3f}:d={fade_length:.3f}[aout]"
+                )
+        else:
+            filters.append("[v0]null[vout]")
+            if audio_streams:
+                filters.append("[a0]anull[aout]")
+    else:
+        previous_video = "v0"
+        previous_audio = "a0"
+        accumulated = clip_durations[0]
+        for index in range(1, len(normalized)):
+            overlap = min(transition_seconds, clip_durations[index - 1] / 3, clip_durations[index] / 3)
+            if overlap <= 0:
+                filters.append(
+                    f"[{previous_video}][v{index}]concat=n=2:v=1:a=0[vx{index}]"
+                )
+                next_video = f"vx{index}"
+            else:
+                offset = max(0.0, accumulated - overlap)
+                filters.append(
+                    f"[{previous_video}][v{index}]xfade=transition=fade:"
+                    f"duration={overlap:.3f}:offset={offset:.3f}[vx{index}]"
+                )
+                next_video = f"vx{index}"
+            if audio_streams:
+                if overlap <= 0:
+                    filters.append(
+                        f"[{previous_audio}][a{index}]concat=n=2:v=0:a=1[ax{index}]"
+                    )
+                else:
+                    filters.append(
+                        f"[{previous_audio}][a{index}]acrossfade=d={overlap:.3f}:"
+                        "c1=tri:c2=tri"
+                        f"[ax{index}]"
+                    )
+                previous_audio = f"ax{index}"
+            previous_video = next_video
+            accumulated += clip_durations[index] - overlap
+
+        final_duration = accumulated
+        fade_length = min(0.20, final_duration / 10)
+        filters.append(
+            f"[{previous_video}]fade=t=out:st={max(0.0, final_duration - fade_length):.3f}:"
+            f"d={fade_length:.3f}[vout]"
+        )
+        if audio_streams:
+            filters.append(
+                f"[{previous_audio}]afade=t=out:st={max(0.0, final_duration - fade_length):.3f}:"
+                f"d={fade_length:.3f}[aout]"
+            )
+
+    expected_output_duration = expected_timeline_start - (
+        transition_seconds * (len(normalized) - 1)
     )
-    filters.append(
-        f"{concat_inputs}concat=n={len(normalized)}:v=1:a={1 if audio_streams else 0}"
-        f"[vout]" + ("[aout]" if audio_streams else "")
-    )
+    if expected_output_duration <= 0:
+        raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
     command = [
         FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source_raw.resolve()),
@@ -584,14 +653,14 @@ async def export_tiktok_video(
         "-map", "[vout]",
     ]
     if audio_streams:
-        command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"])
+        command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "128k" if width == 720 else "160k", "-ar", "48000"])
     else:
         command.append("-an")
     command.extend([
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-maxrate", "8M", "-bufsize", "16M",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21" if width == 720 else "20",
+        "-maxrate", video_bitrate, "-bufsize", "10M" if width == 720 else "16M",
         "-r", "30", "-fps_mode", "cfr", "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", "-t", f"{expected_timeline_start:.3f}",
+        "-movflags", "+faststart", "-t", f"{expected_output_duration:.3f}",
         "-f", "mp4", str(temporary),
     ])
 
@@ -620,8 +689,8 @@ async def export_tiktok_video(
         if len(rendered_video) != 1 or len(rendered_audio) != len(audio_streams):
             raise RuntimeError("Die TikTok-Ausgabe enthält unerwartete Medienstreams.")
         video = rendered_video[0]
-        if video.get("width") != 1080 or video.get("height") != 1920:
-            raise RuntimeError("Die TikTok-Ausgabe hat nicht die Auflösung 1080x1920.")
+        if video.get("width") != width or video.get("height") != height:
+            raise RuntimeError("Die TikTok-Ausgabe hat nicht die geplante Hochformatauflösung.")
         raw_rate = video.get("avg_frame_rate")
         if raw_rate is not None:
             try:
@@ -637,7 +706,7 @@ async def export_tiktok_video(
         duration_tolerance = max(0.25, expected_timeline_start * 0.03)
         if (
             not math.isfinite(rendered_duration)
-            or abs(rendered_duration - expected_timeline_start) > duration_tolerance
+            or abs(rendered_duration - expected_output_duration) > duration_tolerance
         ):
             raise RuntimeError("Die Laufzeit der TikTok-Ausgabe stimmt nicht mit dem Schnittplan überein.")
         if "duration" in video:
@@ -670,8 +739,8 @@ async def export_tiktok_video(
             "output_path": str(output),
             "size_bytes": output.stat().st_size,
             "duration_seconds": round(rendered_duration, 3),
-            "width": 1080,
-            "height": 1920,
+            "width": width,
+            "height": height,
             "fps": 30,
             "audio": bool(audio_streams),
             "segments": len(normalized),
