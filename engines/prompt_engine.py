@@ -663,32 +663,54 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Channel-scoped wording must not accidentally apply a video-only
     # duration to audio (or vice versa). Generic "fade out in 2 seconds"
     # still intentionally applies to whichever channels are requested.
-    # Accept both channel-first ("Video 3 Sekunden ausblenden") and
-    # effect-first ("Video fade-out in 3 seconds") duration wording.
+    # Parse channel-scoped fade-in and fade-out durations in either order.
+    # Examples: "Video 3 Sekunden ausblenden" and "video fade-out in 3 seconds".
     scoped_video_fade = re.search(
-        r"\bvideo\s+(?:fade[- ]?(?:in|out)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+(?:ausblend(?:en|ung)|einblend(?:en|ung))\b)",
+        r"\bvideo\s+(?:fade[- ]?out\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+ausblend(?:en|ung)\b)",
         text,
     )
     scoped_audio_fade = re.search(
-        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?(?:in|out)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+(?:ausblend(?:en|ung)|einblend(?:en|ung))\b)",
+        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?out\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+ausblend(?:en|ung)\b)",
         text,
     )
-    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
+    scoped_video_fade_in = re.search(
+        r"\bvideo\s+(?:fade[- ]?in\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+einblend(?:en|ung)\b)",
+        text,
+    )
+    scoped_audio_fade_in = re.search(
+        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?in\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+einblend(?:en|ung)\b)",
+        text,
+    )
+    def _fade_seconds(match):
+        return int(next(group for group in match.groups() if group is not None))
+
+    scoped_fade_present = bool(
+        scoped_video_fade or scoped_audio_fade
+        or scoped_video_fade_in or scoped_audio_fade_in
+    )
     video_fade_duration = (
-        int(next(group for group in scoped_video_fade.groups() if group is not None))
-        if scoped_video_fade else (1 if scoped_fade_present else fade_duration)
+        _fade_seconds(scoped_video_fade) if scoped_video_fade
+        else (1 if scoped_fade_present else fade_duration)
     )
     audio_fade_duration = (
-        int(next(group for group in scoped_audio_fade.groups() if group is not None))
-        if scoped_audio_fade else (1 if scoped_fade_present else fade_duration)
+        _fade_seconds(scoped_audio_fade) if scoped_audio_fade
+        else (1 if scoped_fade_present else fade_duration)
     )
-    scoped_video_duration = scoped_video_fade
-    scoped_audio_duration = scoped_audio_fade
+    video_fade_in_duration = (
+        _fade_seconds(scoped_video_fade_in) if scoped_video_fade_in
+        else (1 if scoped_fade_present else fade_duration)
+    )
+    audio_fade_in_duration = (
+        _fade_seconds(scoped_audio_fade_in) if scoped_audio_fade_in
+        else (1 if scoped_fade_present else fade_duration)
+    )
+    scoped_video_duration = scoped_video_fade or scoped_video_fade_in
+    scoped_audio_duration = scoped_audio_fade or scoped_audio_fade_in
     independent_channel_fades = bool(
         scoped_video_duration
         and scoped_audio_duration
         and requested_fade_seconds
-        == {int(scoped_video_duration.group(1)), int(scoped_audio_duration.group(1))}
+        == {_fade_seconds(scoped_video_duration), _fade_seconds(scoped_audio_duration)}
     )
     if len(requested_fade_seconds) > 1 and not independent_channel_fades:
         unsupported.append("Mehrere unterschiedliche Fade-Dauern sind widersprüchlich")
@@ -700,7 +722,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Widersprüchliche Audio-Fades erkannt")
     else:
         if audio_fade_requested:
-            duration = int(scoped_audio_fade_in.group(1)) if scoped_audio_fade_in else (1 if scoped_fade_present else fade_duration)
+            duration = audio_fade_in_duration
             if not 1 <= duration <= 5:
                 unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
             else:
@@ -713,7 +735,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Widersprüchliche Video-Fades erkannt")
     else:
         if video_fade_in_requested:
-            duration = int(scoped_video_fade_in.group(1)) if scoped_video_fade_in else (1 if scoped_fade_present else fade_duration)
+            duration = video_fade_in_duration
             if not 1 <= duration <= 5:
                 unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
             else:
