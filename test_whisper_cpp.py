@@ -43,7 +43,7 @@ class WhisperCppJsonTests(unittest.TestCase):
             async def fake_faster(*args, **kwargs):
                 return expected
             with patch.dict("os.environ", {"MONSTER_WHISPER_MODEL": str(faster_model)}), patch(
-                "engines.whisper_cpp.transcribe_local_words", side_effect=fake_faster, create=True
+                "engines.speech_alignment.transcribe_local_words", side_effect=fake_faster
             ):
                 # Force CLI lookup failure without invoking FFmpeg or a model.
                 with patch("engines.whisper_cpp.shutil.which", return_value=None):
