@@ -81,7 +81,7 @@ One two three
 """,
             animation="none",
         )
-        durations = [int(value) for value in __import__("re").findall(r"\\kf(\\d+)", ass)]
+        durations = [int(value) for value in __import__("re").findall(r"\\kf(\d+)", ass)]
         self.assertEqual(sum(durations), 5)
 
     def test_accepts_webvtt_minute_timestamp_and_skips_notes(self):
