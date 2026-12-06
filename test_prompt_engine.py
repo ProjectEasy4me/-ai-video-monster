@@ -1743,6 +1743,13 @@ class PromptEngineTests(unittest.TestCase):
                 result = parse_prompt(prompt)
                 self.assertIn("Echo- oder Hallentfernung", result["unsupported"])
 
+    def test_echo_preset_accepts_action_before_effect(self):
+        for prompt in ("Add echo", "Apply reverb", "Füge einen Hall hinzu", "Create echo"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+
     def test_fixed_echo_preset_is_allowlisted_and_recognized(self):
         for prompt in ("Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo"):
             with self.subTest(prompt=prompt):
