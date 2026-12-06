@@ -18,7 +18,7 @@ Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PR
 
 Die Szenen-Analyse erkennt harte Bildwechsel lokal anhand des FFmpeg-Scene-Scores. Sie benötigt keine Agnes- oder andere KI-API und liefert Zeitstempel für erkannte Schnitte. Unterstützt werden reguläre Videodateien mit genau einer aktiven Videospur und einer Dauer von höchstens zehn Minuten; eingebettetes Cover-Art wird ignoriert. Der Schwellenwert liegt zwischen `0.05` und `0.95`, standardmäßig bei `0.30`.
 
-Aufruf im Telegram-Bot: Sende ein Video und starte `/analyze` (optional mit `/analyze 0.45`). Der Bot segmentiert die Aufnahme anhand erkannter Schnittpunkte, listet alle Szenen-Intervalle mit Start und Ende auf, erzeugt Szenen-Vorschaubilder und sendet einen chronologischen TikTok-Schnittvorschlag (9:16, 1080x1920, 30 FPS). Das vorgemerkte Video bleibt für deinen normalen Bearbeitungs-Prompt erhalten; es wird kein Bearbeitungsauftrag angelegt.
+Aufruf im Telegram-Bot: Sende ein Video und starte `/analyze` (optional mit `/analyze 0.45`). Der Bot segmentiert die Aufnahme anhand erkannter Schnittpunkte, listet alle Szenen-Intervalle mit Start und Ende auf, erzeugt Szenen-Vorschaubilder und erstellt einen chronologischen TikTok-Schnittplan (9:16, 1080x1920, 30 FPS). Anschließend rendert FFmpeg daraus automatisch eine echte MP4-Datei mit den ausgewählten Segmenten, übernimmt eine vorhandene Audiospur und sendet das fertige Video im Telegram-Chat. Der Export ist auf 45 MiB begrenzt; vor der Veröffentlichung werden Auflösung, Bildrate, Laufzeit, Streams und Dateigröße geprüft. Das Original bleibt für deinen normalen Bearbeitungs-Prompt vorgemerkt.
 
 Aufruf aus Python:
 
@@ -29,7 +29,7 @@ report = await analyze_scenes("videos/input.mp4")
 print(report["scene_changes_seconds"])
 ```
 
-Das Ergebnis enthält Videodauer, Schwellenwert, erkannte Schnittzeitpunkte, Szenen-Intervalle und Vorschaubilder. Der TikTok-Plan schlägt einen kurzen Hook und anschließend schnelle Szenen im Originalablauf vor. Es handelt sich um eine lokale technische Schnittanalyse, nicht um semantisches KI-Verständnis des Bildinhalts oder ein fertig gerendertes TikTok. Für die Telegram-Vorschauen werden maximal 20 Szenen erzeugt.
+Das Ergebnis enthält Videodauer, Schwellenwert, erkannte Schnittzeitpunkte, Szenen-Intervalle und Vorschaubilder. Der TikTok-Plan schlägt einen kurzen Hook und anschließend schnelle Szenen im Originalablauf vor. Es handelt sich um eine lokale technische Schnittanalyse, nicht um semantisches KI-Verständnis des Bildinhalts. Für die Telegram-Vorschauen werden maximal 20 Szenen erzeugt; der TikTok-Schnittplan wählt bis zu zehn davon aus.
 
 ## Installation (Termux)
 
