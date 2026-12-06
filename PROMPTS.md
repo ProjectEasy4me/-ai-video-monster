@@ -75,3 +75,8 @@ Bei Render-Aufträgen mit Schnitt oder Geschwindigkeitsänderung wird die erwart
 ### Prüfung der Audio-Entfernung
 
 Wenn ein Auftrag das Entfernen der Tonspur verlangt, kontrolliert die Render-Nachprüfung die tatsächlichen ffprobe-Streams. Eine Datei, die trotz dieser Anforderung noch eine Audiospur enthält, wird nicht als erfolgreiches Ergebnis ausgeliefert.
+
+
+### Audio-Spur im Renderer absichern
+
+Die Render-Schnittstelle kann jetzt optional die erwartete Audio-Spur vorgegeben bekommen. Wenn ein Eingabeclip Ton enthält und dieser nicht entfernt werden soll, muss die fertige Datei weiterhin eine Audiospur enthalten. Bei ausdrücklich stummen Ausgaben darf keine Audiospur auftauchen. Die Prüfung findet vor der Freigabe der temporären Datei statt; ungültige Ergebnisse werden verworfen.
