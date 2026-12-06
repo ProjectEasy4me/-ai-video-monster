@@ -136,3 +136,8 @@ Wenn FFprobe eine durchschnittliche Bildrate ausweist, wird sie als rationale Za
 ### Vollständige HTTP-Antwort beim Agnes-Video-Download
 
 Der Video-Download akzeptiert nur HTTP 200. Eine partielle HTTP-206-Antwort wird bereits vor dem Lesen des Bodys verworfen, da ohne angeforderte Byte-Range kein vollständiges Video garantiert ist. So kann auch eine in sich konsistente, aber nur teilweise gelieferte Datei nicht versehentlich als fertiges Artefakt veröffentlicht werden.
+
+
+### Eindeutiger MIME-Typ bei Agnes-Downloads
+
+Der Download weist Antworten mit mehrfach vorhandenen Content-Type-Headern zurück. So kann eine widersprüchliche MIME-Deklaration nicht je nach HTTP-Parser unterschiedlich interpretiert werden und die frühe Prüfung auf Videodaten umgehen. Die Ablehnung erfolgt vor dem Lesen des Antwortinhalts.
