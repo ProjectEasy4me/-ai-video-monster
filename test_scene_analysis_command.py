@@ -180,6 +180,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                 bot=SimpleNamespace(
                     send_photo=AsyncMock(),
                     send_media_group=AsyncMock(),
+                    send_video=AsyncMock(),
                 ),
             )
             report = {
@@ -219,6 +220,55 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(context.bot.send_photo.await_args.kwargs["chat_id"], 12345)
             self.assertEqual(context.user_data["video_path"], str(source))
             context.bot.send_video.assert_awaited_once()
+
+
+    async def test_reports_render_failure_without_losing_scene_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(
+                user_data={"video_path": str(source)},
+                args=[],
+                bot=SimpleNamespace(
+                    send_photo=AsyncMock(),
+                    send_media_group=AsyncMock(),
+                    send_video=AsyncMock(),
+                ),
+            )
+            report = {
+                "duration_seconds": 4.0, "threshold": 0.3,
+                "scene_changes_seconds": [], "scene_count": 0,
+            }
+            plan = {
+                "format": "9:16", "resolution": "1080x1920", "fps": 30,
+                "target_duration_seconds": 1.5, "scene_count": 1, "selections": [],
+            }
+            with patch.object(
+                bot, "analyze_scenes", new=AsyncMock(return_value=report)
+            ), patch.object(
+                bot, "create_scene_previews",
+                new=AsyncMock(return_value={
+                    "previews": [], "segments": [{
+                        "index": 1, "start_seconds": 0.0,
+                        "end_seconds": 4.0, "duration_seconds": 4.0,
+                    }], "tiktok_plan": plan,
+                }),
+            ), patch.object(
+                bot, "format_tiktok_cut_plan", return_value="Schnittplan"
+            ), patch.object(
+                bot, "export_tiktok_video",
+                new=AsyncMock(side_effect=RuntimeError("encoder failed")),
+            ):
+                await bot.analyze_video(update, context)
+
+            self.assertIn("Szenen-Analyse abgeschlossen",
+                          message.status_message.edit_text.await_args.args[0])
+            self.assertIn("Rendering oder der Versand ist fehlgeschlagen",
+                          message.reply_text.await_args.args[0])
+            self.assertEqual(context.user_data["video_path"], str(source))
+            context.bot.send_video.assert_not_awaited()
 
 
 if __name__ == "__main__":
