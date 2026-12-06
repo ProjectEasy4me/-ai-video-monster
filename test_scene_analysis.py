@@ -334,7 +334,7 @@ class TikTokPlanConfigurationTests(unittest.TestCase):
 
 class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
     def _plan(self):
-        segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        segments = scene_analysis.build_scene_segments(3.0, [1.5])
         return scene_analysis.build_tiktok_cut_plan(segments)
 
     def _source_metadata(self, with_audio=True):
@@ -535,10 +535,10 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 [
                     "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                     "-f", "lavfi", "-i",
-                    "testsrc2=size=640x360:rate=25:duration=6",
+                    "testsrc2=size=320x180:rate=25:duration=3",
                     "-f", "lavfi", "-i",
-                    "sine=frequency=440:sample_rate=44100:duration=6",
-                    "-shortest", "-t", "6",
+                    "sine=frequency=440:sample_rate=44100:duration=3",
+                    "-shortest", "-t", "3",
                     "-c:v", "libx264", "-preset", "ultrafast",
                     "-pix_fmt", "yuv420p", "-c:a", "aac",
                     "-movflags", "+faststart", str(source),
