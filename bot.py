@@ -66,7 +66,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Schicke mir ein Video und beschreibe deinen gewünschten Edit.\n\n"
         + ai_video_help
         + "Dein Auftrag wird automatisch verarbeitet.\n\n"
-        "Mit /status siehst du deine letzten Aufträge.\n"
+        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
+        "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -97,7 +98,8 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "und 9:16, 16:9 oder 1:1. Ausdrücklich angeforderte Dauer und "
         "Auflösung werden übernommen; nicht unterstützte lokale Filter/FPS "
         "werden nicht stillschweigend ignoriert.\n"
-        "Mit /status siehst du deine Aufträge."
+        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
+        "Mit /health prüfst du den Systemstatus und freien Speicher."
     )
 
 
