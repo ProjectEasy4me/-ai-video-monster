@@ -361,6 +361,25 @@ class PromptEngineTests(unittest.TestCase):
             for item in result["video_filters"]
         ))
 
+    def test_180_rotation_plus_horizontal_mirror_normalizes_to_vertical(self):
+        result = parse_prompt("180 Grad drehen und horizontal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn("hflip", result["video_filters"])
+        self.assertEqual(result["video_filters"].count("vflip"), 1)
+
+    def test_180_rotation_plus_vertical_mirror_normalizes_to_horizontal(self):
+        result = parse_prompt("180 Grad drehen und vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["video_filters"].count("hflip"), 1)
+        self.assertNotIn("vflip", result["video_filters"])
+
+    def test_180_rotation_plus_both_mirror_axes_cancels_out(self):
+        result = parse_prompt("180 Grad drehen sowie horizontal und vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn("hflip", result["video_filters"])
+        self.assertNotIn("vflip", result["video_filters"])
+        self.assertTrue(any("zu keiner Drehung normalisiert" in item for item in result["recognized"]))
+
     def test_vertical_mirror_does_not_also_flip_horizontally(self):
         result = parse_prompt("Video vertikal spiegeln")
         self.assertIn("vflip", result["video_filters"])
