@@ -26,6 +26,7 @@ from engines.scene_analysis import (
     MAX_PREVIEW_SCENES,
     analyze_scenes,
     create_scene_previews,
+    export_tiktok_video,
     format_scene_report,
     format_scene_segments,
     format_tiktok_cut_plan,
@@ -165,6 +166,33 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             chat_id=message.chat_id,
                             media=media,
                         )
+
+            try:
+                render_path = Path(preview_dir) / "tiktok_final.mp4"
+                rendered = await export_tiktok_video(
+                    source, assets["tiktok_plan"], render_path
+                )
+                with open(rendered["output_path"], "rb") as rendered_file:
+                    await context.bot.send_video(
+                        chat_id=message.chat_id,
+                        video=rendered_file,
+                        supports_streaming=True,
+                        caption=(
+                            "🎬 Dein fertiges TikTok ist bereit · "
+                            f"{rendered['duration_seconds']:.1f}s · "
+                            f"{rendered['width']}×{rendered['height']} · "
+                            f"{rendered['size_bytes'] / (1024 * 1024):.1f} MiB"
+                        ),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("TikTok-Render oder Telegram-Zustellung fehlgeschlagen")
+                await message.reply_text(
+                    "Szenenliste, Vorschauen und Schnittplan sind fertig. "
+                    "Das TikTok-Rendering oder der Versand ist fehlgeschlagen; "
+                    "dein Originalvideo bleibt erhalten."
+                )
     except asyncio.CancelledError:
         raise
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
