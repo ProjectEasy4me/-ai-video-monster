@@ -606,11 +606,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # gelangen direkt in einen FFmpeg-Filtergraphen. Ohne Angabe bleibt 1s.
     fade_duration_matches = list(re.finditer(
         r"\b(\d{1,2})\s*(?:sekunden?|secs?|s)\s*(?:lang\s*)?"
-        r"(?:fade[- ]?out|ausblend(?:en|ung))\b"
-        r"|\b(?:fade[- ]?out|ausblend(?:en|ung))\s*(?:in\s*)?"
+        r"(?:fade[- ]?(?:in|out)|einblend(?:en|ung)|ausblend(?:en|ung))\b"
+        r"|\b(?:fade[- ]?(?:in|out)|einblend(?:en|ung)|ausblend(?:en|ung))\s*(?:in\s*)?"
         r"(\d{1,2})\s*(?:sekunden?|secs?|s)\b"
         r"|\b(?:video|ton|audio|sound)\s+(?:in\s*)?"
-        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\s+(?:einblend(?:en|ung)|ausblend(?:en|ung))\b",
         text,
     ))
     requested_fade_seconds = {
@@ -630,7 +630,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
         text,
     )
-    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
+    scoped_video_fade_in = re.search(
+        r"\bvideo\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+einblend(?:en|ung)\b",
+        text,
+    )
+    scoped_audio_fade_in = re.search(
+        r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+einblend(?:en|ung)\b",
+        text,
+    )
+    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade or scoped_video_fade_in or scoped_audio_fade_in)
     video_fade_duration = (
         int(scoped_video_fade.group(1)) if scoped_video_fade
         else (1 if scoped_fade_present else fade_duration)
@@ -648,14 +656,18 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     if len(requested_fade_seconds) > 1 and not independent_channel_fades:
         unsupported.append("Mehrere unterschiedliche Fade-out-Dauern sind widersprüchlich")
     elif any(value < 1 or value > 5 for value in requested_fade_seconds):
-        unsupported.append("Fade-out-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+        unsupported.append("Fade-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
 
     if audio_fade_requested and audio_fade_out_requested:
         unsupported.append("Widersprüchliche Ein- und Ausblendung des Tons")
         recognized.append("Widersprüchliche Audio-Fades erkannt")
     else:
         if audio_fade_requested:
-            add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
+            duration = int(scoped_audio_fade_in.group(1)) if scoped_audio_fade_in else (1 if scoped_fade_present else fade_duration)
+            if not 1 <= duration <= 5:
+                unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+            else:
+                add_audio("Audio-Fade-in", f"AUDIO_FADE_IN_{duration}S")
         if audio_fade_out_requested:
             add_audio("Audio-Fade-out", f"AUDIO_FADE_OUT_{audio_fade_duration}S")
 
@@ -664,7 +676,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Widersprüchliche Video-Fades erkannt")
     else:
         if video_fade_in_requested:
-            add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+            duration = int(scoped_video_fade_in.group(1)) if scoped_video_fade_in else (1 if scoped_fade_present else fade_duration)
+            if not 1 <= duration <= 5:
+                unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+            else:
+                add_video("Video-Fade-in", f"VIDEO_FADE_IN_{duration}S")
         if video_fade_out_requested:
             add_video("Video-Fade-out", f"VIDEO_FADE_OUT_{video_fade_duration}S")
 
