@@ -404,11 +404,12 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     try:
         cpu_threads = int(os.getenv("MONSTER_WHISPER_CPU_THREADS", "2"))
         status = await message.reply_text(
-            "🎙️ Lokale CPU-Worterkennung (INT8), Backend: {backend}. "
-            "Es werden keine externen APIs oder Modell-Downloads verwendet."
+            f"🎙️ Offline-Worterkennung auf CPU · Backend {backend}. Keine API/Downloads."
         )
-        result = await transcribe_local_words(
-            source, model_path, language=language, cpu_threads=cpu_threads
+        result = (
+            await transcribe_whisper_cpp(source, model_path, language=language or "de", cpu_threads=cpu_threads)
+            if backend == "cpp"
+            else await transcribe_local_words(source, model_path, language=language, cpu_threads=cpu_threads)
         )
         selected_language = language or context.user_data.get("subtitle_options", {}).get("language") or result.language
         if not re.fullmatch(r"[a-z]{2,3}", selected_language):
