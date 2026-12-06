@@ -1072,6 +1072,12 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("eq=brightness=-0.08", result["video_filters"])
         self.assertNotIn("eq=brightness=0.08", result["video_filters"])
 
+    def test_negated_grayscale_does_not_apply_monochrome_filter(self):
+        for prompt in ("Kein Schwarz-Weiß", "Nicht monochrom", "No grayscale", "Without black and white"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("hue=s=0", result["video_filters"])
+
     def test_conflicting_brightness_directions_are_rejected(self):
         result = parse_prompt("Video heller und danach dunkler machen")
         self.assertEqual(result["status"], "partial")
