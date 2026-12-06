@@ -94,3 +94,7 @@ Wenn ffprobe eine eigene Laufzeit für eine Audio-Ausgabespur meldet, wird sie m
 ### Laufzeitprüfung der Video-Ausgabespur
 
 Zusätzlich zur Container-Laufzeit prüft der Renderer jetzt auch die von ffprobe gemeldete Laufzeit jeder Video-Ausgabespur. So wird ein Clip verworfen, wenn die Datei insgesamt plausibel lang erscheint, der eigentliche Bildstream aber deutlich früher endet. Kleine Zeitstempelabweichungen durch Multiplexing bleiben innerhalb derselben begrenzten Toleranz erlaubt.
+
+### Eindeutige Video-Ausgabespur und sichere Ersetzung
+
+Der Renderer erwartet genau eine Video-Ausgabespur, passend zur expliziten FFmpeg-Zuordnung der Hauptbildspur. Mehrere oder fehlende Bildspuren führen zum Abbruch. Bei einer fehlgeschlagenen Nachprüfung bleibt eine bereits vorhandene Zieldatei unverändert; temporäre Render-Artefakte werden entfernt.
