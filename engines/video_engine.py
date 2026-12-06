@@ -602,6 +602,8 @@ async def render_video(
 
                 if not video_streams:
                     raise RuntimeError("Videostream fehlt")
+                if len(video_streams) != 1:
+                    raise RuntimeError("Unerwartete Anzahl von Video-Ausgabespuren")
 
                 audio_streams = [
                     stream
