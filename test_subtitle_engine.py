@@ -168,8 +168,8 @@ class ASSTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "words.vtt"
             source.write_text(
-                "WEBVTT\\n\\n00:00:00.100 --> 00:00:00.400\\nHello\\n\\n"
-                "00:00:00.500 --> 00:00:00.900\\nworld\\n",
+                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n\n"
+                "00:00:00.500 --> 00:00:00.900\nworld\n",
                 encoding="utf-8",
             )
             edited = edit_subtitle_cue(
@@ -185,8 +185,8 @@ class ASSTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "words.srt"
             source.write_text(
-                "1\\n00:00:00,000 --> 00:00:01,000\\nOne\\n\\n"
-                "2\\n00:00:01,100 --> 00:00:02,000\\nTwo\\n",
+                "1\n00:00:00,000 --> 00:00:01,000\nOne\n\n"
+                "2\n00:00:01,100 --> 00:00:02,000\nTwo\n",
                 encoding="utf-8",
             )
             original = source.read_bytes()
