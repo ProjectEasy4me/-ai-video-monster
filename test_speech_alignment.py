@@ -1,0 +1,97 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from engines.speech_alignment import (
+    RecognizedWord,
+    align_transcript_words,
+    transcribe_local_words,
+    write_word_vtt,
+)
+
+
+class WordAlignmentTests(unittest.TestCase):
+    def test_matches_recognized_word_timestamps_in_order(self):
+        spoken = [
+            RecognizedWord(" Hello", 0.1, 0.4, 0.98),
+            RecognizedWord(" world!", 0.5, 0.9, 0.95),
+            RecognizedWord(" goodbye", 1.0, 1.4, 0.9),
+        ]
+        aligned = align_transcript_words("Hello, world!", spoken)
+        self.assertEqual([word.start_seconds for word in aligned], [0.1, 0.5])
+
+    def test_fuzzy_match_is_bounded_and_unmatched_words_are_not_fabricated(self):
+        spoken = [
+            RecognizedWord("colour", 0.1, 0.4),
+            RecognizedWord("music", 0.5, 0.8),
+        ]
+        aligned = align_transcript_words("color missing music", spoken, minimum_similarity=0.7)
+        self.assertEqual([word.text for word in aligned], ["colour", "music"])
+        self.assertEqual(
+            align_transcript_words("color", spoken, minimum_similarity=1.0), ()
+        )
+
+    def test_rejects_invalid_similarity_and_word_overflow(self):
+        with self.assertRaises(ValueError):
+            align_transcript_words("hello", [], minimum_similarity=2)
+        with self.assertRaisesRegex(ValueError, "12.000"):
+            align_transcript_words("x " * 12001, [])
+
+    def test_writes_word_level_webvtt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "aligned.vtt"
+            words = [
+                RecognizedWord("Hello", 0.1, 0.4),
+                RecognizedWord("world", 0.5, 0.9),
+            ]
+            self.assertEqual(write_word_vtt(words, target), target)
+            result = target.read_text(encoding="utf-8")
+            self.assertIn("00:00:00.100 --> 00:00:00.400", result)
+            self.assertIn("00:00:00.500 --> 00:00:00.900", result)
+
+    def test_rejects_overlapping_or_empty_word_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "bad.vtt"
+            with self.assertRaisesRegex(ValueError, "überlappen"):
+                write_word_vtt(
+                    [
+                        RecognizedWord("one", 0.0, 0.8),
+                        RecognizedWord("two", 0.7, 1.0),
+                    ],
+                    target,
+                )
+            self.assertFalse(target.exists())
+
+    def test_rejects_non_vtt_output_and_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "captions.srt"
+            with self.assertRaises(ValueError):
+                write_word_vtt([RecognizedWord("x", 0, 0.2)], target)
+
+
+class LocalBackendGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_missing_or_oversized_source_before_model_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "empty.mp4"
+            source.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                await transcribe_local_words(source, directory)
+            source.write_bytes(b"x" * (512 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(ValueError, "512 MiB"):
+                await transcribe_local_words(source, directory)
+
+    async def test_rejects_invalid_cpu_and_language_before_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.mp4"
+            source.write_bytes(b"video")
+            with patch("engines.video_engine.probe_video", new=AsyncMock()) as probe:
+                with self.assertRaises(ValueError):
+                    await transcribe_local_words(source, directory, cpu_threads=8)
+                with self.assertRaises(ValueError):
+                    await transcribe_local_words(source, directory, language="de;rm")
+                probe.assert_not_awaited()
+
+
+if __name__ == "__main__":
+    unittest.main()
