@@ -1933,5 +1933,26 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
 
 
+    def test_conversational_german_turn_audio_commands_and_negations(self):
+        for prompt in ("Dreh den Ton hoch", "Drehe Audio auf", "Dreht die Lautstärke hoch"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Dreh den Ton runter", "Drehe Audio herunter", "Dreht die Lautstärke runter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Dreh den Ton nicht hoch", "Drehe Audio nicht auf"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+        for prompt in ("Dreh den Ton nicht runter", "Drehe Audio nicht herunter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=0.7", result["audio_filters"])
+                self.assertNotIn("Ton leiser", result["recognized"])
+
+
 if __name__ == "__main__":
     unittest.main()
