@@ -352,6 +352,9 @@ async def create_scene_previews(
     input_path: str | Path,
     report: dict[str, Any],
     output_dir: str | Path,
+    target_duration_seconds: float = 20.0,
+    max_plan_scenes: int = MAX_TIKTOK_PLAN_SCENES,
+    resolution: str = "auto",
 ) -> dict[str, Any]:
     """Create one lightweight midpoint thumbnail for each detected scene."""
     source = Path(input_path)
@@ -392,7 +395,14 @@ async def create_scene_previews(
             raise RuntimeError(f"Vorschaubild für Szene {segment['index']} fehlt.")
         previews.append(str(thumbnail))
 
-    plan = build_tiktok_cut_plan(segments)
+    available_bytes = shutil.disk_usage(output).free
+    plan = build_tiktok_cut_plan(
+        segments,
+        max_scenes=max_plan_scenes,
+        target_duration_seconds=target_duration_seconds,
+        resolution=resolution,
+        available_bytes=available_bytes,
+    )
     return {
         "segments": segments,
         "previews": previews,
