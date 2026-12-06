@@ -2,7 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.subtitle_engine import (\n    build_ass, build_karaoke_ass, build_subtitle_preview_text,\n    parse_srt, parse_vtt, remap_srt_to_timeline, write_ass,\n)
+from engines.subtitle_engine import (
+    build_ass, build_karaoke_ass, build_subtitle_preview_text,
+    parse_srt, parse_vtt, remap_srt_to_timeline, write_ass,
+)
 
 
 SRT = """1
