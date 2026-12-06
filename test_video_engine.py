@@ -1088,6 +1088,59 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(self.output.exists())
 
+    async def test_render_rejects_multiple_video_output_streams(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            stream = {
+                "codec_type": "video",
+                "width": 1080,
+                "height": 1920,
+                "avg_frame_rate": "30/1",
+            }
+            return {
+                "format": {"duration": "4"},
+                "streams": [dict(stream), dict(stream)],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Anzahl von Video-Ausgabespuren"):
+                await render_video(self.source, self.output)
+
+        self.assertFalse(self.output.exists())
+
+    async def test_render_preserves_existing_output_when_video_stream_is_truncated(self):
+        self.output.write_bytes(b"previous-valid-output")
+
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                    "duration": "2",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Video-/Container-Dauer"):
+                await render_video(self.source, self.output)
+
+        self.assertEqual(self.output.read_bytes(), b"previous-valid-output")
+        self.assertEqual(list(self.output.parent.glob(self.output.stem + ".*.processing" + self.output.suffix)), [])
+
     async def test_render_rejects_video_stream_with_truncated_duration(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
