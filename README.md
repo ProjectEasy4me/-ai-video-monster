@@ -10,8 +10,24 @@ Telegram-Bot für lokale Videobearbeitung mit FFmpeg und optionaler externer Tex
 - Statusabfrage über `/status`, Systemcheck über `/health`
 - Begrenzte Wiederholungen, Abbruch- und Aufräumlogik
 - Automatisierte Tests über GitHub Actions
+- Lokale Szenenwechsel-Analyse mit FFmpeg (ohne externe KI-API)
 
 Die tatsächlich unterstützten lokalen Prompt-Befehle stehen in [PROMPTS.md](PROMPTS.md). Noch nicht implementierte KI-Funktionen werden nicht als erfolgreich ausgegeben.
+
+## Lokale Szenen-Analyse
+
+Die Szenen-Analyse erkennt harte Bildwechsel lokal anhand des FFmpeg-Scene-Scores. Sie benötigt keine Agnes- oder andere KI-API und liefert Zeitstempel für erkannte Schnitte. Unterstützt werden reguläre Videodateien mit genau einer aktiven Videospur und einer Dauer von höchstens zehn Minuten; eingebettetes Cover-Art wird ignoriert. Der Schwellenwert liegt zwischen `0.05` und `0.95`, standardmäßig bei `0.30`.
+
+Aufruf aus Python:
+
+```python
+from engines.scene_analysis import analyze_scenes
+
+report = await analyze_scenes("videos/input.mp4")
+print(report["scene_changes_seconds"])
+```
+
+Das Ergebnis enthält Videodauer, Schwellenwert, Anzahl und Zeitstempel der erkannten Szenenwechsel. Es handelt sich um eine lokale technische Schnittanalyse, nicht um semantisches KI-Verständnis des Bildinhalts.
 
 ## Installation (Termux)
 
