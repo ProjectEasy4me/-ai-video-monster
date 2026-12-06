@@ -127,7 +127,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-show_entries",
         "format=duration,size,format_name:"
         "stream=codec_type,codec_name,width,height,"
-        "avg_frame_rate,bit_rate,sample_rate,channels,channel_layout",
+        "avg_frame_rate,bit_rate,duration,sample_rate,channels,channel_layout",
         "-of", "json", str(source),
     ], timeout=60)
 
@@ -614,6 +614,31 @@ async def render_video(
                     raise RuntimeError("Die erwartete Audiospur fehlt in der Render-Ausgabe")
                 if expected_audio is False and audio_streams:
                     raise RuntimeError("Die Ausgabe enthält unerwartet eine Audiospur")
+
+                # Some containers expose a per-stream duration even when the
+                # overall file duration looks correct. Catch truncated or
+                # badly desynchronized audio before publishing the artifact.
+                stream_duration_tolerance = max(
+                    0.25,
+                    2.0 / fps,
+                    rendered_duration * 0.02,
+                )
+                for audio_stream in audio_streams:
+                    if "duration" not in audio_stream:
+                        continue
+                    try:
+                        raw_audio_duration = audio_stream["duration"]
+                        if isinstance(raw_audio_duration, bool):
+                            raise ValueError("boolean audio duration")
+                        audio_duration = float(raw_audio_duration)
+                    except (TypeError, ValueError) as exc:
+                        raise RuntimeError("Ungültige Dauer der Audio-Ausgabespur") from exc
+                    if (
+                        not math.isfinite(audio_duration)
+                        or audio_duration <= 0
+                        or abs(audio_duration - rendered_duration) > stream_duration_tolerance
+                    ):
+                        raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
 
                 stream = video_streams[0]
 
