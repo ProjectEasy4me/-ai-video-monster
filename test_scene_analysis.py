@@ -118,10 +118,6 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 probe.assert_not_awaited()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SceneSegmentationTests(unittest.TestCase):
     def test_builds_contiguous_chronological_scene_segments(self):
         segments = scene_analysis.build_scene_segments(
@@ -257,3 +253,6 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                     source, {"duration_seconds": 1.0, "scene_changes_seconds": []},
                     output_link,
                 )
+
+if __name__ == "__main__":
+    unittest.main()
