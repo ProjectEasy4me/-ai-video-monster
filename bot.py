@@ -20,6 +20,7 @@ from telegram.ext import (
 
 from engines import database
 from engines.processor import process_video_job
+from engines.scene_analysis import analyze_scenes, format_scene_report
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.worker import create_worker
@@ -73,6 +74,62 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut."
     )
 
+async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Analyze the staged upload without consuming it as a processing job."""
+    message = update.effective_message
+    video_path = context.user_data.get("video_path")
+    if not video_path:
+        await message.reply_text(
+            "Sende zuerst ein Video und starte danach /analyze. "
+            "Dein Video bleibt anschließend für einen normalen Bearbeitungs-Prompt verfügbar."
+        )
+        return
+
+    if len(context.args) > 1:
+        await message.reply_text("Nutzung: /analyze [Schwellenwert 0.05–0.95]")
+        return
+    threshold = 0.30
+    if context.args:
+        try:
+            threshold = float(context.args[0].replace(",", "."))
+        except (TypeError, ValueError):
+            await message.reply_text("Bitte gib einen Schwellenwert zwischen 0.05 und 0.95 an.")
+            return
+        if not 0.05 <= threshold <= 0.95:
+            await message.reply_text("Der Schwellenwert muss zwischen 0.05 und 0.95 liegen.")
+            return
+
+    source = Path(video_path)
+    if not source.is_file():
+        context.user_data.pop("video_path", None)
+        await message.reply_text(
+            "Dein vorgemerktes Video ist nicht mehr verfügbar. Bitte sende es erneut."
+        )
+        return
+
+    status_message = await message.reply_text(
+        "🔎 Ich analysiere die Szenen lokal mit FFmpeg. "
+        "Das kann je nach Videolänge etwas dauern."
+    )
+    try:
+        report = await analyze_scenes(source, threshold=threshold)
+        formatted = format_scene_report(report)
+    except asyncio.CancelledError:
+        raise
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        logger.exception("Szenen-Analyse fehlgeschlagen")
+        formatted = (
+            "❌ Die Szenen-Analyse konnte nicht abgeschlossen werden. "
+            "Bitte prüfe das Video und versuche es erneut."
+        )
+
+    await status_message.edit_text(
+        formatted
+        + "\\n\\nDein Video ist weiterhin vorgemerkt. "
+        "Du kannst jetzt wie gewohnt deinen Bearbeitungs-Prompt senden."
+    )
+
+
 async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🧰 AI VIDEO MONSTER – Funktionen\n\n"
@@ -101,7 +158,8 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "720p/1080p und 9:16, 16:9 oder 1:1. Nicht unterstützte lokale "
         "Filter/FPS werden nicht stillschweigend ignoriert.\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
-        "Mit /health prüfst du den Systemstatus und freien Speicher."
+        "Mit /health prüfst du den Systemstatus und freien Speicher.\\n"
+        "Mit /analyze erkennst du lokale Szenenwechsel im vorgemerkten Video."
     )
 
 
@@ -519,6 +577,7 @@ def main():
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("health", health))
     app.add_handler(CommandHandler("capabilities", capabilities))
+    app.add_handler(CommandHandler("analyze", analyze_video))
 
     app.add_handler(
         MessageHandler(
