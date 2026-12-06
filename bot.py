@@ -27,6 +27,7 @@ from engines.scene_analysis import (
     analyze_scenes,
     create_scene_previews,
     format_scene_report,
+    format_scene_segments,
     format_tiktok_cut_plan,
 )
 from engines.errors import PermanentJobError
@@ -132,6 +133,8 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
             assets = await create_scene_previews(source, report, preview_dir)
             formatted = (
                 format_scene_report(report)
+                + "\n\n"
+                + format_scene_segments(assets["segments"])
                 + "\n\n"
                 + format_tiktok_cut_plan(assets["tiktok_plan"])
                 + "\n\nDein Video ist weiterhin vorgemerkt. "
