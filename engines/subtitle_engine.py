@@ -227,7 +227,7 @@ def edit_subtitle_cue(
         except OSError:
             pass
         raise
-    return source
+    return target
 
 
 def _format_srt_time(milliseconds: int) -> str:
