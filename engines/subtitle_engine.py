@@ -174,6 +174,59 @@ def write_ass(
     return target
 
 
+
+def edit_subtitle_cue(
+    path: str | Path,
+    cue_number: int,
+    start_time: str,
+    end_time: str,
+    replacement_text: str,
+) -> Path:
+    """Safely edit one cue and atomically normalize the staged track to SRT."""
+    import os
+    import tempfile
+
+    source = Path(path)
+    if source.is_symlink() or not source.is_file() or source.suffix.lower() not in (".srt", ".vtt"):
+        raise ValueError("Die zu bearbeitende Datei muss eine reguläre SRT- oder VTT-Datei sein.")
+    if type(cue_number) is not int or cue_number < 1:
+        raise ValueError("Die Untertitelnummer muss mindestens 1 sein.")
+    if not isinstance(replacement_text, str) or not replacement_text.strip() or len(replacement_text) > MAX_CUE_CHARS:
+        raise ValueError("Der korrigierte Text muss 1 bis 500 Zeichen enthalten.")
+    cues = parse_subtitles(source.read_bytes(), format=source.suffix.lower().lstrip("."))
+    if cue_number > len(cues):
+        raise ValueError(f"Es gibt nur {len(cues)} Untertitel in dieser Sprachfassung.")
+    start_ms = _timestamp_ms(start_time.replace(".", ","))
+    end_ms = _timestamp_ms(end_time.replace(".", ","))
+    if start_ms >= end_ms:
+        raise ValueError("Die Startzeit muss vor der Endzeit liegen.")
+    updated = list(cues)
+    updated[cue_number - 1] = Cue(start_ms, end_ms, replacement_text.strip())
+    blocks = [
+        f"{index}\n{_format_srt_time(cue.start_ms)} --> {_format_srt_time(cue.end_ms)}\n{cue.text}"
+        for index, cue in enumerate(updated, start=1)
+    ]
+    normalized = "\n\n".join(blocks) + "\n"
+    # Re-parse before touching the original; this rejects overlaps and unsafe text.
+    parse_srt(normalized)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{source.stem}.", suffix=".tmp", dir=str(source.parent)
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(normalized)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, source)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except OSError:
+            pass
+        raise
+    return source
+
+
 def _format_srt_time(milliseconds: int) -> str:
     hours, remainder = divmod(milliseconds, 3_600_000)
     minutes, remainder = divmod(remainder, 60_000)
