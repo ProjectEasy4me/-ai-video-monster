@@ -1193,11 +1193,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
         r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b", r"\b(?:increase|boost|raise)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+up\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+(?:hoch|auf)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+(?:lauter|hoch|auf)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:aufdrehen|hochdrehen|hochregeln)\b",
     ))
     relative_volume_down_requested = _matches(text, (
         r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
         r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b", r"\b(?:decrease|lower|reduce)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+down\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+(?:runter|herunter)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+(?:leiser|runter|herunter)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:runterdrehen|herunterdrehen|runterregeln)\b",
     ))
     # Negated direction words must not be treated as active requests. This
     # handles concise corrections such as "not louder, quieter instead".
@@ -1210,6 +1214,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
         r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+nicht\s+(?:hoch|auf)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+nicht\s+(?:lauter|hoch|auf)\b",
     ))
     relative_volume_down_negated = _matches(text, (
         r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:leiser|quieter)\b",
@@ -1218,6 +1223,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
         r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
         r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+nicht\s+(?:runter|herunter)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|lautstärke|lautstaerke)\s+nicht\s+(?:leiser|runter|herunter)\b",
     ))
     relative_volume_up = relative_volume_up_requested and not relative_volume_up_negated
     relative_volume_down = relative_volume_down_requested and not relative_volume_down_negated
