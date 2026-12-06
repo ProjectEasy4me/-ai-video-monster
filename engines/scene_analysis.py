@@ -4,6 +4,7 @@ import asyncio
 import math
 import os
 import re
+import shutil
 import stat
 import uuid
 from fractions import Fraction
@@ -218,45 +219,104 @@ def build_scene_segments(
 def build_tiktok_cut_plan(
     segments: list[dict[str, float | int]],
     max_scenes: int = MAX_TIKTOK_PLAN_SCENES,
+    target_duration_seconds: float = 20.0,
+    resolution: str = "auto",
+    available_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Build a transparent, chronological 9:16 short-form edit suggestion."""
+    """Build a bounded short-form edit with a transparent heuristic hook."""
     if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_TIKTOK_PLAN_SCENES:
         raise ValueError("Die Planbegrenzung muss zwischen 1 und 10 liegen.")
+    if isinstance(target_duration_seconds, bool) or not isinstance(target_duration_seconds, (int, float)):
+        raise ValueError("Die TikTok-Zieldauer muss eine Zahl sein.")
+    target_duration = float(target_duration_seconds)
+    if not math.isfinite(target_duration) or not 5 <= target_duration <= 60:
+        raise ValueError("Die TikTok-Zieldauer muss zwischen 5 und 60 Sekunden liegen.")
+    if resolution not in ("auto", "720p", "1080p"):
+        raise ValueError("Die TikTok-Auflösung muss auto, 720p oder 1080p sein.")
+    if available_bytes is not None and (
+        type(available_bytes) is not int or available_bytes < 0
+    ):
+        raise ValueError("Der verfügbare Speicherwert ist ungültig.")
+    if resolution == "auto":
+        # Reserve headroom for the temporary render and the existing source.
+        resolution = "1080p" if available_bytes is None or available_bytes >= 512 * 1024 * 1024 else "720p"
 
-    selections: list[dict[str, float | int | str]] = []
-    elapsed = 0.0
-    for position, segment in enumerate(segments[:max_scenes]):
+    validated: list[dict[str, float | int]] = []
+    for segment in segments:
         start = float(segment["start_seconds"])
         end = float(segment["end_seconds"])
         available = end - start
         if not math.isfinite(start) or not math.isfinite(end) or available <= 0:
             raise ValueError("Ein Szenen-Segment ist ungültig.")
-        target = 1.5 if position == 0 else 2.5
-        selected_duration = min(available, target)
+        validated.append({
+            "index": int(segment["index"]),
+            "start_seconds": start,
+            "end_seconds": end,
+            "duration_seconds": available,
+        })
+    if not validated:
+        raise ValueError("Für den TikTok-Schnitt werden Szenen benötigt.")
+
+    # Prefer an early, concise, self-contained shot as hook. The heuristic
+    # rewards a 1.5–3.5s source scene and breaks ties by source order.
+    hook_pool = list(enumerate(validated[:min(len(validated), max_scenes * 2)]))
+    hook_position, hook_segment = min(
+        hook_pool,
+        key=lambda pair: (
+            abs(float(pair[1]["duration_seconds"]) - 2.5),
+            pair[0],
+        ),
+    )
+    ordered = [hook_segment] + [
+        segment for index, segment in enumerate(validated)
+        if index != hook_position
+    ]
+    selections: list[dict[str, float | int | str]] = []
+    elapsed = 0.0
+    for segment in ordered:
+        if len(selections) >= max_scenes or elapsed >= target_duration - 0.05:
+            break
+        start = float(segment["start_seconds"])
+        end = float(segment["end_seconds"])
+        available = end - start
+        clip_duration = min(available, 2.5, target_duration - elapsed)
+        if clip_duration < 0.25:
+            continue
+        role = "Hook" if not selections else "Hauptszene"
         selections.append({
             "scene": int(segment["index"]),
             "source_start_seconds": round(start, 3),
-            "source_end_seconds": round(start + selected_duration, 3),
-            "duration_seconds": round(selected_duration, 3),
+            "source_end_seconds": round(start + clip_duration, 3),
+            "duration_seconds": round(clip_duration, 3),
             "timeline_start_seconds": round(elapsed, 3),
-            "timeline_end_seconds": round(elapsed + selected_duration, 3),
-            "role": "Hook" if position == 0 else (
-                "Abschluss" if position == min(len(segments), max_scenes) - 1
-                else "Hauptszene"
-            ),
+            "timeline_end_seconds": round(elapsed + clip_duration, 3),
+            "role": role,
+            "hook_score": round(
+                max(0.0, 1.0 - abs(available - 2.5) / 5.0)
+                * (1.0 - 0.15 * hook_position / max(1, len(hook_pool))),
+                3,
+            ) if not selections else 0.0,
         })
-        elapsed += selected_duration
-
+        elapsed += clip_duration
+    if selections:
+        selections[-1]["role"] = "Abschluss" if len(selections) > 1 else "Hook"
+    width, height = (720, 1280) if resolution == "720p" else (1080, 1920)
     return {
         "format": "9:16",
-        "resolution": "1080x1920",
+        "resolution": f"{width}x{height}",
+        "quality": resolution,
         "fps": 30,
         "target_duration_seconds": round(elapsed, 3),
+        "requested_duration_seconds": round(target_duration, 3),
         "scene_count": len(selections),
+        "max_scenes": max_scenes,
+        "hook_scene": int(hook_segment["index"]),
+        "hook_method": "frühe Szene mit Dauer nahe 2,5 Sekunden",
+        "transition_seconds": 0.18,
         "selections": selections,
         "note": (
-            "Chronologischer Vorschlag anhand erkannter Bildwechsel; "
-            "keine semantische Bewertung des Bildinhalts."
+            "Hook-Auswahl ist eine nachvollziehbare Dauer-/Reihenfolge-Heuristik, "
+            "keine semantische oder emotionale KI-Bewertung des Bildinhalts."
         ),
     }
 
