@@ -39,6 +39,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
 - **Lautstärke:** „Ton auf 80 Prozent setzen“, „Musik auf 80 %“, „Hintergrundmusik auf 70 %“, „Musiklautstärke auf 80 %“ oder „Music Volume to 120 percent“.
 - **Lautstärkegrenzen:** Explizite Werte von 0 bis 200 Prozent sind erlaubt; 0 Prozent bedeutet stumm. Dezimalwerte und Werte außerhalb dieses Bereichs werden abgewiesen. Unterschiedliche Prozentwerte oder eine gleichzeitige relative Änderung („lauter/leiser“) sind widersprüchlich.
 - **Normalisieren:** „Ton normalisieren.“
+- **Rauschminderung:** „Hintergrundrauschen reduzieren“, „Rauschen entfernen“ oder „noise reduction“. Verneinungen wie „Rauschen nicht entfernen“, „Don't reduce background noise“, „No noise reduction“ und „Ohne Rauschunterdrückung“ aktivieren den Filter ausdrücklich nicht.
 - **Dezenter Echo-/Hall-Effekt:** „leichter Hall“, „dezenter Hall“, „sanfter Echo“, „subtle reverb“ oder „light reverb“. Es wird ein festes, zurückhaltendes Echo-Preset verwendet.
 - **Telefonklang:** „Telefonfilter“, „Telefon-Effekt“, „Telefonstimme“ oder „telephone effect“. Das feste EQ-Preset begrenzt den Frequenzbereich auf 300–3400 Hz; es ist kein KI-Stimmenfilter.
 - **Sprachverständlichkeit:** „Stimme klarer“, „Dialog verständlicher“ oder „make speech clearer“. Verneinungen wie „Stimme nicht klarer machen“ aktivieren das Preset nicht.
