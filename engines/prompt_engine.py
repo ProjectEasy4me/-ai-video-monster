@@ -350,6 +350,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bblack and white\b",
         r"\bgrayscale\b",
         r"\bs/w\b",
+    )) and not _matches(text, (
+        r"\b(?:kein(?:e|en)?|nicht|ohne)\s+(?:schwarz[\s-]?weiß|monochrom|black and white|grayscale|s/w)\b",
+        r"\b(?:no|not|without)\s+(?:black and white|grayscale|monochrome)\b",
     ))
 
     # Gegensätzliche Bildkorrekturen erkennen, statt still eine Richtung zu wählen.
