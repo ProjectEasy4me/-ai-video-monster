@@ -578,6 +578,18 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(video[0]["height"], result["height"])
             self.assertEqual(audio[0]["sample_rate"], "48000")
 
+            output_720 = root / "synthetic-tiktok-720.mp4"
+            plan_720 = scene_analysis.build_tiktok_cut_plan(
+                scene_analysis.build_scene_segments(3.0, [1.5]),
+                resolution="720p",
+            )
+            result_720 = await scene_analysis.export_tiktok_video(
+                source, plan_720, output_720
+            )
+            self.assertEqual(result_720["width"], 720)
+            self.assertEqual(result_720["height"], 1280)
+            self.assertTrue(output_720.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
