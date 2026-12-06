@@ -15,6 +15,29 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.source.write_bytes(b"placeholder")
         self.output = Path(self.temp_dir.name) / "output.mp4"
 
+    async def test_probe_rejects_invalid_audio_sample_rate(self):
+        async def fake_run(_command, timeout=1800):
+            return '{"streams":[{"codec_type":"audio","sample_rate":"0","channels":2}]}'
+
+        with patch("engines.video_engine._run", side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, "Samplerate"):
+                await probe_video(self.source)
+
+    async def test_probe_rejects_invalid_audio_channel_metadata(self):
+        cases = (
+            '{"streams":[{"codec_type":"audio","sample_rate":"48000","channels":0}]}',
+            '{"streams":[{"codec_type":"audio","sample_rate":"48000","channels":true}]}',
+            '{"streams":[{"codec_type":"audio","channel_layout":4}]}',
+        )
+        for payload in cases:
+            with self.subTest(payload=payload):
+                async def fake_run(_command, timeout=1800):
+                    return payload
+
+                with patch("engines.video_engine._run", side_effect=fake_run):
+                    with self.assertRaisesRegex(RuntimeError, "Audio-"):
+                        await probe_video(self.source)
+
     async def test_invalid_numeric_parameter_types_are_rejected(self):
         invalid_cases = (
             {"width": True},
