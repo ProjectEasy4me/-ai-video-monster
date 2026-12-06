@@ -120,3 +120,140 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SceneSegmentationTests(unittest.TestCase):
+    def test_builds_contiguous_chronological_scene_segments(self):
+        segments = scene_analysis.build_scene_segments(
+            10.0, [2.0, 5.5, 5.52, 9.0, 12.0]
+        )
+        self.assertEqual(
+            segments,
+            [
+                {"index": 1, "start_seconds": 0.0, "end_seconds": 2.0, "duration_seconds": 2.0},
+                {"index": 2, "start_seconds": 2.0, "end_seconds": 5.5, "duration_seconds": 3.5},
+                {"index": 3, "start_seconds": 5.5, "end_seconds": 9.0, "duration_seconds": 3.5},
+                {"index": 4, "start_seconds": 9.0, "end_seconds": 10.0, "duration_seconds": 1.0},
+            ],
+        )
+
+    def test_rejects_non_finite_or_out_of_range_scene_boundaries(self):
+        for duration, changes in (
+            (float("nan"), []),
+            (10.0, [float("inf")]),
+            (10.0, [-0.1]),
+            (10.0, [10.0]),
+            (10.0, [True]),
+        ):
+            with self.subTest(duration=duration, changes=changes):
+                with self.assertRaises(ValueError):
+                    scene_analysis.build_scene_segments(duration, changes)
+
+    def test_builds_short_form_timeline_with_hook_and_fast_scene_beats(self):
+        segments = scene_analysis.build_scene_segments(9.0, [2.0, 6.0])
+        plan = scene_analysis.build_tiktok_cut_plan(segments)
+        self.assertEqual(plan["format"], "9:16")
+        self.assertEqual(plan["resolution"], "1080x1920")
+        self.assertEqual(plan["fps"], 30)
+        self.assertEqual(plan["target_duration_seconds"], 6.5)
+        self.assertEqual(
+            [item["role"] for item in plan["selections"]],
+            ["Hook", "Hauptszene", "Abschluss"],
+        )
+        self.assertEqual(
+            [item["duration_seconds"] for item in plan["selections"]],
+            [1.5, 2.5, 2.5],
+        )
+
+    def test_cut_plan_limits_scenes_and_rejects_invalid_limit(self):
+        segments = scene_analysis.build_scene_segments(
+            20.0, [float(n) for n in range(1, 15)]
+        )
+        self.assertEqual(
+            scene_analysis.build_tiktok_cut_plan(segments)["scene_count"], 10
+        )
+        with self.assertRaises(ValueError):
+            scene_analysis.build_tiktok_cut_plan(segments, max_scenes=11)
+
+    def test_formats_cut_plan_as_human_readable_timeline(self):
+        plan = scene_analysis.build_tiktok_cut_plan(
+            scene_analysis.build_scene_segments(5.0, [2.0])
+        )
+        text = scene_analysis.format_tiktok_cut_plan(plan)
+        self.assertIn("TikTok-Schnittplan", text)
+        self.assertIn("1080x1920", text)
+        self.assertIn("Hook", text)
+        self.assertIn("noch kein fertig gerendertes TikTok", text)
+
+
+class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_creates_one_midpoint_preview_for_each_scene(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            output = root / "previews"
+            source.write_bytes(b"fixture")
+
+            async def fake_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"jpeg")
+                return ""
+
+            with patch.object(
+                scene_analysis, "_run_scene_detection", side_effect=fake_ffmpeg
+            ) as run:
+                result = await scene_analysis.create_scene_previews(
+                    source,
+                    {
+                        "duration_seconds": 10.0,
+                        "scene_changes_seconds": [2.0, 7.0],
+                    },
+                    output,
+                )
+
+            self.assertEqual(len(result["segments"]), 3)
+            self.assertEqual(len(result["previews"]), 3)
+            self.assertTrue(all(Path(path).is_file() for path in result["previews"]))
+            commands = [call.args[0] for call in run.await_args_list]
+            self.assertEqual([command[command.index("-ss") + 1] for command in commands],
+                             ["1.000", "4.500", "8.500"])
+            self.assertEqual(result["tiktok_plan"]["scene_count"], 3)
+
+    async def test_rejects_more_than_twenty_preview_segments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            source.write_bytes(b"fixture")
+            changes = [float(n) for n in range(1, 21)]
+            with patch.object(
+                scene_analysis, "_run_scene_detection", new=AsyncMock()
+            ) as run:
+                with self.assertRaisesRegex(ValueError, "maximal 20 Szenen"):
+                    await scene_analysis.create_scene_previews(
+                        source,
+                        {"duration_seconds": 22.0, "scene_changes_seconds": changes},
+                        root / "previews",
+                    )
+                run.assert_not_awaited()
+
+    async def test_rejects_symlinked_source_and_output_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            link = root / "link.mp4"
+            source.write_bytes(b"fixture")
+            try:
+                link.symlink_to(source)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with self.assertRaisesRegex(ValueError, "Medienquelle"):
+                await scene_analysis.create_scene_previews(
+                    link, {"duration_seconds": 1.0, "scene_changes_seconds": []},
+                    root / "previews",
+                )
+            output_link = root / "output-link"
+            output_link.symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "symbolischer Link"):
+                await scene_analysis.create_scene_previews(
+                    source, {"duration_seconds": 1.0, "scene_changes_seconds": []},
+                    output_link,
+                )
