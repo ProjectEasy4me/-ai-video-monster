@@ -512,6 +512,71 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "Status: failed"):
                     await generate_video("Test prompt", "unused.mp4")
 
+    async def test_transient_poll_errors_retry_existing_generation_without_resubmitting(self):
+        from urllib.error import HTTPError
+
+        for status_code in (408, 429, 500, 503):
+            with self.subTest(status=status_code), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "generated.mp4"
+                create_requests = 0
+                poll_requests = 0
+
+                async def fake_to_thread(function, *args):
+                    nonlocal create_requests, poll_requests
+                    if function is agnes_engine._request:
+                        if args[0] == "POST":
+                            create_requests += 1
+                            return {"video_id": "existing-job-id"}
+                        poll_requests += 1
+                        if poll_requests == 1:
+                            raise HTTPError(
+                                "https://api.example/status",
+                                status_code,
+                                "Temporary",
+                                {},
+                                None,
+                            )
+                        return {
+                            "status": "completed",
+                            "url": "https://cdn.example/video.mp4",
+                        }
+                    if function is agnes_engine._download:
+                        args[1].write_bytes(b"generated-video")
+                        return None
+                    raise AssertionError(f"Unexpected thread function: {function}")
+
+                with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
+                    with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                        result = await generate_video(
+                            "A cinematic sports car",
+                            destination,
+                            timeout=30,
+                        )
+
+                self.assertEqual(result, str(destination))
+                self.assertEqual(create_requests, 1)
+                self.assertEqual(poll_requests, 2)
+                self.assertEqual(sleep.await_count, 2)
+                self.assertEqual(destination.read_bytes(), b"generated-video")
+
+    async def test_nontransient_poll_http_error_is_not_retried(self):
+        from urllib.error import HTTPError
+
+        async def fake_to_thread(function, *args):
+            if function is agnes_engine._request and args[0] == "POST":
+                return {"video_id": "existing-job-id"}
+            if function is agnes_engine._request:
+                raise HTTPError(
+                    "https://api.example/status", 404, "Not Found", {}, None
+                )
+            raise AssertionError(f"Unexpected thread function: {function}")
+
+        with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
+            with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                with self.assertRaises(HTTPError):
+                    await generate_video("A cinematic sports car", "unused.mp4")
+        sleep.assert_awaited_once()
+
     async def test_poll_request_timeout_is_bounded_by_remaining_deadline(self):
         captured_timeouts = []
 
