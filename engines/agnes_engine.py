@@ -198,6 +198,14 @@ def _download(url: str, destination: Path):
 
     try:
         with _safe_urlopen(request, timeout=600) as response:
+            # A 206 response is only a byte range, not the complete video.
+            # No Range header is sent, so accepting it could publish a truncated
+            # artifact even when its Content-Length matches the received bytes.
+            response_status = getattr(response, "status", 200)
+            if response_status != 200:
+                raise RuntimeError(
+                    f"Agnes-Video-Download lieferte einen unerwarteten HTTP-Status ({response_status})."
+                )
             # urllib follows redirects automatically; validate the final URL too.
             final_url = response.geturl() if hasattr(response, "geturl") else url
             _validate_public_https_url(final_url, "Weiterleitungsziel")
