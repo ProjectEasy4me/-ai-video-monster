@@ -42,6 +42,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
 - **Dezenter Echo-/Hall-Effekt:** „leichter Hall“, „dezenter Hall“, „sanfter Echo“, „subtle reverb“ oder „light reverb“. Es wird ein festes, zurückhaltendes Echo-Preset verwendet.
 - **Telefonklang:** „Telefonfilter“, „Telefon-Effekt“, „Telefonstimme“ oder „telephone effect“. Das feste EQ-Preset begrenzt den Frequenzbereich auf 300–3400 Hz; es ist kein KI-Stimmenfilter.
 - **Sprachverständlichkeit:** „Stimme klarer“, „Dialog verständlicher“ oder „make speech clearer“. Verneinungen wie „Stimme nicht klarer machen“ aktivieren das Preset nicht.
+  Eine ausdrücklich angeforderte Höhenkorrektur ersetzt dabei die Höhenanhebung des Sprach-Presets; der Hochpass zur Reduktion tiefer Störgeräusche bleibt erhalten.
 - **Bass/Höhen:** „Bass verstärken“, „weniger Bass“, „Höhen verstärken“ oder „weniger Höhen“. Verneinungen wie „Bass nicht verstärken“, „Keinen Bass-Boost“, „Ohne Bassanhebung“, „Bass bitte unverändert lassen“, „Keine Höhenanhebung“, „Ohne Höhenabsenkung“, „Don't boost the bass“ und „Do not change the highs“ lösen keine entsprechende EQ-Korrektur aus. Eine ausdrücklich gewünschte Gegenrichtung bleibt dabei möglich, etwa „Bass nicht verstärken, sondern reduzieren“. Die Bass- und Höhenrichtungen werden getrennt ausgewertet; ein Ausschluss blockiert also nicht die ausdrücklich gewünschte Gegenrichtung.
 - **Audio aus-/einblenden:** „Ton langsam einblenden“ oder „Ton ausblenden“.
 
