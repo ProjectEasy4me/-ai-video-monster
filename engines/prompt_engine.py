@@ -1185,11 +1185,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             r"\bsaturation\b", r"\bkontrast\b", r"\bcontrast\b",
             r"\bgeschwindigkeit\b", r"\bspeed\b",
         ))
-        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or implicit_percent_audio_edit or _matches(text, (
-            r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
-            r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
-            r"\bvolume up\b", r"\bvolume down\b",
-        )))
+        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or implicit_percent_audio_edit or (relative_volume_up or relative_volume_down))
         if mute_conflicts_with_audio_edits:
             unsupported.append(
                 "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden"
@@ -1203,12 +1199,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
 
     elif volume_match:
-        relative_volume_requested = _matches(text, (
-            r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
-            r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b",
-            r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
-            r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b",
-        ))
+        relative_volume_requested = relative_volume_up or relative_volume_down
         if relative_volume_requested:
             unsupported.append(
                 "Expliziter Lautstärkewert und relative Lautstärkeänderung widersprechen sich"
