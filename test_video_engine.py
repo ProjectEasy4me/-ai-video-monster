@@ -252,21 +252,25 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
-    async def test_timed_out_ffmpeg_process_is_killed_and_reaped(self):
+    async def test_timed_out_ffmpeg_process_is_gracefully_terminated_and_reaped(self):
         class FakeProcess:
             def __init__(self):
+                self.terminated = False
                 self.killed = False
                 self.waited = False
 
             async def communicate(self):
                 raise asyncio.TimeoutError()
 
+            def terminate(self):
+                self.terminated = True
+
             def kill(self):
                 self.killed = True
 
             async def wait(self):
                 self.waited = True
-                return -9
+                return -15
 
         process = FakeProcess()
         with patch(
@@ -276,8 +280,42 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
                 await _run(["ffmpeg", "-version"], timeout=0)
 
-        self.assertTrue(process.killed)
+        self.assertTrue(process.terminated)
+        self.assertFalse(process.killed)
         self.assertTrue(process.waited)
+
+    async def test_ffmpeg_timeout_escalates_to_kill_after_grace_period(self):
+        exited = asyncio.Event()
+        state = {"terminated": False, "killed": False, "waited": False}
+
+        class StubbornProcess:
+            async def communicate(self):
+                raise asyncio.TimeoutError()
+
+            def terminate(self):
+                state["terminated"] = True
+
+            def kill(self):
+                state["killed"] = True
+                exited.set()
+
+            async def wait(self):
+                state["waited"] = True
+                await exited.wait()
+                return -9
+
+        process = StubbornProcess()
+        with patch(
+            "engines.video_engine.asyncio.create_subprocess_exec",
+            return_value=process,
+        ), patch("engines.video_engine._terminate_subprocess", wraps=__import__(
+            "engines.video_engine", fromlist=["_terminate_subprocess"]
+        )._terminate_subprocess) as reaper:
+            with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
+                await _run(["ffmpeg", "-version"], timeout=0)
+        self.assertTrue(state["terminated"])
+        self.assertTrue(state["waited"])
+        self.assertTrue(reaper.called)
 
     async def test_cancelled_ffmpeg_process_is_terminated(self):
         class FakeProcess:
@@ -308,6 +346,45 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(process.terminated)
         self.assertTrue(process.waited)
+
+    async def test_repeated_cancellation_does_not_orphan_ffmpeg_process(self):
+        exited = asyncio.Event()
+        state = {"terminated": False, "waited": False}
+
+        class FakeProcess:
+            async def communicate(self):
+                await asyncio.Event().wait()
+
+            def terminate(self):
+                state["terminated"] = True
+
+            def kill(self):
+                exited.set()
+
+            async def wait(self):
+                state["waited"] = True
+                await exited.wait()
+                return -15
+
+        process = FakeProcess()
+        with patch(
+            "engines.video_engine.asyncio.create_subprocess_exec",
+            return_value=process,
+        ):
+            task = asyncio.create_task(_run(["ffmpeg", "-version"]))
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertTrue(state["terminated"])
+            exited.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertTrue(state["waited"])
 
     async def test_new_safe_filters_are_accepted(self):
         async def fake_run(command, timeout=1800):
