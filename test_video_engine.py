@@ -437,6 +437,36 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         # 8 Sekunden Quellmaterial werden bei 2x zu 4 Sekunden Ausgabe.
         self.assertIn("fade=t=out:st=3:d=1", command_text)
 
+    async def test_fade_in_marker_resolves_to_safe_filter_and_duration(self):
+        commands = []
+
+        async def fake_run(command, timeout=1800):
+            commands.append(command)
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "8"},
+                "streams": [{
+                    "codec_type": "video", "width": 1080, "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            await render_video(
+                self.source, self.output,
+                video_filters=["VIDEO_FADE_IN_3S"],
+                audio_filters=["AUDIO_FADE_IN_2S"],
+            )
+
+        command = commands[-1]
+        self.assertIn("fade=t=in:st=0:d=3", command[command.index("-vf") + 1])
+        self.assertIn("afade=t=in:st=0:d=2", command[command.index("-af") + 1])
+
     async def test_fade_out_requires_valid_finite_source_duration(self):
         async def fake_probe(_path):
             return {
