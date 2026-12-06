@@ -1875,5 +1875,19 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["audio_filters"], [])
                 self.assertFalse(any("gleichzeitig" in item for item in result["unsupported"]))
 
+    def test_negated_echo_requests_never_enable_echo_preset(self):
+        for prompt in (
+            "Kein Echo hinzufügen",
+            "Hall nicht hinzufügen",
+            "Do not add echo",
+            "Don't apply reverb",
+            "Without echo",
+            "Add no reverb",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+
+
 if __name__ == "__main__":
     unittest.main()
