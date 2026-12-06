@@ -98,3 +98,7 @@ Zusätzlich zur Container-Laufzeit prüft der Renderer jetzt auch die von ffprob
 ### Eindeutige Video-Ausgabespur und sichere Ersetzung
 
 Der Renderer erwartet genau eine Video-Ausgabespur, passend zur expliziten FFmpeg-Zuordnung der Hauptbildspur. Mehrere oder fehlende Bildspuren führen zum Abbruch. Bei einer fehlgeschlagenen Nachprüfung bleibt eine bereits vorhandene Zieldatei unverändert; temporäre Render-Artefakte werden entfernt.
+
+### Agnes-Statusabfragen bei temporären HTTP-Fehlern
+
+Vorübergehende HTTP-Fehler (408, 429 und 5xx) während der Statusabfrage starten die Videogenerierung nicht erneut. Der bereits erstellte Anbieterauftrag wird innerhalb des bestehenden Zeitlimits weiter abgefragt. Dadurch werden unnötige doppelte Generierungsaufträge und mögliche doppelte Kosten vermieden. Nicht vorübergehende HTTP-Fehler werden weiterhin nicht automatisch wiederholt.
