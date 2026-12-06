@@ -38,7 +38,7 @@ Sende eine .srt-Datei als Telegram-Dokument (maximal 1 MiB und 500 Cues), bevor 
 
 Mit /subtitles bold center pop de konfigurierst du Stil (tiktok, bold, minimal), Position (bottom, center, top), Animation (none, fade, pop) und Sprachkennzeichnung. Beispiel: /subtitles tiktok bottom fade en. Der Export brennt die Untertitel in das Video ein; für eine andere Sprache sendest du eine entsprechend übersetzte SRT-Datei und wählst deren Sprachcode. Automatische Transkription oder KI-Übersetzung ist damit nicht gemeint und wird nicht vorgetäuscht.
 
-Die ASS-Datei wird temporär erzeugt und nach erfolgreichem Rendern oder Abbruch entfernt. FFmpeg erhält nur einen lokal generierten ASS-Pfad; der MP4-Export behält die bestehende Größenbegrenzung und atomare Veröffentlichung.
+Die SRT-Zeitstempel beziehen sich auf das Originalvideo: Der Renderer ordnet Untertitel automatisch den ausgewählten Szenen zu, verschiebt sie auf die finale TikTok-Timeline und berücksichtigt die Crossfade-Überlappungen. Untertitel aus verworfenen Videobereichen werden ausgelassen. Die ASS-Datei wird temporär erzeugt und nach erfolgreichem Rendern oder Abbruch entfernt. FFmpeg erhält nur einen lokal generierten ASS-Pfad; der MP4-Export behält die bestehende Größenbegrenzung und atomare Veröffentlichung.
 
 ## Installation (Termux)
 
