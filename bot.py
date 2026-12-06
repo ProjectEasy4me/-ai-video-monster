@@ -99,8 +99,8 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         + "Wenn freigegeben: Text-zu-Video unterstützt 4–12 ganze Sekunden, "
         "720p/1080p und 9:16, 16:9 oder 1:1. Nicht unterstützte lokale "
-        "Filter/FPS werden nicht stillschweigend ignoriert.\\n"
-        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\\n"
+        "Filter/FPS werden nicht stillschweigend ignoriert.\n"
+        "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher."
     )
 
