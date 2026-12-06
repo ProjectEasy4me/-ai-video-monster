@@ -1751,6 +1751,14 @@ class PromptEngineTests(unittest.TestCase):
             result["unsupported"],
         )
 
+    def test_mute_does_not_conflict_with_unrelated_video_percentage(self):
+        result = parse_prompt("Ton entfernen und Helligkeit auf 80 Prozent")
+        self.assertTrue(result["remove_audio"])
+        self.assertNotIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
     def test_mute_conflict_with_relative_volume_does_not_leave_volume_filter(self):
         result = parse_prompt("Mute and volume up")
         self.assertEqual(result["status"], "partial")
