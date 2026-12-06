@@ -1870,6 +1870,40 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("afftdn=nf=-25:tn=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
 
+    def test_negated_noise_reduction_never_adds_denoise_filter(self):
+        for prompt in (
+            "Rauschen nicht entfernen",
+            "Hintergrundrauschen nicht reduzieren",
+            "Don't reduce background noise",
+            "Do not remove the noise",
+            "No noise reduction",
+            "Ohne Rauschunterdrückung",
+            "Without noise reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertNotIn("afftdn=nf=-25:tn=1", result["audio_filters"])
+                self.assertIn(
+                    "Rauschminderung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
+    def test_positive_noise_reduction_still_works_after_negation_support(self):
+        for prompt in (
+            "Hintergrundrauschen reduzieren",
+            "Rauschen entfernen",
+            "Reduce background noise",
+            "Audio noise reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("afftdn=nf=-25:tn=1", result["audio_filters"])
+                self.assertNotIn(
+                    "Rauschminderung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
     def test_fixed_treble_presets_are_recognized_and_conflicts_rejected(self):
         boost = parse_prompt("Höhen verstärken")
         self.assertEqual(boost["status"], "ready")
