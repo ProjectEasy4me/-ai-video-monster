@@ -1154,12 +1154,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Negated direction words must not be treated as active requests. This
     # handles concise corrections such as "not louder, quieter instead".
     relative_volume_up_negated = _matches(text, (
-        r"\\b(?:nicht|kein|no|not)\\s+(?:ton\\s+)?(?:lauter|louder)\\b",
-        r"\\b(?:don't|do not)\\s+(?:make\\s+(?:it\\s+)?)?louder\\b",
+        r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:lauter|louder)\b",
+        r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?louder\b",
     ))
     relative_volume_down_negated = _matches(text, (
-        r"\\b(?:nicht|kein|no|not)\\s+(?:ton\\s+)?(?:leiser|quieter)\\b",
-        r"\\b(?:don't|do not)\\s+(?:make\\s+(?:it\\s+)?)?quieter\\b",
+        r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:leiser|quieter)\b",
+        r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?quieter\b",
     ))
     relative_volume_up = relative_volume_up_requested and not relative_volume_up_negated
     relative_volume_down = relative_volume_down_requested and not relative_volume_down_negated
