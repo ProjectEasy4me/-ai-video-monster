@@ -1197,14 +1197,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Festes FFT-Denoise-Preset für moderates Hintergrundrauschen.
     # Kein KI-Enhancement und kein Ersatz für saubere Aufnahmebedingungen.
+    noise_reduction_negated = _matches(text, (
+        r"\b(?:hintergrundrauschen|rauschen)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|entfernen|mindern)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|remove|suppress)\s+(?:the\s+)?(?:background\s+)?noise\b",
+        r"\bno\s+(?:background\s+)?noise\s+reduction\b",
+        r"\b(?:keine?|ohne)\s+(?:fft[- ]?)?rausch(?:en)?(?:s|unterdrückung|unterdrueckung|minderung)\b",
+        r"\b(?:keine?|ohne)\s+(?:noise\s+reduction|denoising)\b",
+    ))
     noise_reduction_requested = _matches(text, (
         r"\bhintergrundrauschen\s+(?:reduzieren|entfernen|mindern)\b",
         r"\brauschen\s+(?:reduzieren|entfernen|mindern)\b",
         r"\b(?:noise reduction|reduce background noise|remove background noise|audio noise reduction)\b",
         r"\b(?:audio|ton)\s+(?:rauschen|noise)\s+(?:reduzieren|entfernen|mindern|reduce|remove)\b",
         r"\bdenoise audio\b",
-    ))
-    if noise_reduction_requested:
+    )) and not noise_reduction_negated
+    if noise_reduction_negated:
+        recognized.append("Rauschminderung ausdrücklich ausgeschlossen")
+    elif noise_reduction_requested:
         add_audio("Moderate FFT-Rauschminderung", "afftdn=nf=-25:tn=1")
 
     # Dezentes, festes Echo-Preset (kein frei parametrisierter Filtergraph).
