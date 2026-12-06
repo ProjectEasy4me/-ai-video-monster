@@ -27,7 +27,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
 - **Retro/Sepia:** „Gib dem Video einen Sepia-Retro-Look.“
 - **Farbtemperatur:** „Mach den Look wärmer“ oder „Mach den Look kühler“.
 - **Fahrzeug-Look:** „BMW M4 GTS cinematic edit“ oder „aggressiver Supercar-Look“. Das ist eine Farb-/Kontrastabstimmung, keine echte Karosserieänderung.
-- **Drehen/Spiegeln:** Beschreibe die gewünschte Drehung oder horizontale/vertikale Spiegelung ausdrücklich.
+- **Drehen/Spiegeln:** Beschreibe die gewünschte Drehung oder horizontale/vertikale Spiegelung ausdrücklich. Kombinierte 180-Grad-Drehungen und Spiegelachsen werden mathematisch vereinfacht, damit doppelte Spiegelungen sich korrekt aufheben.
 - **Ein-/Ausblenden:** „Video langsam einblenden“ oder „Video ausblenden“.
 - **Bildrate:** Unterstützt werden 24, 30 oder 60 FPS.
 
