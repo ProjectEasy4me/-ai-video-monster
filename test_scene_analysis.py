@@ -564,7 +564,7 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             subtitle_file = root / "captions.srt"
             subtitle_file.write_text(
-                "1\\n00:00:00,200 --> 00:00:01,600\\nBurned-in test subtitle\\n",
+                "1\n00:00:00,200 --> 00:00:01,600\nBurned-in test subtitle\n",
                 encoding="utf-8",
             )
             result = await scene_analysis.export_tiktok_video(
