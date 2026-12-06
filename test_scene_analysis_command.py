@@ -40,6 +40,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                 bot=SimpleNamespace(
                     send_photo=AsyncMock(),
                     send_media_group=AsyncMock(),
+                    send_video=AsyncMock(),
                 ),
             )
             report = {
@@ -61,7 +62,14 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                      bot, "create_scene_previews",
                      new=AsyncMock(return_value={"previews": [], "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 1.0, "duration_seconds": 1.0}], "tiktok_plan": plan}),
                  ) as create_previews, \
-                 patch.object(bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"):
+                 patch.object(bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"), \
+                 patch.object(
+                     bot, "export_tiktok_video",
+                     new=AsyncMock(return_value={
+                         "output_path": str(source), "duration_seconds": 5.0,
+                         "width": 1080, "height": 1920, "size_bytes": 1024 * 1024,
+                     }),
+                 ) as export:
                 await bot.analyze_video(update, context)
 
             analyze.assert_awaited_once_with(source, threshold=0.3, max_scenes=19)
@@ -75,6 +83,8 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(context.user_data["video_path"], str(source))
             context.bot.send_photo.assert_not_awaited()
             context.bot.send_media_group.assert_not_awaited()
+            export.assert_awaited_once()
+            context.bot.send_video.assert_awaited_once()
 
     async def test_accepts_custom_threshold_with_german_decimal_separator(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -85,7 +95,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             context = SimpleNamespace(
                 user_data={"video_path": str(source)},
                 args=["0,45"],
-                bot=SimpleNamespace(send_photo=AsyncMock(), send_media_group=AsyncMock()),
+                bot=SimpleNamespace(send_photo=AsyncMock(), send_media_group=AsyncMock(), send_video=AsyncMock()),
             )
             report = {
                 "duration_seconds": 1.0,
@@ -101,7 +111,14 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(
                      bot, "create_scene_previews",
                      new=AsyncMock(return_value={"previews": [], "tiktok_plan": plan}),
-                 ), patch.object(bot, "format_tiktok_cut_plan", return_value="Plan"):
+                 ), patch.object(bot, "format_tiktok_cut_plan", return_value="Plan"), \
+                 patch.object(
+                     bot, "export_tiktok_video",
+                     new=AsyncMock(return_value={
+                         "output_path": str(source), "duration_seconds": 1.0,
+                         "width": 1080, "height": 1920, "size_bytes": 1024,
+                     }),
+                 ):
                 await bot.analyze_video(update, context)
             analyze.assert_awaited_once_with(source, threshold=0.45, max_scenes=19)
 
@@ -186,6 +203,12 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(return_value={"previews": previews, "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 20.0, "duration_seconds": 20.0}], "tiktok_plan": plan}),
             ), patch.object(
                 bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"
+            ), patch.object(
+                bot, "export_tiktok_video",
+                new=AsyncMock(return_value={
+                    "output_path": str(source), "duration_seconds": 1.5,
+                    "width": 1080, "height": 1920, "size_bytes": 1024,
+                }),
             ):
                 await bot.analyze_video(update, context)
 
@@ -195,6 +218,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             context.bot.send_photo.assert_awaited_once()
             self.assertEqual(context.bot.send_photo.await_args.kwargs["chat_id"], 12345)
             self.assertEqual(context.user_data["video_path"], str(source))
+            context.bot.send_video.assert_awaited_once()
 
 
 if __name__ == "__main__":
