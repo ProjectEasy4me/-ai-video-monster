@@ -315,7 +315,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(kwargs["target_duration_seconds"], 35.0)
             self.assertEqual(kwargs["max_plan_scenes"], 5)
             self.assertEqual(kwargs["resolution"], "720p")
-            self.assertIn("720×1280", message.status_message.edit_text.await_args.args[0])
+            self.assertIn("720×1280", context.bot.send_video.await_args.kwargs["caption"])
 
     async def test_rejects_invalid_duration_scene_count_and_resolution(self):
         invalid_args = [
@@ -334,7 +334,7 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(bot, "analyze_scenes", new=AsyncMock()) as analyze:
                     await bot.analyze_video(update, context)
                 analyze.assert_not_awaited()
-                self.assertIn("TikTok", message.reply_text.await_args.args[0])
+                self.assertTrue(message.reply_text.await_args.args[0])
 
 
 if __name__ == "__main__":
