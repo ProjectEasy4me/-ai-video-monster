@@ -361,11 +361,11 @@ class PromptEngineTests(unittest.TestCase):
     def test_video_fade_in_prompt_is_recognized(self):
         result = parse_prompt("Sanft einblenden mit Fade-in")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+        self.assertIn("VIDEO_FADE_IN_1S", result["video_filters"])
 
     def test_audio_fade_in_does_not_fade_video(self):
         result = parse_prompt("Bitte Audio Fade-in")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
 
     def test_explicit_video_fade_in_is_recognized(self):
@@ -377,6 +377,16 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
         self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
+
+    def test_video_fade_in_duration_is_parsed_and_bounded(self):
+        result = parse_prompt("Video 3 Sekunden einblenden")
+        self.assertIn("VIDEO_FADE_IN_3S", result["video_filters"])
+        too_long = parse_prompt("Video 6 Sekunden einblenden")
+        self.assertIn("Fade-Dauer wird nur von 1 bis 5 Sekunden unterstützt", too_long["unsupported"])
+
+    def test_audio_fade_in_duration_is_parsed(self):
+        result = parse_prompt("Ton 2 Sekunden einblenden")
+        self.assertIn("AUDIO_FADE_IN_2S", result["audio_filters"])
 
     def test_explicit_two_second_video_fade_out(self):
         result = parse_prompt("Video in 2 Sekunden ausblenden")
