@@ -60,3 +60,8 @@ Text-zu-Video benötigt eine eingerichtete `AGNES_API_KEY` und die ausdrücklich
 ### Zeitraffer und Video-Fades
 
 Video-Fade-in und Fade-out werden nach der Geschwindigkeitsanpassung angewendet. Dadurch beziehen sich Startzeitpunkt und Dauer auf die tatsächliche Ausgabelaufzeit und ein Fade-out endet auch bei Zeitraffer am Clip-Ende.
+
+
+### Audio bei Encoder-Fallback
+
+Die Audio-Geschwindigkeitsfilter werden für jeden Render-Versuch aus einer unveränderten Filterliste aufgebaut. Ein Wechsel vom Hardware- zum Software-Encoder darf die Tonspur deshalb nicht versehentlich mehrfach beschleunigen.
