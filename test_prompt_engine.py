@@ -1902,6 +1902,10 @@ class PromptEngineTests(unittest.TestCase):
             "Do not reduce the bass",
             "No bass boost",
             "No bass reduction",
+            "Keinen Bass-Boost",
+            "Keine Bassabsenkung",
+            "No bass increase",
+            "No bass cut",
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
@@ -1916,11 +1920,28 @@ class PromptEngineTests(unittest.TestCase):
             "Do not reduce the highs",
             "No treble boost",
             "No highs reduction",
+            "Keine Höhenanhebung",
+            "Keine Höhenabsenkung",
+            "No highs increase",
+            "No treble cut",
         ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "ready")
                 self.assertFalse(any(item.startswith("treble=") for item in result["audio_filters"]))
+
+    def test_negated_eq_direction_does_not_block_opposite_explicit_direction(self):
+        cases = (
+            ("Bass nicht verstärken, sondern reduzieren", "bass=g=-4:f=100:width_type=q:width=1"),
+            ("Bass nicht reduzieren, sondern verstärken", "bass=g=4.5:f=100:width_type=q:width=1"),
+            ("Höhen nicht verstärken, sondern reduzieren", "treble=g=-3:f=4000:width_type=q:width=1"),
+            ("Höhen nicht reduzieren, sondern verstärken", "treble=g=3:f=4000:width_type=q:width=1"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["audio_filters"])
 
     def test_mute_conflict_clears_audio_effect_filters_deterministically(self):
         result = parse_prompt("Ton entfernen und Bass verstärken")
