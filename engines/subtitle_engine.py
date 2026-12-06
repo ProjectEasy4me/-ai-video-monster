@@ -151,6 +151,10 @@ def build_ass(
             text = r"{\fad(120,120)}" + text
         elif animation in ("pop", "word-pop"):
             text = r"{\fscx85\fscy85\t(0,120,\fscx100\fscy100)}" + text
+        elif animation == "word-fade":
+            text = r"{\\fad(80,0)}" + text
+        elif animation == "word-bounce":
+            text = r"{\\fscx75\\fscy75\\t(0,100,\\fscx115\\fscy115)\\t(100,220,\\fscx100\\fscy100)}" + text
         lines.append(
             f"Dialogue: 0,{_ass_time(cue.start_ms)},{_ass_time(cue.end_ms)},"
             f"Default,{language},0,0,0,,{text}"
