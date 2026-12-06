@@ -1241,7 +1241,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         add_audio("Dezenter Echoeffekt", "aecho=0.8:0.88:60:0.4")
 
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
-    if _matches(text, (
+    normalization_negated = _matches(text, (
+        r"\b(?:ton|audio|lautstärke|lautstaerke)\s+(?:bitte\s+)?(?:nicht|nie)\s+normalisieren\b",
+        r"\b(?:don't|do not|never)\s+(?:normalize|normalise)\s+(?:the\s+)?(?:audio|sound|loudness)\b",
+        r"\bno\s+(?:audio\s+)?(?:loudness\s+)?normalization\b",
+        r"\bwithout\s+(?:audio\s+)?(?:loudness\s+)?normalization\b",
+        r"\b(?:keine?|ohne)\s+(?:audio[- ]?)?(?:lautheits[- ]?)?normalisierung\b",
+    ))
+    normalization_requested = _matches(text, (
         r"\bton normalisieren\b",
         r"\baudio normalisieren\b",
         r"\blautstärke ausgleichen\b",
@@ -1249,7 +1256,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bnormalize audio\b",
         r"\baudio normalization\b",
         r"\bloudness normalization\b",
-    )):
+    )) and not normalization_negated
+    if normalization_negated:
+        recognized.append("Lautheitsnormalisierung ausdrücklich ausgeschlossen")
+    elif normalization_requested:
         add_audio(
             "Audio-Lautheit normalisieren",
             "loudnorm=I=-16:TP=-1.5:LRA=11",
