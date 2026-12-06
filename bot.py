@@ -264,7 +264,10 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 rendered = await export_tiktok_video(
                     source, assets["tiktok_plan"], render_path,
                     subtitle_path=context.user_data.get("subtitle_path"),
-                    **context.user_data.get("subtitle_options", {}),
+                    subtitle_style=context.user_data.get("subtitle_options", {}).get("style", "tiktok"),
+                    subtitle_position=context.user_data.get("subtitle_options", {}).get("position", "bottom"),
+                    subtitle_animation=context.user_data.get("subtitle_options", {}).get("animation", "fade"),
+                    subtitle_language=context.user_data.get("subtitle_options", {}).get("language", "und"),
                 )
                 with open(rendered["output_path"], "rb") as rendered_file:
                     await context.bot.send_video(
