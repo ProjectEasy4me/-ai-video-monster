@@ -10,6 +10,8 @@ class JobSummaryFormattingTests(unittest.TestCase):
                      "failed": 4, "cancelled": 5},
             "deliveries": {"pending": 2, "sent": 3, "failed": 1},
         })
+        self.assertIn("\n", text)
+        self.assertNotIn("\\n", text)
         for expected in (
             "Wartend: 2", "In Bearbeitung: 1", "Fertig verarbeitet: 3",
             "Fehlgeschlagen: 4", "Abgebrochen: 5",
