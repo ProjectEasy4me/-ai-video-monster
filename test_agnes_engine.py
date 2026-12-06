@@ -654,6 +654,53 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     await generate_video("A cinematic sports car", "unused.mp4")
         sleep.assert_awaited_once()
 
+    async def test_creation_request_timeout_is_bounded_by_generation_deadline(self):
+        captured = {}
+
+        async def fake_to_thread(function, *args):
+            captured["method"] = args[0]
+            captured["timeout"] = args[4]
+            return {"video_id": "created-id"}
+
+        with patch(
+            "engines.agnes_engine.asyncio.to_thread",
+            side_effect=fake_to_thread,
+        ):
+            with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
+                with patch(
+                    "engines.agnes_engine.time.monotonic",
+                    side_effect=[10.0, 10.0, 10.0],
+                ):
+                    with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                        await generate_video(
+                            "Test prompt", "unused.mp4", timeout=12
+                        )
+
+        self.assertEqual(captured, {"method": "POST", "timeout": 12.0})
+
+    async def test_generation_deadline_includes_creation_request(self):
+        async def fake_to_thread(function, *args):
+            self.assertIs(function, agnes_engine._request)
+            self.assertEqual(args[0], "POST")
+            return {"video_id": "created-id"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "engines.agnes_engine.asyncio.to_thread",
+                side_effect=fake_to_thread,
+            ) as to_thread:
+                with patch(
+                    "engines.agnes_engine.time.monotonic",
+                    side_effect=[0.0, 2.0],
+                ):
+                    with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                        await generate_video(
+                            "Test prompt",
+                            Path(directory) / "video.mp4",
+                            timeout=1,
+                        )
+            to_thread.assert_awaited_once()
+
     async def test_poll_request_timeout_is_bounded_by_remaining_deadline(self):
         captured_timeouts = []
 
