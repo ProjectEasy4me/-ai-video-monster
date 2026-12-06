@@ -133,3 +133,56 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_sends_preview_batches_with_telegram_valid_media_group_sizes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "clip.mp4"
+            source.write_bytes(b"fixture")
+            previews = []
+            for index in range(11):
+                preview = root / f"scene_{index:02d}.jpg"
+                preview.write_bytes(b"jpeg")
+                previews.append(str(preview))
+
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(
+                user_data={"video_path": str(source)},
+                args=[],
+                bot=SimpleNamespace(
+                    send_photo=AsyncMock(),
+                    send_media_group=AsyncMock(),
+                ),
+            )
+            report = {
+                "duration_seconds": 20.0,
+                "threshold": 0.3,
+                "scene_changes_seconds": [],
+                "scene_count": 0,
+            }
+            plan = {
+                "format": "9:16",
+                "resolution": "1080x1920",
+                "fps": 30,
+                "target_duration_seconds": 1.5,
+                "scene_count": 1,
+                "selections": [],
+            }
+            with patch.object(
+                bot, "analyze_scenes", new=AsyncMock(return_value=report)
+            ), patch.object(
+                bot, "create_scene_previews",
+                new=AsyncMock(return_value={"previews": previews, "tiktok_plan": plan}),
+            ), patch.object(
+                bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"
+            ):
+                await bot.analyze_video(update, context)
+
+            context.bot.send_media_group.assert_awaited_once()
+            media = context.bot.send_media_group.await_args.kwargs["media"]
+            self.assertEqual(len(media), 10)
+            context.bot.send_photo.assert_awaited_once()
+            self.assertEqual(context.bot.send_photo.await_args.kwargs["chat_id"], 12345)
+            self.assertEqual(context.user_data["video_path"], str(source))
