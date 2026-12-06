@@ -85,3 +85,8 @@ Die Render-Schnittstelle kann jetzt optional die erwartete Audio-Spur vorgegeben
 ### Validierung von Audio-Metadaten
 
 Die Medienprüfung liest zusätzlich Sample-Rate, Kanalanzahl und Kanal-Layout aus ffprobe. Vorhandene Audio-Metadaten werden auf plausible Typen und positive Werte geprüft; beschädigte oder widersprüchliche Angaben brechen die Verarbeitung kontrolliert ab.
+
+ 
+### Audio-/Video-Laufzeitabgleich
+
+Wenn ffprobe eine eigene Laufzeit für eine Audio-Ausgabespur meldet, wird sie mit der gesamten Videolaufzeit verglichen. Stark verkürzte oder abweichende Tonspuren werden vor der Veröffentlichung verworfen; kleine Container-/AAC-Abweichungen bleiben innerhalb einer begrenzten Toleranz zulässig.
