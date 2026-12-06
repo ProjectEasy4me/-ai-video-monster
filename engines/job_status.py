@@ -123,3 +123,27 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
                 )
 
     return "\n".join(lines)
+
+
+def format_job_summary(summary: dict[str, dict[str, int]]) -> str:
+    """Format aggregate counts returned by database.get_job_summary."""
+    jobs = summary.get("jobs", {}) if isinstance(summary, dict) else {}
+    deliveries = summary.get("deliveries", {}) if isinstance(summary, dict) else {}
+
+    def count(source: dict, key: str) -> int:
+        value = source.get(key, 0)
+        return value if type(value) is int and value >= 0 else 0
+
+    return "\\n".join([
+        "📊 Auftragsübersicht:",
+        f"⏳ Wartend: {count(jobs, 'queued')}",
+        f"⚙️ In Bearbeitung: {count(jobs, 'processing')}",
+        f"✅ Fertig verarbeitet: {count(jobs, 'completed')}",
+        f"❌ Fehlgeschlagen: {count(jobs, 'failed')}",
+        f"🚫 Abgebrochen: {count(jobs, 'cancelled')}",
+        "",
+        f"📨 Versand ausstehend: {count(deliveries, 'pending')}",
+        f"📦 Zugestellt: {count(deliveries, 'sent')}",
+        f"⚠️ Versand fehlgeschlagen: {count(deliveries, 'failed')}",
+    ])
+
