@@ -1086,12 +1086,14 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bmehr bass\b",
         r"\bbass boost\b",
         r"\bboost the bass\b",
+        r"\bbass\b.{0,50}\bsondern\s+(?:den\s+)?(?:verstärken|verstaerken|anheben|boosten)\b",
     )) and not bass_boost_negated
     bass_reduce_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger bass\b",
         r"\breduce the bass\b",
         r"\bbass reduction\b",
+        r"\bbass\b.{0,50}\bsondern\s+(?:den\s+)?(?:reduzieren|absenken|senken)\b",
     )) and not bass_reduce_negated
     if bass_boost_negated:
         recognized.append("Bassverstärkung ausdrücklich ausgeschlossen")
@@ -1127,10 +1129,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     treble_boost_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
         r"\bmehr höhen\b", r"\btreble boost\b", r"\bboost the treble\b",
+        r"\b(?:höhen|hohen|treble)\b.{0,50}\bsondern\s+(?:die\s+)?(?:verstärken|verstaerken|anheben|boosten)\b",
     )) and not treble_boost_negated
     treble_reduce_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger höhen\b", r"\breduce the treble\b",
+        r"\b(?:höhen|hohen|treble)\b.{0,50}\bsondern\s+(?:die\s+)?(?:reduzieren|absenken|senken)\b",
     )) and not treble_reduce_negated
     if treble_boost_negated:
         recognized.append("Höhenanhebung ausdrücklich ausgeschlossen")
