@@ -883,7 +883,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             try:
                 import engines.agnes_engine as agnes
                 with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video") as generate:
-                    with self.assertRaisesRegex(PermanentJobError, "widersprüchlich"):
+                    with self.assertRaisesRegex(PermanentJobError, "Widersprüchliche Ausgabeauflösungen"):
                         await processor.process_video_job({
                             "id": "t2v-resolution-conflict",
                             "prompt": "Erstelle ein Video in 720p und 1080p",
