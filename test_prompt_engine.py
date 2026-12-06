@@ -1938,6 +1938,33 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "ready")
                 self.assertFalse(any(item.startswith("treble=") for item in result["audio_filters"]))
 
+    def test_explicit_treble_request_overrides_voice_clarity_preset_boost(self):
+        cases = (
+            ("Stimme klarer und Höhen verstärken", "treble=g=3:f=4000:width_type=q:width=1"),
+            ("Stimme klarer und Höhen reduzieren", "treble=g=-3:f=4000:width_type=q:width=1"),
+        )
+        clarity_boost = "treble=g=2.5:f=3500:width_type=q:width=1"
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("highpass=f=90", result["audio_filters"])
+                self.assertIn(expected_filter, result["audio_filters"])
+                self.assertNotIn(clarity_boost, result["audio_filters"])
+                self.assertIn(
+                    "Explizite Höhenkorrektur ersetzt Höhenanhebung des Sprach-Presets",
+                    result["recognized"],
+                )
+
+    def test_voice_clarity_keeps_its_default_presence_boost_without_explicit_treble_request(self):
+        result = parse_prompt("Stimme klarer machen")
+        self.assertIn("highpass=f=90", result["audio_filters"])
+        self.assertIn(
+            "treble=g=2.5:f=3500:width_type=q:width=1",
+            result["audio_filters"],
+        )
+        self.assertFalse(any("ersetzt Höhenanhebung" in item for item in result["recognized"]))
+
     def test_negated_eq_direction_does_not_block_opposite_explicit_direction(self):
         cases = (
             ("Bass nicht verstärken, sondern reduzieren", "bass=g=-4:f=100:width_type=q:width=1"),
