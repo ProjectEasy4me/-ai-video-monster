@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -57,11 +56,24 @@ def align_transcript_words(
         return ()
     left = [_normalize_word(word) for word in caption_words]
     right = [_normalize_word(word.text) for word in spoken]
+    if isinstance(minimum_similarity, bool) or not isinstance(minimum_similarity, (int, float)) or not 0 <= minimum_similarity <= 1:
+        raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
     matcher = SequenceMatcher(a=left, b=right, autojunk=False)
     aligned: list[RecognizedWord] = []
-    for block in matcher.get_matching_blocks():
-        for offset in range(block.size):
-            word = spoken[block.b + offset]
+    for tag, a0, a1, b0, b1 in matcher.get_opcodes():
+        pairs: list[tuple[int, int]] = []
+        if tag == "equal":
+            pairs = list(zip(range(a0, a1), range(b0, b1)))
+        elif tag == "replace" and a1 - a0 == b1 - b0:
+            pairs = [
+                (a0 + offset, b0 + offset)
+                for offset in range(a1 - a0)
+                if SequenceMatcher(
+                    a=left[a0 + offset], b=right[b0 + offset], autojunk=False
+                ).ratio() >= float(minimum_similarity)
+            ]
+        for _caption_index, spoken_index in pairs:
+            word = spoken[spoken_index]
             if word.end_seconds > word.start_seconds:
                 aligned.append(word)
     return tuple(aligned)
