@@ -844,6 +844,32 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(command[command.index("-b:v") + 1], "4M")
 
+    async def test_render_rejects_wrong_output_frame_rate(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "8"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "24/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Falsche Ausgabe-Bildrate"):
+                await render_video(
+                    self.source, self.output, width=1080, height=1920, fps=30
+                )
+
+        self.assertFalse(self.output.exists())
+
     async def test_reverse_filters_are_allowlisted(self):
         command = _build_command(
             self.source,
