@@ -65,3 +65,8 @@ Video-Fade-in und Fade-out werden nach der Geschwindigkeitsanpassung angewendet.
 ### Audio bei Encoder-Fallback
 
 Die Audio-Geschwindigkeitsfilter werden für jeden Render-Versuch aus einer unveränderten Filterliste aufgebaut. Ein Wechsel vom Hardware- zum Software-Encoder darf die Tonspur deshalb nicht versehentlich mehrfach beschleunigen.
+
+
+### Automatische Dauerprüfung nach Schnitt und Zeitraffer
+
+Bei Render-Aufträgen mit Schnitt oder Geschwindigkeitsänderung wird die erwartete Ausgabelänge aus Quelldauer, Schnittbereich und Wiedergabegeschwindigkeit berechnet. ffprobe prüft anschließend die fertige Datei mit einer kleinen Toleranz für Container- und Audio-Zeitstempel. Ein Render mit deutlich falscher Länge wird verworfen und nicht ausgeliefert.
