@@ -185,15 +185,16 @@ def remap_srt_to_timeline(
     srt: str | bytes,
     selections: list[dict],
     transition_seconds: float,
+    format: str = "srt",
 ) -> str:
-    """Map source-time SRT cues onto the actual edited timeline, dropping cut material."""
+    """Map source-time SRT/WebVTT cues onto the edited timeline, dropping cut material."""
     if not isinstance(selections, list) or not 1 <= len(selections) <= 10:
         raise ValueError("Für die Untertitel-Zeitzuordnung ist der Schnittplan ungültig.")
     if isinstance(transition_seconds, bool) or not isinstance(transition_seconds, (int, float)):
         raise ValueError("Die Übergangsdauer für Untertitel ist ungültig.")
     if not 0 <= float(transition_seconds) <= 0.18:
         raise ValueError("Die Übergangsdauer für Untertitel ist ungültig.")
-    source_cues = parse_srt(srt)
+    source_cues = parse_subtitles(srt, format=format)
     mapped: list[Cue] = []
     output_cursor = 0.0
     previous_duration = 0.0
