@@ -1,0 +1,110 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "123456:TEST_TOKEN"}):
+    import bot
+
+
+class FakeMessage:
+    def __init__(self):
+        self.reply_text = AsyncMock()
+        self.status_message = SimpleNamespace(edit_text=AsyncMock())
+        self.reply_text.return_value = self.status_message
+
+
+class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_requires_a_staged_video(self):
+        message = FakeMessage()
+        update = SimpleNamespace(effective_message=message)
+        context = SimpleNamespace(user_data={}, args=[])
+
+        await bot.analyze_video(update, context)
+
+        message.reply_text.assert_awaited_once()
+        self.assertIn("Sende zuerst ein Video", message.reply_text.await_args.args[0])
+
+    async def test_analyzes_staged_video_and_keeps_it_for_editing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(user_data={"video_path": str(source)}, args=[])
+            report = {
+                "duration_seconds": 12.5,
+                "threshold": 0.3,
+                "scene_changes_seconds": [2.0, 7.25],
+                "scene_count": 2,
+            }
+            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze:
+                await bot.analyze_video(update, context)
+
+            analyze.assert_awaited_once_with(source, threshold=0.3)
+            message.status_message.edit_text.assert_awaited_once()
+            result = message.status_message.edit_text.await_args.args[0]
+            self.assertIn("Szenen-Analyse abgeschlossen", result)
+            self.assertIn("weiterhin vorgemerkt", result)
+            self.assertEqual(context.user_data["video_path"], str(source))
+
+    async def test_accepts_custom_threshold_with_german_decimal_separator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(user_data={"video_path": str(source)}, args=["0,45"])
+            report = {
+                "duration_seconds": 1.0,
+                "threshold": 0.45,
+                "scene_changes_seconds": [],
+                "scene_count": 0,
+            }
+            with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze:
+                await bot.analyze_video(update, context)
+            analyze.assert_awaited_once_with(source, threshold=0.45)
+
+    async def test_rejects_invalid_threshold_without_running_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(user_data={"video_path": str(source)}, args=["2"])
+            with patch.object(bot, "analyze_scenes", new=AsyncMock()) as analyze:
+                await bot.analyze_video(update, context)
+            analyze.assert_not_awaited()
+            self.assertIn("zwischen 0.05 und 0.95", message.reply_text.await_args.args[0])
+
+    async def test_clears_missing_staged_path(self):
+        message = FakeMessage()
+        update = SimpleNamespace(effective_message=message)
+        context = SimpleNamespace(user_data={"video_path": "/missing/clip.mp4"}, args=[])
+
+        await bot.analyze_video(update, context)
+
+        self.assertNotIn("video_path", context.user_data)
+        self.assertIn("nicht mehr verfügbar", message.reply_text.await_args.args[0])
+
+    async def test_does_not_expose_ffmpeg_error_details_to_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            message = FakeMessage()
+            update = SimpleNamespace(effective_message=message)
+            context = SimpleNamespace(user_data={"video_path": str(source)}, args=[])
+            with patch.object(
+                bot, "analyze_scenes",
+                new=AsyncMock(side_effect=RuntimeError("secret ffmpeg stderr")),
+            ):
+                await bot.analyze_video(update, context)
+            response = message.status_message.edit_text.await_args.args[0]
+            self.assertIn("konnte nicht abgeschlossen werden", response)
+            self.assertNotIn("secret ffmpeg stderr", response)
+
+
+if __name__ == "__main__":
+    unittest.main()
