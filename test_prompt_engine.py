@@ -510,6 +510,17 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertNotIn("volume=1.5", result["audio_filters"])
                 self.assertNotIn("Ton lauter", result["recognized"])
 
+    def test_explicit_gain_direction_verbs_are_supported_and_negated(self):
+        for prompt in ("Increase volume", "Boost the audio", "Raise sound"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Do not increase volume", "Never boost the audio", "Don't raise sound"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+
     def test_muting_and_quieter_request_are_reported_as_conflicting(self):
         result = parse_prompt("Mute and volume down")
         self.assertEqual(result["status"], "partial")
