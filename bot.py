@@ -96,19 +96,38 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    if len(context.args) > 1:
-        await message.reply_text("Nutzung: /analyze [Schwellenwert 0.05–0.95]")
+    if len(context.args) > 4:
+        await message.reply_text(
+            "Nutzung: /analyze [Schwellenwert] [Dauer 5–60s] [Szenen 1–10] [auto|720p|1080p]"
+        )
         return
-    threshold = 0.30
-    if context.args:
-        try:
+    threshold, target_duration, max_plan_scenes, resolution = 0.30, 20.0, 8, "auto"
+    try:
+        if len(context.args) >= 1:
             threshold = float(context.args[0].replace(",", "."))
-        except (TypeError, ValueError):
-            await message.reply_text("Bitte gib einen Schwellenwert zwischen 0.05 und 0.95 an.")
-            return
-        if not 0.05 <= threshold <= 0.95:
-            await message.reply_text("Der Schwellenwert muss zwischen 0.05 und 0.95 liegen.")
-            return
+        if len(context.args) >= 2:
+            target_duration = float(context.args[1].replace(",", "."))
+        if len(context.args) >= 3:
+            max_plan_scenes = int(context.args[2])
+        if len(context.args) >= 4:
+            resolution = context.args[3].lower()
+    except (TypeError, ValueError, OverflowError):
+        await message.reply_text(
+            "Ungültige Parameter. Beispiel: /analyze 0.30 20 8 auto"
+        )
+        return
+    if not math.isfinite(threshold) or not 0.05 <= threshold <= 0.95:
+        await message.reply_text("Der Schwellenwert muss zwischen 0.05 und 0.95 liegen.")
+        return
+    if not math.isfinite(target_duration) or not 5 <= target_duration <= 60:
+        await message.reply_text("Die TikTok-Dauer muss zwischen 5 und 60 Sekunden liegen.")
+        return
+    if not 1 <= max_plan_scenes <= 10:
+        await message.reply_text("Die Szenenzahl muss zwischen 1 und 10 liegen.")
+        return
+    if resolution not in ("auto", "720p", "1080p"):
+        await message.reply_text("Die Auflösung muss auto, 720p oder 1080p sein.")
+        return
 
     source = Path(video_path)
     if not source.is_file():
@@ -131,7 +150,14 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
         with tempfile.TemporaryDirectory(
             prefix="scene-analysis-", dir=VIDEO_DIR
         ) as preview_dir:
-            assets = await create_scene_previews(source, report, preview_dir)
+            assets = await create_scene_previews(
+                source,
+                report,
+                preview_dir,
+                target_duration_seconds=target_duration,
+                max_plan_scenes=max_plan_scenes,
+                resolution=resolution,
+            )
             formatted = (
                 format_scene_report(report)
                 + "\n\n"
@@ -239,7 +265,9 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Filter/FPS werden nicht stillschweigend ignoriert.\n"
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
-        "Mit /analyze erhältst du lokale Szenen-Segmente, Vorschaubilder und einen TikTok-Schnittplan."
+        "Mit /analyze [Schwelle] [Dauer 5–60s] [Szenen 1–10] [auto|720p|1080p] "
+        "erhältst du Szenen-Vorschauen und ein fertig gerendertes TikTok. "
+        "Beispiel: /analyze 0.30 20 8 auto."
     )
 
 
