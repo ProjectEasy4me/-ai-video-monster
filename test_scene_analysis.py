@@ -334,7 +334,7 @@ class TikTokPlanConfigurationTests(unittest.TestCase):
 
 class TikTokExportTests(unittest.IsolatedAsyncioTestCase):
     def _plan(self):
-        segments = scene_analysis.build_scene_segments(3.0, [1.5])
+        segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
         return scene_analysis.build_tiktok_cut_plan(segments)
 
     def _source_metadata(self, with_audio=True):
