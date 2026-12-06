@@ -9,6 +9,7 @@ import re
 import stat
 import sys
 import uuid
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -544,6 +545,19 @@ async def render_video(
                     or stream.get("height") != height
                 ):
                     raise RuntimeError("Falsche Ausgabeauflösung")
+
+                # ffprobe reports the actual average output frame rate as a
+                # rational string (for example "30/1"). Check it when present
+                # so a broken/unsupported encoder cannot silently deliver the
+                # wrong cadence.
+                reported_fps = stream.get("avg_frame_rate")
+                if reported_fps and reported_fps != "0/0":
+                    try:
+                        actual_fps = float(Fraction(reported_fps))
+                    except (ValueError, ZeroDivisionError, TypeError) as exc:
+                        raise RuntimeError("Ungültige Ausgabe-Bildrate") from exc
+                    if not math.isfinite(actual_fps) or abs(actual_fps - fps) > 0.01:
+                        raise RuntimeError("Falsche Ausgabe-Bildrate")
 
                 os.replace(temporary, output)
 
