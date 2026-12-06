@@ -90,6 +90,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
         "Sende .srt- oder .vtt-Dateien für bis zu fünf Sprachfassungen; der Bot zeigt eine Textvorschau und rendert je Sprache ein Video.\n"
         "Mit /subtitles bold center word-pop de karaoke aktivierst du wortweise Karaoke-Hervorhebung.\n"
+        "Mit /subtitle-align de nutzt du ein bereits lokal installiertes Whisper-Modell für echte Wortzeitmarken.\n"
+        "Mit /subtitle-preview 1.5 siehst du eine visuelle FFmpeg-Vorschau; /subtitle-edit korrigiert einzelne Cues.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -362,7 +364,7 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Objekte/Fahrzeuge umbauen oder Personen verfolgen\n"
         "• Hintergrund per KI austauschen oder entfernen\n"
         "• Musik, Soundeffekte und KI-Sprecher erzeugen\n"
-        "• Untertitel automatisch erstellen/übersetzen\n"
+        "• Automatische KI-Übersetzung (lokale Worterkennung ist optional über /subtitle-align verfügbar)\n"
         "• KI-Video verlängern, Szenen generieren oder Lip-Sync\n"
         "• KI-Upscaling, Stabilisierung und Zwischenbilder\n\n"
         + format_text_to_video_availability(
