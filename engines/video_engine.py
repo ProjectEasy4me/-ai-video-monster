@@ -472,6 +472,16 @@ async def render_video(
             f"crop={width}:{height}",
         ]
 
+    # Zeitbasierte Video-Fades müssen auf der Ausgabetimeline laufen.
+    # setpts verändert zuerst die Geschwindigkeit; erst danach werden Fade-
+    # Start und -Dauer angewendet. Sonst enden Fades bei Zeitraffer zu früh.
+    video_fade_filters = [
+        item for item in remaining_filters if item.startswith("fade=")
+    ]
+    remaining_filters = [
+        item for item in remaining_filters if not item.startswith("fade=")
+    ]
+
     filters = [
         *rotation_filters,
         *framing_filters,
@@ -482,6 +492,7 @@ async def render_video(
     if speed != 1.0:
         filters.append(f"setpts=PTS/{speed}")
 
+    filters.extend(video_fade_filters)
     filters.extend([f"fps={fps}", "format=yuv420p"])
 
     # Hardware zuerst versuchen, danach Software-Fallback.
