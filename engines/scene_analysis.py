@@ -462,6 +462,11 @@ async def export_tiktok_video(
     plan: dict[str, Any],
     output_path: str | Path,
     max_output_bytes: int = MAX_TIKTOK_OUTPUT_BYTES,
+    subtitle_path: str | Path | None = None,
+    subtitle_style: str = "tiktok",
+    subtitle_position: str = "bottom",
+    subtitle_animation: str = "fade",
+    subtitle_language: str = "und",
 ) -> dict[str, Any]:
     """Render a real 1080x1920 TikTok MP4 from the selected source intervals."""
     source_raw = Path(input_path)
@@ -657,6 +662,32 @@ async def export_tiktok_video(
                 f"d={fade_length:.3f}[aout]"
             )
 
+    subtitle_ass: Path | None = None
+    if subtitle_path is not None:
+        subtitle_source = Path(subtitle_path)
+        if (subtitle_source.is_symlink() or not subtitle_source.is_file()
+                or subtitle_source.suffix.lower() not in (".srt", ".ass")):
+            raise ValueError("Untertitel müssen eine reguläre SRT- oder ASS-Datei sein.")
+        if subtitle_source.stat().st_size > 1 * 1024 * 1024:
+            raise ValueError("Die Untertiteldatei ist größer als 1 MiB.")
+        if subtitle_source.suffix.lower() == ".srt":
+            from engines.subtitle_engine import build_ass
+            subtitle_ass = output_raw.parent / f"{output_raw.stem}.{uuid.uuid4().hex}.subtitles.ass"
+            subtitle_ass.write_text(
+                build_ass(
+                    subtitle_source.read_bytes(), style=subtitle_style,
+                    position=subtitle_position, animation=subtitle_animation,
+                    language=subtitle_language,
+                ), encoding="utf-8"
+            )
+        else:
+            if any(value != default for value, default in (
+                (subtitle_style, "tiktok"), (subtitle_position, "bottom"),
+                (subtitle_animation, "fade"), (subtitle_language, "und")
+            )):
+                raise ValueError("ASS-Dateien enthalten bereits Stil, Position und Animation.")
+            subtitle_ass = subtitle_source
+
     expected_output_duration = expected_timeline_start - (
         transition_seconds * (len(normalized) - 1)
     )
@@ -672,11 +703,20 @@ async def export_tiktok_video(
         max(0.8, size_budget_mbps),
     )
     target_video_bitrate = f"{target_video_mbps:.2f}M"
+    video_output_label = "vout"
+    if subtitle_ass is not None:
+        # Escape filtergraph-special path characters; never interpolate user text into FFmpeg syntax.
+        escaped_ass = str(subtitle_ass.resolve()).replace("\\", "\\\\")
+        for character in (":", "'", ",", "[", "]"):
+            escaped_ass = escaped_ass.replace(character, "\\" + character)
+        filters.append(f"[vout]subtitles=filename='{escaped_ass}'[vsub]")
+        video_output_label = "vsub"
+
     command = [
         FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source_raw.resolve()),
         "-filter_complex", ";".join(filters),
-        "-map", "[vout]",
+        "-map", f"[{video_output_label}]",
     ]
     if audio_streams:
         command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "128k" if width == 720 else "160k", "-ar", "48000"])
@@ -761,6 +801,8 @@ async def export_tiktok_video(
             raise RuntimeError("Die TikTok-Ausgabe überschreitet das Dateilimit.")
 
         os.replace(temporary, output)
+        if subtitle_ass is not None and subtitle_ass != subtitle_source:
+            subtitle_ass.unlink(missing_ok=True)
         return {
             "success": True,
             "output_path": str(output),
@@ -773,6 +815,11 @@ async def export_tiktok_video(
             "segments": len(normalized),
         }
     except BaseException:
+        if subtitle_ass is not None and "subtitle_source" in locals() and subtitle_ass != subtitle_source:
+            try:
+                subtitle_ass.unlink(missing_ok=True)
+            except OSError:
+                pass
         try:
             temporary.unlink(missing_ok=True)
         except OSError:
