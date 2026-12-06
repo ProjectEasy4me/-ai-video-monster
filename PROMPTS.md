@@ -151,5 +151,7 @@ Der Agnes-Video-Download akzeptiert nur fehlende oder explizit auf `identity` ge
 Wird ein Versandauftrag während der ffprobe-Prüfung einer komprimierten MP4 abgebrochen, beendet der Delivery Worker den gestarteten ffprobe-Prozess kontrolliert (mit begrenzter Wartezeit und anschließendem Kill-Fallback). Die temporäre Komprimierungskopie wird danach weiterhin entfernt. So bleiben bei Bot-Shutdown oder Worker-Abbruch keine verwaisten Prüfprozesse zurück.
 
 ### Einheitliches Beenden von FFmpeg- und ffprobe-Unterprozessen
+Auch wiederholte Abbruchsignale unterbrechen diese Aufräumphase nicht: Der eigentliche Wait-/Reap-Vorgang läuft abgeschirmt weiter. Erst nachdem der Kindprozess beendet und eingesammelt wurde, wird die Cancellation an den Worker zurückgegeben. Dadurch kann auch ein zweiter Shutdown-Impuls keinen verwaisten FFmpeg- oder ffprobe-Prozess hinterlassen.
+
 
 FFmpeg und ffprobe verwenden beim Abbruch denselben Shutdown-Pfad: Zuerst wird ein reguläres Beenden angefordert und bis zu fünf Sekunden auf das Ende gewartet. Reagiert der Prozess nicht, wird er beendet und anschließend vollständig eingesammelt. Ist er bereits beendet, wird sein Exit-Status trotzdem eingesammelt. Das verhindert verwaiste Unterprozesse und hält die temporären Versanddateien sauber.
