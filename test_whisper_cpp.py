@@ -11,6 +11,39 @@ from engines.speech_alignment import AlignmentResult, RecognizedWord
 from engines.whisper_cpp import parse_whisper_cpp_full_json, _communicate_with_limits
 
 
+class ExtractedPcmGuardTests(unittest.TestCase):
+    def _fake_wave(self, *, channels=1, width=2, rate=16000, frames=16000):
+        pcm = unittest.mock.MagicMock()
+        pcm.__enter__.return_value.getnchannels.return_value = channels
+        pcm.__enter__.return_value.getsampwidth.return_value = width
+        pcm.__enter__.return_value.getframerate.return_value = rate
+        pcm.__enter__.return_value.getnframes.return_value = frames
+        return pcm
+
+    def test_accepts_expected_mono_s16le_16khz_pcm_and_returns_duration(self):
+        from engines.whisper_cpp import _validate_extracted_pcm
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audio.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            with patch("engines.whisper_cpp.wave.open", return_value=self._fake_wave()):
+                self.assertEqual(_validate_extracted_pcm(path), 1.0)
+
+    def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
+        from engines.whisper_cpp import _validate_extracted_pcm
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "audio.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            for fake, expected in (
+                (self._fake_wave(channels=2), "mono"),
+                (self._fake_wave(width=4), "16-bit"),
+                (self._fake_wave(rate=44100), "16 kHz"),
+                (self._fake_wave(frames=600 * 16000 + 1), "0–600"),
+            ):
+                with patch("engines.whisper_cpp.wave.open", return_value=fake):
+                    with self.assertRaisesRegex(ValueError, expected):
+                        _validate_extracted_pcm(path)
+
+
 class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
     def test_timestamp_string_formats_parse_as_seconds_and_reject_invalid_fields(self):
         from engines.whisper_cpp import _timestamp_seconds
