@@ -146,8 +146,10 @@ def normalize_word_timestamps(
             raise ValueError("Die Audiodauer muss positiv und endlich sein.")
     normalized: list[RecognizedWord] = []
     previous_end = 0.0
+    input_count = 0
     for word in words:
-        if len(normalized) >= MAX_ALIGNMENT_WORDS:
+        input_count += 1
+        if input_count > MAX_ALIGNMENT_WORDS:
             raise ValueError("Die Wortausrichtung überschreitet 500 Wörter.")
         if not isinstance(word, RecognizedWord):
             raise ValueError("Wortdatensatz ist ungültig.")

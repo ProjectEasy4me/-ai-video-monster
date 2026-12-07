@@ -100,6 +100,13 @@ class WordAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "500 Wörter"):
             normalize_word_timestamps(words)
 
+    def test_normalization_caps_raw_count_even_when_overlap_words_are_clipped(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        words = [RecognizedWord("anchor", 0.0, 1.0)]
+        words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(500))
+        with self.assertRaisesRegex(ValueError, "500 Wörter"):
+            normalize_word_timestamps(words)
+
     def test_normalization_rejects_time_beyond_ffprobe_duration(self):
         from engines.speech_alignment import normalize_word_timestamps
         with self.assertRaisesRegex(ValueError, "Audiodauer"):
