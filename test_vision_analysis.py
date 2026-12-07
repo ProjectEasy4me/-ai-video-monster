@@ -22,7 +22,7 @@ class _Plane:
 
     @property
     def T(self):
-        return _Rows([[row[column] for row in self.rows] for column in range(84)])
+        return _Rows(self.rows)
 
 
 class _FakeTensor:
