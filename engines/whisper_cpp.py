@@ -91,9 +91,57 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         root = json.loads(payload)
     except (json.JSONDecodeError, UnicodeError) as exc:
         raise ValueError("whisper.cpp erzeugte kein gültiges JSON.") from exc
-    segments = root.get("transcription") if isinstance(root, dict) else None
+    if not isinstance(root, dict):
+        raise ValueError("whisper.cpp JSON-Wurzel ist ungültig.")
+
+    # Official whisper.cpp server.cpp verbose_json response: {language,
+    # segments:[{words:[{word,start,end,probability}]}]}. Its times are
+    # floating-point seconds, unlike CLI -ojf token offsets in milliseconds.
+    server_segments = root.get("segments")
+    if isinstance(server_segments, list):
+        server_words: list[RecognizedWord] = []
+        for segment in server_segments:
+            if not isinstance(segment, dict):
+                continue
+            entries = segment.get("words", [])
+            if not isinstance(entries, list):
+                raise ValueError("whisper.cpp Server-Wortliste ist ungültig.")
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                text = entry.get("word")
+                start, end = entry.get("start"), entry.get("end")
+                probability = entry.get("probability")
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                if (isinstance(start, bool) or isinstance(end, bool)
+                    or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+                    or not math.isfinite(float(start)) or not math.isfinite(float(end))
+                    or float(start) < 0 or float(end) <= float(start)):
+                    raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
+                if probability is not None and (isinstance(probability, bool)
+                    or not isinstance(probability, (int, float))
+                    or not math.isfinite(float(probability)) or not 0 <= float(probability) <= 1):
+                    probability = None
+                server_words.append(RecognizedWord(text.strip(), float(start), float(end),
+                    float(probability) if probability is not None else None))
+                if len(server_words) > 500:
+                    raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
+        if not server_words:
+            raise ValueError("whisper.cpp Server lieferte keine Wortzeitmarken.")
+        previous_end = 0.0
+        for word in server_words:
+            if word.start_seconds < previous_end - 0.08:
+                raise ValueError("whisper.cpp Server-Zeitmarken sind nicht chronologisch.")
+            previous_end = word.end_seconds
+        server_language = root.get("language")
+        return AlignmentResult(tuple(server_words),
+            server_language if isinstance(server_language, str) else language,
+            None, backend="whisper.cpp-server")
+
+    segments = root.get("transcription")
     if not isinstance(segments, list):
-        raise ValueError("whisper.cpp JSON enthält keine transcription-Segmente.")
+        raise ValueError("whisper.cpp JSON enthält weder Server-verbose_json-Wörter noch transcription-Token.")
     words: list[RecognizedWord] = []
     current_text = ""
     current_start: float | None = None
