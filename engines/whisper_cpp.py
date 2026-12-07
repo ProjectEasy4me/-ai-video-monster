@@ -220,6 +220,9 @@ async def transcribe_whisper_cpp(
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("FFmpeg ist für die lokale Audioextraktion erforderlich.")
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("ffprobe ist für die sichere Laufzeitprüfung der Quelldatei erforderlich.")
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + MAX_TOTAL_RUNTIME_SECONDS
@@ -243,7 +246,7 @@ async def transcribe_whisper_cpp(
 
         # Probe first; sequential bounded windows keep CLI working set modest.
         probe = await asyncio.create_subprocess_exec(
-            shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+            ffprobe, "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(source),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
