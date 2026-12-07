@@ -983,3 +983,31 @@ class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
                     )
             self.assertFalse((root / "cancelled.mp4").exists())
             self.assertEqual(list(root.glob(".tracking-timeline-*")), [])
+
+
+class TemporalHookEvidenceTests(unittest.TestCase):
+    def test_hook_score_is_auditable_and_each_selection_exposes_source_cut(self):
+        segments = scene_analysis.build_scene_segments(12.0, [2.0, 5.0, 8.0])
+        plan = scene_analysis.build_tiktok_cut_plan(segments, max_scenes=4, target_duration_seconds=10.0)
+        components = plan["hook_score_components"]
+        self.assertEqual(set(components), {"visual", "composition", "reliable_tracking", "positive_motion_trend", "duration_fit"})
+        self.assertTrue(all(0.0 <= value <= 0.47 for value in components.values()))
+        hook = next(item for item in plan["selections"] if item["role"] == "Hook")
+        self.assertEqual(hook["hook_evidence"], components)
+        self.assertIn(hook["cut_decision"], ("scene_boundary", "source_start"))
+        for item in plan["selections"]:
+            boundary = item["source_scene_cut_before_seconds"]
+            if item["source_start_seconds"] > 0:
+                self.assertEqual(boundary, item["source_start_seconds"])
+                self.assertEqual(item["cut_decision"], "scene_boundary")
+            else:
+                self.assertIsNone(boundary)
+                self.assertEqual(item["cut_decision"], "source_start")
+
+    def test_report_explains_hook_components_and_scene_boundary(self):
+        plan = scene_analysis.build_tiktok_cut_plan(
+            scene_analysis.build_scene_segments(8.0, [2.0, 4.0]), max_scenes=3
+        )
+        report = scene_analysis.format_tiktok_cut_plan(plan)
+        self.assertIn("Hook-Beiträge:", report)
+        self.assertIn("Entscheidung: scene_boundary", report)

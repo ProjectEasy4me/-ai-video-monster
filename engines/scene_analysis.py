@@ -479,18 +479,21 @@ def build_tiktok_cut_plan(
     vision_scores = _scene_vision_scores(usable, vision_samples)
     visual_scores = _visual_segment_scores(usable, checked_samples)
     hook_pool = list(enumerate(usable[:min(len(usable), max_scenes * 2)]))
+    def hook_evidence(segment: dict[str, float | int]) -> dict[str, float]:
+        scene_id = int(segment["index"])
+        vision = vision_scores.get(scene_id, {})
+        reliability = float(vision.get("tracking_reliability", 0.0))
+        return {
+            "visual": round(0.47 * visual_scores.get(scene_id, 0.0), 6),
+            "composition": round(0.19 * vision.get("score", 0.0), 6),
+            "reliable_tracking": round(0.14 * vision.get("tracking_score", 0.0) * reliability, 6),
+            "positive_motion_trend": round(0.05 * max(0.0, vision.get("motion_trend_score", 0.0)) * reliability, 6),
+            "duration_fit": round(0.15 * max(0.0, 1.0 - abs(float(segment["duration_seconds"]) - 2.5) / 5.0), 6),
+        }
+
     hook_position, hook_segment = min(
         hook_pool,
-        key=lambda pair: (
-            -(0.47 * visual_scores.get(int(pair[1]["index"]), 0.0)
-              + 0.19 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
-              + 0.14 * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_score", 0.0)
-                    * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_reliability", 0.0)
-              + 0.05 * max(0.0, vision_scores.get(int(pair[1]["index"]), {}).get("motion_trend_score", 0.0))
-                    * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_reliability", 0.0)
-              + 0.15 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
-            pair[0],
-        ),
+        key=lambda pair: (-sum(hook_evidence(pair[1]).values()), pair[0]),
     )
     ordered = [hook_segment] + [
         segment for index, segment in enumerate(usable)
@@ -523,6 +526,9 @@ def build_tiktok_cut_plan(
             "timeline_start_seconds": round(elapsed, 3),
             "timeline_end_seconds": round(elapsed + clip_duration, 3),
             "role": role,
+            "source_scene_cut_before_seconds": round(start, 3) if start > 0 else None,
+            "cut_decision": "scene_boundary" if start > 0 else "source_start",
+            "hook_evidence": hook_evidence(segment),
             "hook_score": round(
                 max(0.0, 1.0 - abs(available - 2.5) / 5.0)
                 * (1.0 - 0.15 * hook_position / max(1, len(hook_pool))),
@@ -556,6 +562,7 @@ def build_tiktok_cut_plan(
         "scene_count": len(selections),
         "max_scenes": max_scenes,
         "hook_scene": int(hook_segment["index"]),
+        "hook_score_components": hook_evidence(hook_segment),
         "excluded_black_scenes": excluded_black_scenes,
         "hook_method": "FFmpeg-Bild-/Bewegungswerte, optional lokale Objekterkennung und Szenendauer",
         "transition_seconds": 0.18,
@@ -589,6 +596,15 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
         source_end = float(item["source_end_seconds"])
         timeline_start = float(item["timeline_start_seconds"])
         timeline_end = float(item["timeline_end_seconds"])
+        cut_label = (f"Szenenschnitt bei {float(item['source_scene_cut_before_seconds']):.2f}s"
+                      if item.get("source_scene_cut_before_seconds") is not None
+                      else "Videoanfang")
+        lines.append(f"  Quelle: {cut_label} · Entscheidung: {item.get('cut_decision', 'heuristisch')}")
+        if item.get("role") == "Hook" and isinstance(item.get("hook_evidence"), dict):
+            evidence = item["hook_evidence"]
+            lines.append("  Hook-Beiträge: " + ", ".join(
+                f"{key}={float(value):.3f}" for key, value in evidence.items()
+            ))
         lines.append(
             f"{item['role']} · Szene {item['scene']}: "
             f"{source_start:.2f}–{source_end:.2f}s "
