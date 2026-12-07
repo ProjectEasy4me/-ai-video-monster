@@ -34,8 +34,8 @@ jobs:
       - name: Ensure FFmpeg integration-test tools are available
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            sudo timeout 180s apt-get update -qq
+            sudo timeout 180s apt-get install -y --no-install-recommends ffmpeg
           fi
           ffmpeg -version
           ffprobe -version
