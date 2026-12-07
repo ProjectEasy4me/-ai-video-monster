@@ -17,6 +17,9 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(_timestamp_seconds("01:02.500"), 62.5)
         self.assertAlmostEqual(_timestamp_seconds("00:01:02.500"), 62.5)
         self.assertAlmostEqual(_timestamp_seconds("2.25"), 2.25)
+        for invalid in (True, False):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                _timestamp_seconds(invalid)
         for invalid in ("1:75", "00:00:61", "1:2:3:4", "nan:00"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 _timestamp_seconds(invalid)
