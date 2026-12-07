@@ -102,6 +102,15 @@ class WordAlignmentTests(unittest.TestCase):
             self.assertIn("00:00:00.100 --> 00:00:00.400", result)
             self.assertIn("00:00:00.500 --> 00:00:00.900", result)
 
+    def test_vtt_escapes_markup_and_ampersands_in_transcribed_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "escaped.vtt"
+            write_word_vtt([RecognizedWord("<b>&hello</b>", 0.1, 0.4)], target)
+            content = target.read_text(encoding="utf-8")
+            self.assertIn("&lt;b&gt;&amp;amp;hello&lt;/b&gt;", content)
+            self.assertNotIn("<b>", content)
+
+
     def test_rejects_overlapping_or_empty_word_timestamps(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "bad.vtt"

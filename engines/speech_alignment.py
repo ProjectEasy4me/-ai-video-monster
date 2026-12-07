@@ -374,6 +374,8 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
             seconds, millis = divmod(remainder, 1000)
             return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis:03d}"
         safe_text = re.sub(r"[\r\n\x00]", " ", word.text).strip()
+        # Prevent literal transcript text from being parsed as WebVTT markup.
+        safe_text = safe_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         if not safe_text or len(safe_text) > 120:
             raise ValueError("Ein erkanntes Wort ist leer oder zu lang.")
         rows.extend([f"{stamp(start_ms)} --> {stamp(end_ms)}", safe_text, ""])
