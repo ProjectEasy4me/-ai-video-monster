@@ -163,7 +163,7 @@ class VisionTrackingTests(unittest.TestCase):
     def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
         first = {"timestamp_seconds": 0.0,
                  "detections": [self._detection()]}
-        later = {"timestamp_seconds": 10.0,
+        later = {"timestamp_seconds": 200.0,
                  "detections": [self._detection()]}
         result = vision_analysis._track_detections([first, later])
         self.assertNotEqual(result[0]["detections"][0]["track_id"],
@@ -175,9 +175,13 @@ class VisionTrackingTests(unittest.TestCase):
         capped = vision_analysis._track_detections([many, {
             "timestamp_seconds": 1.0,
             "detections": [self._detection(box=[0.8, 0.8, 0.9, 0.9]) for _ in range(20)]
+        }, {
+            "timestamp_seconds": 2.0,
+            "detections": [self._detection(box=[0.8, 0.8, 0.9, 0.9]) for _ in range(20)]
         }])
-        ids = [d["track_id"] for d in capped[0]["detections"]]
+        ids = [d["track_id"] for d in capped[1]["detections"]]
         self.assertLessEqual(len([value for value in ids if value]), vision_analysis.MAX_TRACKS)
+        self.assertTrue(all(d["track_id"] is None for d in capped[2]["detections"]))
 
     def test_rejects_non_monotonic_scene_cuts(self):
         with self.assertRaisesRegex(ValueError, "aufsteigend"):
