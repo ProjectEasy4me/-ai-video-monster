@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,12 @@ def _timestamp_seconds(value: Any) -> float:
     if not math.isfinite(result) or result < 0:
         raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
     return result
+
+
+def _overlap_word_key(text: str) -> str:
+    """Canonicalize Unicode spelling before comparing overlap duplicates."""
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return "".join(character for character in normalized if character.isalnum())
 
 
 def _token_times(token: dict[str, Any]) -> tuple[float, float]:
@@ -324,14 +331,14 @@ async def transcribe_whisper_cpp(
             local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
             for word in local.words:
                 shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
-                normalized = "".join(ch.casefold() for ch in shifted.text if ch.isalnum())
+                normalized = _overlap_word_key(shifted.text)
                 actual_overlap_end = min(
                     starts[index - 1] + window_seconds,
                     window_start + window_duration,
                 ) if index > 0 else window_start
                 duplicate_idx = next((i for i, old in enumerate(merged)
                     if index > 0 and merged_window_indices[i] == index - 1
-                    and normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
+                    and normalized and normalized == _overlap_word_key(old.text)
                     and old.end_seconds > window_start - 0.7
                     and old.start_seconds < actual_overlap_end + 0.7
                     and shifted.end_seconds > window_start - 0.7
