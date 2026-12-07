@@ -155,21 +155,45 @@ def _scene_vision_scores(
                 item = tracks.setdefault(track_id, {
                     "track_id": track_id, "label": detection["label"],
                     "category": detection["category"], "sample_count": 0,
-                    "speed_total": 0.0,
+                    "speed_total": 0.0, "speed_samples": [],
                 })
                 item["sample_count"] += 1
                 speed = detection.get("speed", 0.0)
                 if (not isinstance(speed, bool) and isinstance(speed, (int, float))
                         and math.isfinite(speed) and speed >= 0):
-                    item["speed_total"] += min(float(speed), MAX_TRACK_SPEED * math.sqrt(2))
+                    measured_speed = min(float(speed), MAX_TRACK_SPEED * math.sqrt(2))
+                    item["speed_total"] += measured_speed
+                    item["speed_samples"].append((float(sample["timestamp_seconds"]), measured_speed))
         for item in tracks.values():
             item["average_speed"] = round(item["speed_total"] / item["sample_count"], 4)
-            del item["speed_total"]
+            trace = [value for _timestamp, value in sorted(item["speed_samples"])]
+            delta = trace[-1] - trace[0] if len(trace) > 1 else 0.0
+            changes = [right - left for left, right in zip(trace, trace[1:])]
+            reversals = sum(1 for left, right in zip(changes, changes[1:])
+                            if left * right < -0.0004)
+            if reversals:
+                pattern = "wechselhaft"
+            elif delta >= 0.04:
+                pattern = "beschleunigend"
+            elif delta <= -0.04:
+                pattern = "abbremsend"
+            else:
+                pattern = "konstant"
+            item["speed_trace"] = [round(value, 4) for value in trace[:MAX_FRAMES]]
+            item["motion_delta"] = round(delta, 4)
+            item["motion_pattern"] = pattern
+            item["speed_trend_score"] = round(max(-1.0, min(1.0, delta / 0.15)), 3)
+            del item["speed_total"], item["speed_samples"]
         track_items = sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS]
         speeds = [float(item.get("average_speed", 0.0)) for item in track_items]
         persistence = min(1.0, sum(item["sample_count"] for item in track_items)
                           / max(1, len(matching)))
         motion_score = min(1.0, (sum(speeds) / len(speeds)) / 0.35) if speeds else 0.0
+        trend_values = [float(item["speed_trend_score"]) for item in track_items]
+        motion_trend_score = (sum(trend_values) / len(trend_values)) if trend_values else 0.0
+        pattern_counts = {name: sum(item["motion_pattern"] == name for item in track_items)
+                          for name in ("beschleunigend", "abbremsend", "konstant", "wechselhaft")}
+        motion_pattern = max(pattern_counts, key=pattern_counts.get) if track_items else "keine Messwerte"
         reliability = matched_count / max(1, detection_count)
         uncertainty_rate = uncertain_count / max(1, detection_count)
         tracking_score = max(0.0, 0.7 * persistence + 0.3 * motion_score
@@ -182,6 +206,8 @@ def _scene_vision_scores(
             "tracks": track_items,
             "tracking_score": round(tracking_score, 3),
             "motion_score": round(motion_score, 3),
+            "motion_trend_score": round(motion_trend_score, 3),
+            "motion_pattern": motion_pattern,
             "tracking_reliability": round(reliability, 3),
             "uncertain_detections": uncertain_count,
             "average_track_speed": round(sum(speeds) / len(speeds), 4) if speeds else 0.0,
@@ -189,11 +215,24 @@ def _scene_vision_scores(
     return result
 
 
-def _tracking_preview(samples: list[dict[str, Any]]) -> dict[str, Any]:
-    """Build a bounded, identity-agnostic trajectory preview."""
+def _tracking_preview(
+    samples: list[dict[str, Any]], scene_changes: list[float] | None = None,
+) -> dict[str, Any]:
+    """Build a bounded trajectory preview with explicit hard-cut boundaries."""
     if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
         raise ValueError("Die Tracking-Vorschau überschreitet das Frame-Limit.")
+    cuts = [] if scene_changes is None else scene_changes
+    if not isinstance(cuts, list) or len(cuts) > 100:
+        raise ValueError("Die Tracking-Szenenwechsel sind ungültig.")
+    checked_cuts = []
+    previous_cut = -1.0
+    for cut in cuts:
+        if isinstance(cut, bool) or not isinstance(cut, (int, float)) or not math.isfinite(cut) or cut <= previous_cut:
+            raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
+        checked_cuts.append(float(cut))
+        previous_cut = float(cut)
     frames, tracks = [], {}
+    previous_timestamp = -1.0
     for sample in sorted(samples, key=lambda item: float(item["timestamp_seconds"])):
         timestamp = float(sample["timestamp_seconds"])
         detections = sample.get("detections", [])
@@ -229,7 +268,13 @@ def _tracking_preview(samples: list[dict[str, Any]]) -> dict[str, Any]:
                 "observations": 0, "trajectory": [], "average_speed": 0.0})
             item["observations"] += 1
             item["trajectory"].append(point)
-        frames.append({"timestamp_seconds": round(timestamp, 3), "detections": frame_items})
+        cut_before = any(previous_timestamp < cut <= timestamp for cut in checked_cuts)
+        scene_index = 1 + sum(cut <= timestamp for cut in checked_cuts)
+        frames.append({
+            "timestamp_seconds": round(timestamp, 3), "detections": frame_items,
+            "scene_index": scene_index, "cut_before": cut_before,
+        })
+        previous_timestamp = timestamp
     for item in tracks.values():
         points = item["trajectory"]
         item["average_speed"] = round(sum(p["speed"] for p in points) / len(points), 4)
@@ -574,7 +619,7 @@ async def analyze_local_objects(
     tracked_ids = {detection["track_id"] for sample in samples
                    for detection in sample["detections"]
                    if isinstance(detection.get("track_id"), str)}
-    preview = _tracking_preview(samples)
+    preview = _tracking_preview(samples, scene_changes)
     return {"status": "onnx_yolov8_coco", "samples": samples,
             "tracking": "conservative_iou", "track_count": len(tracked_ids),
             "tracking_preview": preview}

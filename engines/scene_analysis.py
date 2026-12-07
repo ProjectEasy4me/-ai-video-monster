@@ -482,9 +482,11 @@ def build_tiktok_cut_plan(
     hook_position, hook_segment = min(
         hook_pool,
         key=lambda pair: (
-            -(0.50 * visual_scores.get(int(pair[1]["index"]), 0.0)
-              + 0.20 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
-              + 0.15 * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_score", 0.0)
+            -(0.47 * visual_scores.get(int(pair[1]["index"]), 0.0)
+              + 0.19 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
+              + 0.14 * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_score", 0.0)
+                    * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_reliability", 0.0)
+              + 0.05 * max(0.0, vision_scores.get(int(pair[1]["index"]), {}).get("motion_trend_score", 0.0))
                     * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_reliability", 0.0)
               + 0.15 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
             pair[0],
@@ -534,6 +536,8 @@ def build_tiktok_cut_plan(
             "uncertain_detections": vision_scores.get(int(segment["index"]), {}).get("uncertain_detections", 0),
             "average_track_speed": vision_scores.get(int(segment["index"]), {}).get("average_track_speed", 0.0),
             "motion_score": vision_scores.get(int(segment["index"]), {}).get("motion_score", 0.0),
+            "motion_trend_score": vision_scores.get(int(segment["index"]), {}).get("motion_trend_score", 0.0),
+            "motion_pattern": vision_scores.get(int(segment["index"]), {}).get("motion_pattern", "keine Messwerte"),
             "detected_categories": vision_scores.get(int(segment["index"]), {}).get("categories", {}),
             "detected_objects": vision_scores.get(int(segment["index"]), {}).get("labels", []),
             "detected_tracks": vision_scores.get(int(segment["index"]), {}).get("tracks", []),
@@ -559,7 +563,9 @@ def build_tiktok_cut_plan(
         "note": (
             "Hook-Auswahl kombiniert lokale Helligkeits-, Farbsättigungs- und "
             "Bewegungsproxies, konservative Track-Kontinuität, Zuverlässigkeit der "
-            "Zuordnungen und Szenendauer. Unsichere Treffer reduzieren den Tracking-Beitrag. "
+            "Zuordnungen, gemessene Beschleunigungs-/Bremsverläufe und Szenendauer. Positive "
+            "Geschwindigkeitstrends erhalten nur bei zuverlässigen Zuordnungen einen kleinen Hook-Bonus. "
+            "Unsichere Treffer reduzieren den Tracking-Beitrag. "
             "Track-IDs sind temporäre geometrische Zuordnungen, keine Identitätsaussagen. "
             "Das ist keine semantische KI-Bildverständnisbewertung. Fehlen Messwerte, "
             "gilt die Dauer-/Reihenfolge-Heuristik. Überwiegend schwarze Szenen werden gemieden."
@@ -595,7 +601,9 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
                 f"Tracking {float(item.get('tracking_score', 0.0)):.2f} · "
                 f"Zuverlässigkeit {float(item.get('tracking_reliability', 0.0)):.0%} · "
                 f"Bewegung {float(item.get('motion_score', 0.0)):.2f} · "
-                f"Ø Tempo {float(item.get('average_track_speed', 0.0)):.3f} norm/s"
+                f"Ø Tempo {float(item.get('average_track_speed', 0.0)):.3f} norm/s · "
+                f"Trend {item.get('motion_pattern', 'keine Messwerte')} "
+                f"({float(item.get('motion_trend_score', 0.0)):+.2f})"
             )
             uncertain = int(item.get("uncertain_detections", 0))
             if uncertain:
@@ -638,7 +646,9 @@ async def render_tracking_timeline_preview(
                 "duration_seconds": 0.0, "tracks": [], "reason": "no_tracking_samples"}
     checked: list[dict[str, Any]] = []
     previous_time = -1.0
-    histories: dict[str, list[float]] = {}
+    histories: dict[str, list[tuple[float, float]]] = {}
+    trajectories: dict[str, list[tuple[float, float, float]]] = {}
+    previous_scene_index = 1
     for frame in frames:
         if not isinstance(frame, dict):
             raise ValueError("Ein Tracking-Zeitachsenframe ist ungültig.")
@@ -680,24 +690,44 @@ async def render_tracking_timeline_preview(
                 velocity, speed = [0.0, 0.0], 0.0
             uncertain = (track_id is None or status in ("ambiguous", "capacity")
                          or confidence < 0.55)
+            center_x = (float(box[0]) + float(box[2])) / 2.0
+            center_y = (float(box[1]) + float(box[3])) / 2.0
             if not uncertain and isinstance(track_id, str):
-                histories.setdefault(track_id, []).append(round(float(speed), 4))
+                histories.setdefault(track_id, []).append((float(timestamp), round(float(speed), 4)))
+                trajectories.setdefault(track_id, []).append((float(timestamp), center_x, center_y))
             safe_detections.append({
                 "box": [float(v) for v in box], "track_id": track_id,
                 "label": str(detection.get("label", "object"))[:24],
                 "uncertain": uncertain, "velocity": [float(v) for v in velocity],
-                "speed": float(speed),
+                "speed": float(speed), "center": [center_x, center_y],
             })
-        checked.append({"timestamp_seconds": float(timestamp), "detections": safe_detections})
+        scene_index = frame.get("scene_index", previous_scene_index)
+        cut_before = frame.get("cut_before", False)
+        if (isinstance(scene_index, bool) or not isinstance(scene_index, int)
+                or not 1 <= scene_index <= 101 or not isinstance(cut_before, bool)
+                or scene_index < previous_scene_index
+                or (scene_index > previous_scene_index and not cut_before)):
+            raise ValueError("Die Szenenschnitt-Markierung der Tracking-Zeitachse ist ungültig.")
+        previous_scene_index = scene_index
+        checked.append({
+            "timestamp_seconds": float(timestamp), "detections": safe_detections,
+            "scene_index": scene_index, "cut_before": cut_before,
+        })
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.parent.is_symlink():
         raise ValueError("Das Tracking-Zeitachsenverzeichnis darf kein symbolischer Link sein.")
     target = target.parent.resolve() / target.name
     target.parent.mkdir(parents=True, exist_ok=True)
-    trace_labels = {
-        track_id: " ".join(f"{value:.2f}" for value in values[:MAX_TRACKING_TIMELINE_FRAMES])
-        for track_id, values in histories.items()
-    }
+    spark_chars = "._:-=+*#@"
+
+    def speed_sparkline(values: list[float]) -> str:
+        if not values:
+            return ""
+        ceiling = max(max(values), 0.02)
+        return "".join(spark_chars[min(len(spark_chars) - 1,
+                                       round(value / ceiling * (len(spark_chars) - 1)))]
+                       for value in values[-MAX_TRACKING_TIMELINE_FRAMES:])
+
     with tempfile.TemporaryDirectory(prefix=".tracking-timeline-", dir=target.parent) as temp_name:
         temp = Path(temp_name)
         for index, frame in enumerate(checked):
@@ -705,7 +735,17 @@ async def render_tracking_timeline_preview(
                 "scale=480:480:force_original_aspect_ratio=decrease",
                 "pad=480:480:(ow-iw)/2:(oh-ih)/2",
             ]
+            # Breadcrumb markers are sampled from earlier source frames of this temporary track.
             for detection in frame["detections"]:
+                track_id = detection["track_id"]
+                if not detection["uncertain"] and isinstance(track_id, str):
+                    prior_points = [point for point in trajectories.get(track_id, [])
+                                    if point[0] < frame["timestamp_seconds"]]
+                    for _point_time, point_x, point_y in prior_points[-MAX_TRACKING_TIMELINE_FRAMES:]:
+                        filters.append(
+                            f"drawbox=x={point_x:.4f}*iw-3:y={point_y:.4f}*ih-3:"
+                            "w=6:h=6:color=yellow@0.85:t=fill"
+                        )
                 left, top, right, bottom = detection["box"]
                 filters.append(
                     f"drawbox=x={left:.4f}*iw:y={top:.4f}*ih:"
@@ -729,17 +769,28 @@ async def render_tracking_timeline_preview(
                     f"y=max(0\\,{top:.4f}*h-22):fontsize=15:"
                     "fontcolor=white:box=1:boxcolor=black@0.75"
                 )
-            if trace_labels:
-                trace = " | ".join(
-                    f"{track_id} [{values}]"
-                    for track_id, values in sorted(trace_labels.items())
-                )[:180]
+            visible_traces = []
+            for track_id, samples_for_track in sorted(histories.items()):
+                observed = [value for sample_time, value in samples_for_track
+                            if sample_time <= frame["timestamp_seconds"]]
+                if observed:
+                    visible_traces.append(f"{track_id} {speed_sparkline(observed)} {observed[-1]:.2f}")
+                if len(visible_traces) >= 4:
+                    break
+            if visible_traces:
+                trace = " | ".join(visible_traces)[:150]
                 filters.append(
-                    f"drawtext=text='Speed trace {trace}':x=8:y=8:fontsize=12:"
-                    "fontcolor=white:box=1:boxcolor=black@0.65"
+                    f"drawtext=text='SPEED CURVE {trace} norm/s':x=8:y=8:fontsize=12:"
+                    "fontcolor=white:box=1:boxcolor=black@0.70"
                 )
+            if frame["cut_before"]:
+                filters.extend([
+                    "drawbox=x=0:y=0:w=iw:h=34:color=red@0.85:t=fill",
+                    "drawtext=text='SCENE CUT | TRACKS RESET':x=8:y=8:fontsize=18:"
+                    "fontcolor=white:box=1:boxcolor=black@0.0",
+                ])
             filters.append(
-                f"drawtext=text='t={frame['timestamp_seconds']:.2f}s  frame {index+1}/{len(checked)}':"
+                f"drawtext=text='SCENE {frame['scene_index']}  t={frame['timestamp_seconds']:.2f}s  frame {index+1}/{len(checked)}':"
                 "x=8:y=h-24:fontsize=13:fontcolor=white:box=1:boxcolor=black@0.65"
             )
             image_path = temp / f"frame_{index:03d}.jpg"
@@ -775,10 +826,13 @@ async def render_tracking_timeline_preview(
         "status": "rendered", "path": str(target), "frame_count": len(checked),
         "duration_seconds": round(len(checked) / 2.0, 3),
         "tracks": [
-            {"track_id": track_id, "speed_trace": values,
-             "average_speed": round(sum(values) / len(values), 4)}
+            {"track_id": track_id,
+             "speed_trace": [value for _timestamp, value in values],
+             "average_speed": round(sum(value for _timestamp, value in values) / len(values), 4),
+             "trajectory_points": len(trajectories.get(track_id, []))}
             for track_id, values in sorted(histories.items())
         ],
+        "scene_cuts": [frame["timestamp_seconds"] for frame in checked if frame["cut_before"]],
         "identity_warning": "Temporäre geometrische IDs; bei Szenenschnitten wird die Zuordnung zurückgesetzt.",
     }
 

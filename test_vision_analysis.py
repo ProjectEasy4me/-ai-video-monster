@@ -230,6 +230,19 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(preview["frames"][1]["detections"][0]["speed"],
                          preview["tracks"][0]["trajectory"][1]["speed"])
 
+    def test_tracking_preview_marks_scene_cut_and_starts_a_new_temporary_id(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": [self._detection()]},
+        ]
+        tracked = vision_analysis._track_detections(samples, [0.5])
+        preview = vision_analysis._tracking_preview(tracked, [0.5])
+        self.assertNotEqual(tracked[0]["detections"][0]["track_id"],
+                            tracked[1]["detections"][0]["track_id"])
+        self.assertFalse(preview["frames"][0]["cut_before"])
+        self.assertTrue(preview["frames"][1]["cut_before"])
+        self.assertEqual(preview["frames"][1]["scene_index"], 2)
+
     def test_rejects_non_monotonic_scene_cuts(self):
         with self.assertRaisesRegex(ValueError, "aufsteigend"):
             vision_analysis._track_detections([], [2.0, 1.0])

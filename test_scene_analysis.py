@@ -93,6 +93,27 @@ lavfi.signalstats.YDIF=12
         selected = next(item for item in plan["selections"] if item["scene"] == 2)
         self.assertGreater(selected["tracking_score"], 0)
         self.assertGreater(selected["motion_score"], 0)
+        self.assertIn(selected["motion_pattern"], ("beschleunigend", "konstant"))
+        self.assertGreaterEqual(selected["motion_trend_score"], 0)
+
+    def test_positive_reliable_speed_trend_is_explained_in_hook_rationale(self):
+        segments = scene_analysis.build_scene_segments(9.0, [3.0, 6.0])
+        samples = []
+        for timestamp, speed in ((3.5, 0.05), (4.0, 0.12), (4.5, 0.24)):
+            samples.append({
+                "timestamp_seconds": timestamp, "composition_score": 0.8,
+                "detections": [{
+                    "category": "vehicle", "label": "car", "track_id": "obj-001",
+                    "tracking_status": "matched", "confidence": 0.98,
+                    "speed": speed, "box": [0.2, 0.2, 0.4, 0.4],
+                }],
+            })
+        plan = scene_analysis.build_tiktok_cut_plan(segments, vision_samples=samples)
+        selected = next(item for item in plan["selections"] if item["scene"] == plan["hook_scene"])
+        self.assertEqual(selected["motion_pattern"], "beschleunigend")
+        self.assertGreater(selected["motion_trend_score"], 0)
+        rationale = scene_analysis.format_tiktok_cut_plan(plan)
+        self.assertIn("Trend beschleunigend", rationale)
 
     def test_rejects_invalid_visual_samples(self):
         segments = scene_analysis.build_scene_segments(6.0, [3.0])
@@ -881,12 +902,14 @@ class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
                 "-pix_fmt", "yuv420p", str(source),
             ], check=True, capture_output=True, timeout=60)
             frames = []
-            for index, timestamp in enumerate((0.5, 1.0, 1.5)):
-                left = 0.15 + index * 0.05
+            for index, timestamp in enumerate((0.5, 1.0, 1.5, 2.0)):
+                left = 0.15 + (index % 2) * 0.05
                 frames.append({
                     "timestamp_seconds": timestamp,
+                    "scene_index": 1 if index < 2 else 2,
+                    "cut_before": index == 2,
                     "detections": [{
-                        "track_id": "obj-001", "label": "car",
+                        "track_id": "obj-001" if index < 2 else "obj-002", "label": "car",
                         "box": [left, 0.2, left + 0.2, 0.5],
                         "confidence": 0.95, "tracking_status": "matched",
                         "velocity": [0.1, 0.0], "speed": 0.1 + index * 0.05,
@@ -896,9 +919,13 @@ class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
                 source, {"frames": frames}, output
             )
             self.assertEqual(result["status"], "rendered")
-            self.assertEqual(result["frame_count"], 3)
-            self.assertEqual(result["duration_seconds"], 1.5)
-            self.assertEqual(result["tracks"][0]["speed_trace"], [0.1, 0.15, 0.2])
+            self.assertEqual(result["frame_count"], 4)
+            self.assertEqual(result["duration_seconds"], 2.0)
+            self.assertEqual(result["scene_cuts"], [1.5])
+            self.assertEqual([track["track_id"] for track in result["tracks"]],
+                             ["obj-001", "obj-002"])
+            self.assertEqual(result["tracks"][0]["speed_trace"], [0.1, 0.15])
+            self.assertEqual(result["tracks"][1]["speed_trace"], [0.2, 0.25])
             self.assertTrue(output.is_file())
             self.assertLessEqual(output.stat().st_size, scene_analysis.MAX_TRACKING_TIMELINE_BYTES)
             metadata = await scene_analysis.probe_video(output)
