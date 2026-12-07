@@ -76,7 +76,7 @@ class WordAlignmentTests(unittest.TestCase):
             write_word_vtt(
                 [RecognizedWord("hello", 0.1, 0.2, 0.99)], target
             )
-            self.assertTrue(target.read_text(encoding="utf-8").startswith("WEBVTT\\n"))
+            self.assertTrue(target.read_text(encoding="utf-8").startswith("WEBVTT\n"))
             self.assertEqual(list(Path(directory).glob(".atomic.vtt.*.tmp")), [])
 
     def test_rejects_non_vtt_output_and_symlink(self):
