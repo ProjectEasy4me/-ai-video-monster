@@ -88,6 +88,18 @@ class WordAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Wortwahrscheinlichkeit"):
             normalize_word_timestamps([RecognizedWord("word", 0.1, 0.2, 10 ** 1000)])
 
+    def test_normalization_rejects_non_word_records_with_value_error(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        for invalid in (None, object(), {"text": "x"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Wortdatensatz"):
+                normalize_word_timestamps([invalid])
+
+    def test_normalization_caps_word_count_at_500(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        words = [RecognizedWord(f"w{i}", i * 0.2, i * 0.2 + 0.1) for i in range(501)]
+        with self.assertRaisesRegex(ValueError, "500 Wörter"):
+            normalize_word_timestamps(words)
+
     def test_normalization_rejects_time_beyond_ffprobe_duration(self):
         from engines.speech_alignment import normalize_word_timestamps
         with self.assertRaisesRegex(ValueError, "Audiodauer"):

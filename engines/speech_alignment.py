@@ -147,6 +147,10 @@ def normalize_word_timestamps(
     normalized: list[RecognizedWord] = []
     previous_end = 0.0
     for word in words:
+        if len(normalized) >= MAX_ALIGNMENT_WORDS:
+            raise ValueError("Die Wortausrichtung überschreitet 500 Wörter.")
+        if not isinstance(word, RecognizedWord):
+            raise ValueError("Wortdatensatz ist ungültig.")
         if not isinstance(word.text, str) or not word.text.strip():
             raise ValueError("Worttext darf nicht leer sein.")
         values = (word.start_seconds, word.end_seconds)
