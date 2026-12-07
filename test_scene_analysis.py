@@ -8,6 +8,49 @@ from unittest.mock import AsyncMock, patch
 from engines import scene_analysis
 
 
+class BlackIntervalTests(unittest.TestCase):
+    def test_parses_clamps_and_merges_black_intervals(self):
+        log = ("black_start:-1 black_end:1.0 black_duration:2.0\\n"
+               "black_start:0.99 black_end:2.0 black_duration:1.01\\n"
+               "black_start:4.0 black_end:4.05 black_duration:0.05\\n"
+               "black_start:8.0 black_end:12.0 black_duration:4.0")
+        self.assertEqual(scene_analysis._parse_black_intervals(log, 10.0), [
+            {"start_seconds": 0.0, "end_seconds": 2.0},
+            {"start_seconds": 8.0, "end_seconds": 10.0},
+        ])
+
+    def test_rejects_invalid_duration(self):
+        for value in (True, 0, float("nan"), float("inf")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                scene_analysis._parse_black_intervals("", value)
+
+    def test_cut_plan_skips_mostly_black_scenes(self):
+        segments = scene_analysis.build_scene_segments(9.0, [2.0, 6.0])
+        plan = scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[
+            {"start_seconds": 0.0, "end_seconds": 2.0},
+        ])
+        self.assertEqual(plan["excluded_black_scenes"], 1)
+        self.assertNotIn(1, [item["scene"] for item in plan["selections"]])
+
+    def test_all_black_scenes_fall_back_to_original_order(self):
+        segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        plan = scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[
+            {"start_seconds": 0.0, "end_seconds": 6.0},
+        ])
+        self.assertEqual(plan["excluded_black_scenes"], 0)
+        self.assertGreater(plan["scene_count"], 0)
+
+    def test_rejects_invalid_black_intervals(self):
+        segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        for interval in (
+            {"start_seconds": True, "end_seconds": 1.0},
+            {"start_seconds": 2.0, "end_seconds": 1.0},
+            {"start_seconds": float("nan"), "end_seconds": 3.0},
+        ):
+            with self.subTest(interval=interval), self.assertRaises(ValueError):
+                scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[interval])
+
+
 class SceneTimestampTests(unittest.TestCase):
     def test_extracts_unique_increasing_in_range_timestamps(self):
         log = """
@@ -56,9 +99,11 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "threshold": 0.4,
                 "scene_count": 2,
                 "scene_changes_seconds": [2.0, 7.25],
-                "analysis": "ffmpeg_scene_score",
+                "black_intervals": [],
+                "analysis": "ffmpeg_scene_score_and_blackdetect",
             })
             command = run.await_args.args[0]
+            self.assertIn("blackdetect=d=0.12:pix_th=0.10", command)
             self.assertIn("select='gt(scene,0.400)',showinfo", command)
             self.assertIn("100", command)
 

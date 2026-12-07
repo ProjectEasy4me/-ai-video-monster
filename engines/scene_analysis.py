@@ -17,6 +17,11 @@ FFMPEG = "ffmpeg"
 MAX_ANALYSIS_DURATION = 600.0
 MAX_SCENES = 100
 _TIMESTAMP = re.compile(r"\bpts_time:([0-9]+(?:\.[0-9]+)?)")
+_BLACK_INTERVAL = re.compile(
+    r"black_start:([-+]?[0-9]+(?:\.[0-9]+)?)\s+"
+    r"black_end:([-+]?[0-9]+(?:\.[0-9]+)?)\s+"
+    r"black_duration:([-+]?[0-9]+(?:\.[0-9]+)?)"
+)
 
 
 def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float]:
@@ -34,6 +39,38 @@ def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float
         if len(timestamps) >= limit:
             break
     return timestamps
+
+
+def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float = 0.12) -> list[dict[str, float]]:
+    """Parse, clamp, and merge FFmpeg blackdetect intervals."""
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        raise ValueError("Die Videodauer für die Schwarzbildanalyse ist ungültig.")
+    duration_value = float(duration)
+    if not math.isfinite(duration_value) or duration_value <= 0:
+        raise ValueError("Die Videodauer für die Schwarzbildanalyse ist ungültig.")
+    if (isinstance(minimum_seconds, bool) or not isinstance(minimum_seconds, (int, float))
+            or not math.isfinite(minimum_seconds) or minimum_seconds < 0):
+        raise ValueError("Die Mindestdauer für Schwarzbildintervalle ist ungültig.")
+    intervals: list[tuple[float, float]] = []
+    for match in _BLACK_INTERVAL.finditer(log):
+        try:
+            start, end, reported_duration = map(float, match.groups())
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(value) for value in (start, end, reported_duration)):
+            continue
+        start = max(0.0, min(duration_value, start))
+        end = max(0.0, min(duration_value, end))
+        if end > start and reported_duration >= float(minimum_seconds):
+            intervals.append((start, end))
+    merged: list[list[float]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 0.01:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [{"start_seconds": round(start, 3), "end_seconds": round(end, 3)}
+            for start, end in merged]
 
 
 async def _run_scene_detection(command: list[str], timeout: float) -> str:
@@ -113,7 +150,8 @@ async def analyze_scenes(
     command = [
         FFMPEG, "-hide_banner", "-loglevel", "info",
         "-i", str(source),
-        "-vf", f"select='gt(scene,{threshold_value})',showinfo",
+        "-vf", f"blackdetect=d=0.12:pix_th=0.10,"
+        f"select='gt(scene,{threshold_value})',showinfo",
         "-an", "-sn", "-dn",
         "-frames:v", str(max_scenes),
         "-fps_mode", "vfr",
@@ -127,7 +165,8 @@ async def analyze_scenes(
         "threshold": float(threshold),
         "scene_count": len(scenes),
         "scene_changes_seconds": scenes,
-        "analysis": "ffmpeg_scene_score",
+        "black_intervals": _parse_black_intervals(log, duration),
+        "analysis": "ffmpeg_scene_score_and_blackdetect",
     }
 
 
@@ -222,6 +261,7 @@ def build_tiktok_cut_plan(
     target_duration_seconds: float = 20.0,
     resolution: str = "auto",
     available_bytes: int | None = None,
+    black_intervals: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     """Build a bounded short-form edit with a transparent heuristic hook."""
     if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_TIKTOK_PLAN_SCENES:
@@ -257,9 +297,37 @@ def build_tiktok_cut_plan(
     if not validated:
         raise ValueError("Für den TikTok-Schnitt werden Szenen benötigt.")
 
+    if black_intervals is None:
+        black_intervals = []
+    if not isinstance(black_intervals, list) or len(black_intervals) > MAX_SCENES:
+        raise ValueError("Die Schwarzbildintervalle sind ungültig.")
+    checked_black: list[tuple[float, float]] = []
+    for interval in black_intervals:
+        if not isinstance(interval, dict):
+            raise ValueError("Ein Schwarzbildintervall ist ungültig.")
+        start, end = interval.get("start_seconds"), interval.get("end_seconds")
+        if (isinstance(start, bool) or isinstance(end, bool)
+                or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+                or not math.isfinite(start) or not math.isfinite(end)
+                or start < 0 or end <= start):
+            raise ValueError("Ein Schwarzbildintervall enthält ungültige Zeitwerte.")
+        checked_black.append((float(start), float(end)))
+
+    def black_ratio(segment: dict[str, float | int]) -> float:
+        start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
+        overlap = sum(max(0.0, min(end, black_end) - max(start, black_start))
+                      for black_start, black_end in checked_black)
+        return min(1.0, overlap / (end - start))
+
+    usable = [segment for segment in validated if black_ratio(segment) < 0.60]
+    excluded_black_scenes = len(validated) - len(usable)
+    if not usable:
+        usable = validated
+        excluded_black_scenes = 0
+
     # Prefer an early, concise, self-contained shot as hook. The heuristic
     # rewards a 1.5–3.5s source scene and breaks ties by source order.
-    hook_pool = list(enumerate(validated[:min(len(validated), max_scenes * 2)]))
+    hook_pool = list(enumerate(usable[:min(len(usable), max_scenes * 2)]))
     hook_position, hook_segment = min(
         hook_pool,
         key=lambda pair: (
@@ -268,7 +336,7 @@ def build_tiktok_cut_plan(
         ),
     )
     ordered = [hook_segment] + [
-        segment for index, segment in enumerate(validated)
+        segment for index, segment in enumerate(usable)
         if index != hook_position
     ]
     selections: list[dict[str, float | int | str]] = []
@@ -318,12 +386,14 @@ def build_tiktok_cut_plan(
         "scene_count": len(selections),
         "max_scenes": max_scenes,
         "hook_scene": int(hook_segment["index"]),
+        "excluded_black_scenes": excluded_black_scenes,
         "hook_method": "frühe Szene mit Dauer nahe 2,5 Sekunden",
         "transition_seconds": 0.18,
         "selections": selections,
         "note": (
             "Hook-Auswahl ist eine nachvollziehbare Dauer-/Reihenfolge-Heuristik, "
-            "keine semantische oder emotionale KI-Bewertung des Bildinhalts."
+            "keine semantische oder emotionale KI-Bewertung des Bildinhalts. "
+            "Überwiegend schwarze Szenen werden anhand lokaler FFmpeg-Messwerte gemieden."
         ),
     }
 
@@ -412,6 +482,7 @@ async def create_scene_previews(
         target_duration_seconds=target_duration_seconds,
         resolution=resolution,
         available_bytes=available_bytes,
+        black_intervals=report.get("black_intervals", []),
     )
     return {
         "segments": segments,
