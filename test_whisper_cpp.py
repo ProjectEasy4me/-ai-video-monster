@@ -140,6 +140,20 @@ class ChunkPlannerRegressionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _plan_chunk_starts(30, window_seconds=10, overlap_seconds=10)
 
+    def test_chunk_planner_rejects_bool_strings_and_overflowing_numeric_inputs(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        invalid_cases = (
+            (True, {}),
+            (30, {"window_seconds": True}),
+            (30, {"overlap_seconds": "2"}),
+            (30, {"minimum_final_window": None}),
+            (10 ** 1000, {}),
+            (30, {"window_seconds": 10 ** 1000}),
+        )
+        for duration, kwargs in invalid_cases:
+            with self.subTest(duration=repr(duration), kwargs=kwargs), self.assertRaises(ValueError):
+                _plan_chunk_starts(duration, **kwargs)
+
 
 class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
     def test_timestamp_string_formats_parse_as_seconds_and_reject_invalid_fields(self):

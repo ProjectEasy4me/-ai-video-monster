@@ -90,8 +90,17 @@ def _plan_chunk_starts(
 ) -> list[float]:
     """Plan bounded inference windows while preserving continuous source coverage."""
     values = (duration, window_seconds, overlap_seconds, minimum_final_window)
+    # bool is an int in Python; reject it and non-numeric inputs explicitly so
+    # public planner calls never leak TypeError/OverflowError from math.isfinite.
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        raise ValueError("Chunkplanung benötigt endliche numerische Zeitwerte.")
+    try:
+        values = tuple(float(value) for value in values)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Chunkplanung benötigt endliche numerische Zeitwerte.") from exc
     if any(not math.isfinite(value) for value in values):
         raise ValueError("Chunkplanung benötigt endliche Zeitwerte.")
+    duration, window_seconds, overlap_seconds, minimum_final_window = values
     if duration <= 0 or window_seconds <= 0 or overlap_seconds < 0:
         raise ValueError("Ungültige Chunk-Zeitparameter.")
     if overlap_seconds >= window_seconds or not 0 < minimum_final_window <= window_seconds:
