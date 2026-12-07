@@ -141,14 +141,67 @@ def _scene_vision_scores(
                     "category": detection["category"], "sample_count": 0,
                 })
                 item["sample_count"] += 1
+        track_items = sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS]
+        speeds = [float(item.get("average_speed", 0.0)) for item in track_items]
+        persistence = min(1.0, sum(item["sample_count"] for item in track_items)
+                          / max(1, len(matching) * MAX_DETECTIONS))
+        motion_score = min(1.0, (sum(speeds) / len(speeds)) / 0.35) if speeds else 0.0
         result[int(segment["index"])] = {
             "score": round(sum(scores) / len(scores), 3),
             "categories": categories,
             "labels": sorted(labels)[:12],
             "sample_count": len(matching),
-            "tracks": sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS],
+            "tracks": track_items,
+            "tracking_score": round(0.7 * persistence + 0.3 * motion_score, 3),
+            "motion_score": round(motion_score, 3),
         }
     return result
+
+
+def _tracking_preview(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build a bounded, identity-agnostic trajectory preview."""
+    if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
+        raise ValueError("Die Tracking-Vorschau überschreitet das Frame-Limit.")
+    frames, tracks = [], {}
+    for sample in sorted(samples, key=lambda item: float(item["timestamp_seconds"])):
+        timestamp = float(sample["timestamp_seconds"])
+        detections = sample.get("detections", [])
+        if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
+            raise ValueError("Die Tracking-Vorschau enthält zu viele Treffer.")
+        frame_items = []
+        for detection in detections:
+            track_id, box = detection.get("track_id"), detection.get("box")
+            if not isinstance(track_id, str) or not isinstance(box, list) or len(box) != 4:
+                continue
+            velocity = detection.get("velocity", [0.0, 0.0])
+            speed = float(detection.get("speed", 0.0))
+            if len(velocity) != 2 or not all(math.isfinite(float(x)) for x in (*box, *velocity, speed)):
+                continue
+            center = [(float(box[0]) + float(box[2])) / 2,
+                      (float(box[1]) + float(box[3])) / 2]
+            point = {"timestamp_seconds": round(timestamp, 3),
+                     "box": [round(float(x), 4) for x in box],
+                     "center": [round(x, 4) for x in center],
+                     "velocity": [round(float(x), 4) for x in velocity],
+                     "speed": round(speed, 4)}
+            frame_items.append({"track_id": track_id,
+                                "label": str(detection.get("label", "object"))[:32],
+                                "box": point["box"],
+                                "confidence": round(float(detection.get("confidence", 0.0)), 3)})
+            item = tracks.setdefault(track_id, {
+                "track_id": track_id, "label": str(detection.get("label", "object"))[:32],
+                "category": str(detection.get("category", "object")),
+                "observations": 0, "trajectory": [], "average_speed": 0.0})
+            item["observations"] += 1
+            item["trajectory"].append(point)
+        frames.append({"timestamp_seconds": round(timestamp, 3), "detections": frame_items})
+    for item in tracks.values():
+        points = item["trajectory"]
+        item["average_speed"] = round(sum(p["speed"] for p in points) / len(points), 4)
+    return {"scope": "temporary_within_scene_only",
+            "identity_warning": "Temporäre geometrische Track-IDs; keine bestätigte Objekt- oder Personenidentität.",
+            "frame_count": len(frames), "track_count": len(tracks),
+            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: x["track_id"])[:MAX_TRACKS]}
 
 
 # Tracking is deliberately conservative: IDs are temporary within one scene/video.
@@ -320,13 +373,18 @@ def _track_detections(
                         max(-MAX_TRACK_SPEED, min(MAX_TRACK_SPEED,
                             0.5 * old_vy + 0.5 * measured_y)),
                     )
+                velocity = track.get("velocity", (0.0, 0.0))
                 item["track_id"] = track["track_id"]
+                item["velocity"] = [round(velocity[0], 4), round(velocity[1], 4)]
+                item["speed"] = round(math.hypot(*velocity), 4)
                 track.update(box=list(detection["box"]), last_timestamp=timestamp,
                              observations=track["observations"] + 1)
             elif len(active) < MAX_TRACKS:
                 track_id = f"obj-{next_id:03d}"
                 next_id += 1
                 item["track_id"] = track_id
+                item["velocity"] = [0.0, 0.0]
+                item["speed"] = 0.0
                 active.append({
                     "track_id": track_id, "label": detection["label"],
                     "box": list(detection["box"]), "last_timestamp": timestamp,
@@ -460,5 +518,7 @@ async def analyze_local_objects(
     tracked_ids = {detection["track_id"] for sample in samples
                    for detection in sample["detections"]
                    if isinstance(detection.get("track_id"), str)}
+    preview = _tracking_preview(samples)
     return {"status": "onnx_yolov8_coco", "samples": samples,
-            "tracking": "conservative_iou", "track_count": len(tracked_ids)}
+            "tracking": "conservative_iou", "track_count": len(tracked_ids),
+            "tracking_preview": preview}

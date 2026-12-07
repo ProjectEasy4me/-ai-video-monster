@@ -249,6 +249,11 @@ async def analyze_scenes(
         "vision_samples": vision_report.get("samples", []),
         "vision_tracking": vision_report.get("tracking", vision_report.get("status", "unavailable")),
         "vision_track_count": vision_report.get("track_count", 0),
+        "tracking_preview": vision_report.get("tracking_preview", {
+            "scope": "temporary_within_scene_only",
+            "identity_warning": "Keine bestätigte Objekt- oder Personenidentität.",
+            "frame_count": 0, "track_count": 0, "frames": [], "tracks": [],
+        }),
         "vision_analysis": vision_report.get("status", "unavailable"),
         "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
     }
@@ -295,6 +300,19 @@ def format_scene_report(report: dict[str, Any], max_display: int = 20) -> str:
         remaining = max(0, len(timestamps) - max_display)
         if remaining:
             lines.append(f"… und {remaining} weitere Schnittpunkte.")
+    preview = report.get("tracking_preview", {})
+    tracks = preview.get("tracks", []) if isinstance(preview, dict) else []
+    if tracks:
+        lines.extend(["", "📍 Tracking-Vorschau (temporäre IDs):"])
+        for track in tracks[:4]:
+            path = " → ".join(
+                f"({point['center'][0]:.2f},{point['center'][1]:.2f})"
+                for point in track.get("trajectory", [])[:4]
+            )
+            lines.append(f"{track['track_id']} · {track['label']} · {track['observations']} Treffer · v̄ {track['average_speed']:.3f}/s")
+            if path:
+                lines.append(f"  Verlauf: {path}")
+        lines.append("IDs sind geometrische Kurzzeit-Zuordnungen, kein Identitätsnachweis.")
     return "\n".join(lines)
 
 
@@ -463,9 +481,10 @@ def build_tiktok_cut_plan(
     hook_position, hook_segment = min(
         hook_pool,
         key=lambda pair: (
-            -(0.55 * visual_scores.get(int(pair[1]["index"]), 0.0)
-              + 0.25 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
-              + 0.20 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
+            -(0.50 * visual_scores.get(int(pair[1]["index"]), 0.0)
+              + 0.20 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
+              + 0.15 * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_score", 0.0)
+              + 0.15 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
             pair[0],
         ),
     )
@@ -507,6 +526,8 @@ def build_tiktok_cut_plan(
             ) if not selections else 0.0,
             "visual_score": visual_scores.get(int(segment["index"]), 0.0),
             "vision_score": vision_scores.get(int(segment["index"]), {}).get("score", 0.0),
+            "tracking_score": vision_scores.get(int(segment["index"]), {}).get("tracking_score", 0.0),
+            "motion_score": vision_scores.get(int(segment["index"]), {}).get("motion_score", 0.0),
             "detected_categories": vision_scores.get(int(segment["index"]), {}).get("categories", {}),
             "detected_objects": vision_scores.get(int(segment["index"]), {}).get("labels", []),
             "detected_tracks": vision_scores.get(int(segment["index"]), {}).get("tracks", []),
@@ -531,7 +552,9 @@ def build_tiktok_cut_plan(
         "selections": selections,
         "note": (
             "Hook-Auswahl kombiniert lokale Helligkeits-, Farbsättigungs- und "
-            "Bewegungsproxies mit der Szenendauer. Das ist keine semantische "
+            "Bewegungsproxies, konservative Track-Kontinuität und Szenendauer. "
+            "Track-IDs sind temporäre geometrische Zuordnungen, keine Identitätsaussagen. "
+            "Das ist keine semantische "
             "KI-Bildverständnisbewertung. Fehlen Messwerte, gilt die "
             "Dauer-/Reihenfolge-Heuristik. Überwiegend schwarze Szenen werden gemieden."
         ),

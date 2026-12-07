@@ -78,6 +78,21 @@ lavfi.signalstats.YDIF=12
         self.assertEqual(plan["hook_scene"], 2)
         self.assertGreater(plan["selections"][0]["visual_score"], 0.9)
 
+    def test_tracking_score_contributes_to_tiktok_hook_and_selection(self):
+        segments = scene_analysis.build_scene_segments(9.0, [3.0, 6.0])
+        vision = [
+            {"timestamp_seconds": 0.5, "composition_score": 0.1, "detections": []},
+            {"timestamp_seconds": 3.5, "composition_score": 0.1, "detections": [
+                {"category": "vehicle", "label": "car", "track_id": "obj-001",
+                 "box": [0.2, 0.2, 0.4, 0.4], "speed": 0.3}]},
+            {"timestamp_seconds": 6.5, "composition_score": 0.1, "detections": []},
+        ]
+        plan = scene_analysis.build_tiktok_cut_plan(segments, vision_samples=vision)
+        self.assertEqual(plan["hook_scene"], 2)
+        selected = next(item for item in plan["selections"] if item["scene"] == 2)
+        self.assertGreater(selected["tracking_score"], 0)
+        self.assertGreater(selected["motion_score"], 0)
+
     def test_rejects_invalid_visual_samples(self):
         segments = scene_analysis.build_scene_segments(6.0, [3.0])
         invalid = {"timestamp_seconds": True, "brightness": 20, "saturation": 20, "motion": 20}
