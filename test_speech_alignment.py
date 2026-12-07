@@ -79,6 +79,28 @@ class WordAlignmentTests(unittest.TestCase):
             self.assertTrue(target.read_text(encoding="utf-8").startswith("WEBVTT\n"))
             self.assertEqual(list(Path(directory).glob(".atomic.vtt.*.tmp")), [])
 
+    def test_vtt_replace_failure_preserves_previous_file_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "atomic.vtt"
+            target.write_text("known-good", encoding="utf-8")
+            with patch("engines.speech_alignment.os.replace", side_effect=OSError("disk fault")):
+                with self.assertRaisesRegex(OSError, "disk fault"):
+                    write_word_vtt([RecognizedWord("hello", 0.1, 0.3)], target)
+            self.assertEqual(target.read_text(encoding="utf-8"), "known-good")
+            self.assertEqual(list(Path(directory).glob(".atomic.vtt.*.tmp")), [])
+
+    def test_vtt_rejects_non_numeric_and_boolean_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "bad.vtt"
+            for word in (
+                RecognizedWord("bad", "0.1", 0.2),
+                RecognizedWord("bad", True, 0.2),
+                RecognizedWord("bad", 0.1, float("inf")),
+            ):
+                with self.subTest(word=word), self.assertRaises(ValueError):
+                    write_word_vtt([word], target)
+            self.assertFalse(target.exists())
+
     def test_rejects_non_vtt_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "captions.srt"
