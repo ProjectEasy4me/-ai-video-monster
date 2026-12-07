@@ -77,6 +77,60 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
         self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
 
+    async def test_short_final_chunk_is_processed_and_global_times_are_shifted(self):
+        # 121.5 s yields windows [0,120] and [118,121.5] (3.5 s tail).
+        short_tail = self.root / "short-tail-1215.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=121.5",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=121.5",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(short_tail)
+        ], check=True, timeout=100)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "tok=({'text':' tail','offsets':{'from':1000,'to':1300}} if d<10 else {'text':' start','offsets':{'from':1000,'to':1300}})\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[tok]}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            short_tail, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        self.assertEqual([w.text for w in result.words], ["start", "tail"])
+        self.assertAlmostEqual(result.words[-1].start_seconds, 119.0, delta=0.25)
+        self.assertLessEqual(result.words[-1].end_seconds, 121.52)
+
+    async def test_cancel_during_inference_reaps_cli_and_removes_temp_workspace(self):
+        import os
+        marker = self.root / "inference-started"
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import os,pathlib,time\\n"
+            "pathlib.Path(os.environ['WHISPER_CANCEL_MARKER']).write_text('started')\\n"
+            "time.sleep(60)\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        before = set(Path(tempfile.gettempdir()).glob("monster-whisper-cpp-*"))
+        with __import__("unittest").mock.patch.dict(os.environ, {"WHISPER_CANCEL_MARKER": str(marker)}):
+            task = asyncio.create_task(transcribe_whisper_cpp(
+                self.video, self.model, language="en", executable=str(self.cli),
+                cpu_threads=1, timeout_seconds=30,
+            ))
+            for _ in range(300):
+                if marker.exists():
+                    break
+                await asyncio.sleep(0.05)
+            self.assertTrue(marker.exists(), "CLI never reached inference stage")
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        after = set(Path(tempfile.gettempdir()).glob("monster-whisper-cpp-*"))
+        self.assertEqual(after - before, set(), "Temporary inference directory leaked on cancellation")
+
     async def test_adjacent_repeated_words_survive_chunk_overlap_deduplication(self):
         long_video = self.root / "repeated-125s.mp4"
         subprocess.run([
