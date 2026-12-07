@@ -150,6 +150,14 @@ def _validate_extracted_pcm(path: str | Path) -> float:
 
 def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
     """Reject truncated, malformed, or oversized per-window WAVs before inference."""
+    # Do not let bools (which are ints in Python), strings, or enormous
+    # integers leak TypeError/OverflowError from math.isfinite into callers.
+    if isinstance(expected_seconds, bool) or not isinstance(expected_seconds, (int, float)):
+        raise ValueError("Ungültige erwartete Chunk-Laufzeit.")
+    try:
+        expected_seconds = float(expected_seconds)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("Ungültige erwartete Chunk-Laufzeit.") from exc
     if not math.isfinite(expected_seconds) or not 0 < expected_seconds <= 120.0:
         raise ValueError("Ungültige erwartete Chunk-Laufzeit.")
     chunk_size_limit = 120 * 16000 * 2 + 65536

@@ -53,6 +53,18 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                         _validate_pcm_chunk(path, 2.0)
 
 
+    def test_chunk_guard_rejects_non_numeric_boolean_and_nonfinite_expected_durations(self):
+        from engines.whisper_cpp import _validate_pcm_chunk
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "chunk.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            invalid_values = (True, False, "2.0", None, float("nan"),
+                              float("inf"), float("-inf"), 0, -1, 120.01, 10 ** 1000)
+            for value in invalid_values:
+                with self.subTest(expected_seconds=value):
+                    with self.assertRaisesRegex(ValueError, "erwartete Chunk-Laufzeit"):
+                        _validate_pcm_chunk(path, value)
+
     def test_real_wav_truncated_payload_is_rejected_even_when_header_declares_full_frames(self):
         import wave
         from engines.whisper_cpp import _validate_extracted_pcm, _validate_pcm_chunk
