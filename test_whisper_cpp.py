@@ -7,7 +7,7 @@ from unittest.mock import patch
 from engines.whisper_cpp import transcribe_whisper_cpp, transcribe_whisper_cpp_with_fallback
 from engines.speech_alignment import AlignmentResult, RecognizedWord
 
-from engines.whisper_cpp import parse_whisper_cpp_full_json
+from engines.whisper_cpp import parse_whisper_cpp_full_json, _communicate_with_limits
 
 
 class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
@@ -39,6 +39,22 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "JSON"):
             parse_whisper_cpp_full_json("{oops", "en")
 
+
+    async def test_cancellation_kills_and_reaps_running_child(self):
+        process = await asyncio.create_subprocess_exec(
+            __import__("sys").executable, "-c", "import time; time.sleep(30)",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        loop = asyncio.get_running_loop()
+        task = asyncio.create_task(_communicate_with_limits(
+            process, stage_timeout=40, deadline=loop.time()+45, stage="cancel-test"
+        ))
+        await asyncio.sleep(0.15)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertIsNotNone(process.returncode)
+        self.assertNotEqual(process.returncode, 0)
 
     async def test_missing_ffprobe_fails_closed_before_subprocess_launch(self):
         with tempfile.TemporaryDirectory() as temp:
