@@ -674,6 +674,7 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
 
 
 MAX_TRACKING_TIMELINE_FRAMES = 8
+MAX_TRACKING_TIMELINE_TIMESTAMP_SECONDS = 6 * 60 * 60
 MAX_TRACKING_TIMELINE_BYTES = 8 * 1024 * 1024
 
 
@@ -709,6 +710,7 @@ async def render_tracking_timeline_preview(
         detections = frame.get("detections")
         if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
                 or not math.isfinite(timestamp) or timestamp < 0
+                or timestamp > MAX_TRACKING_TIMELINE_TIMESTAMP_SECONDS
                 or timestamp <= previous_time or not isinstance(detections, list)
                 or len(detections) > 20):
             raise ValueError("Ein Tracking-Zeitachsenframe enthält ungültige Werte.")

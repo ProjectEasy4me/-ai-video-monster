@@ -1017,6 +1017,19 @@ class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
                     source, {"frames": invalid}, root / "unordered.mp4"
                 )
 
+    async def test_rejects_tracking_timestamps_beyond_six_hour_safety_bound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            source.write_bytes(b"synthetic")
+            with self.assertRaisesRegex(ValueError, "ungültige Werte"):
+                await scene_analysis.render_tracking_timeline_preview(
+                    source,
+                    {"frames": [{"timestamp_seconds": 21600.001, "detections": []}]},
+                    root / "too-far.mp4",
+                )
+            self.assertFalse((root / "too-far.mp4").exists())
+
     async def test_cancellation_cleans_temporary_frames_and_does_not_publish_partial_video(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
