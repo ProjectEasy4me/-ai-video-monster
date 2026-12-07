@@ -703,6 +703,18 @@ async def render_tracking_timeline_preview(
     histories: dict[str, list[tuple[float, float]]] = {}
     trajectories: dict[str, list[tuple[float, float, float]]] = {}
     previous_scene_index = 1
+    # Preflight all timestamps before any source seek or output-side work.
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise ValueError("Ein Tracking-Zeitachsenframe ist ungültig.")
+        timestamp = frame.get("timestamp_seconds")
+        if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
+                or not math.isfinite(timestamp) or timestamp < 0
+                or timestamp > MAX_TRACKING_TIMELINE_TIMESTAMP_SECONDS
+                or timestamp <= previous_time):
+            raise ValueError("Ein Tracking-Zeitachsenframe enthält ungültige Werte.")
+        previous_time = float(timestamp)
+    previous_time = -1.0
     for frame in frames:
         if not isinstance(frame, dict):
             raise ValueError("Ein Tracking-Zeitachsenframe ist ungültig.")
