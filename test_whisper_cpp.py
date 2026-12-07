@@ -314,7 +314,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
                 parse_whisper_cpp_full_json(json.dumps(payload), "en")
 
     def test_rejects_lone_surrogate_unicode_with_controlled_error(self):
-        payload = '{"transcription":[{"tokens":[{"text":"\\ud800","offsets":{"from":1,"to":2}}]}]}'
+        payload = '{"transcription":[{"tokens":[{"text":"' + chr(0xD800) + '","offsets":{"from":1,"to":2}}]}]}'
         with self.assertRaisesRegex(ValueError, "ungültiges Unicode"):
             parse_whisper_cpp_full_json(payload, "en")
 
