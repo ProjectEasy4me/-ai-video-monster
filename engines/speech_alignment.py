@@ -243,7 +243,7 @@ def _transcribe_sync(
     detected_language = str(getattr(info, "language", language or "und"))
     probability = getattr(info, "language_probability", None)
     return AlignmentResult(
-        tuple(words),
+        normalize_word_timestamps(words),
         detected_language,
         float(probability) if probability is not None else None,
     )
