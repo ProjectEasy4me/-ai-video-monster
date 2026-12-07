@@ -229,7 +229,8 @@ def _tracking_preview(
     checked_cuts = []
     previous_cut = -1.0
     for cut in cuts:
-        if (isinstance(cut, bool) or not isinstance(cut, (int, float))\n                or not math.isfinite(cut) or cut < 0 or cut <= previous_cut):
+        if (isinstance(cut, bool) or not isinstance(cut, (int, float))
+                or not math.isfinite(cut) or cut < 0 or cut <= previous_cut):
             raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
         checked_cuts.append(float(cut))
         previous_cut = float(cut)
