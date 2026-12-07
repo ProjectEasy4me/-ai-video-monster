@@ -267,6 +267,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             entries = segment.get("words", [])
             if not isinstance(entries, list):
                 raise ValueError("whisper.cpp Server-Wortliste ist ungültig.")
+            previous_segment_word_end = None
             for entry in entries:
                 if not isinstance(entry, dict):
                     raise ValueError("whisper.cpp Server-Worteintrag ist ungültig.")
@@ -291,6 +292,10 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                     start_seconds < segment_start - 0.25 or end_seconds > segment_end + 0.25
                 ):
                     raise ValueError("whisper.cpp Server-Wortzeit liegt außerhalb des Segments.")
+                if (previous_segment_word_end is not None
+                    and start_seconds < previous_segment_word_end - 0.08):
+                    raise ValueError("whisper.cpp Server-Wörter innerhalb des Segments sind nicht chronologisch.")
+                previous_segment_word_end = end_seconds
                 confidence = None
                 if probability is not None and not isinstance(probability, bool) and isinstance(probability, (int, float)):
                     try:

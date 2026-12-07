@@ -286,6 +286,14 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
         self.assertAlmostEqual(result.words[1].end_seconds, 1.1)
 
+    def test_server_verbose_json_rejects_nonmonotonic_words_inside_same_segment(self):
+        payload = {"segments": [{"start": 0.0, "end": 2.0, "words": [
+            {"word": "first", "start": 0.8, "end": 1.2},
+            {"word": "backwards", "start": 0.3, "end": 0.6},
+        ]}]}
+        with self.assertRaisesRegex(ValueError, "innerhalb des Segments"):
+            parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
     def test_server_verbose_json_rejects_words_outside_enclosing_segment_bounds(self):
         payloads = (
             {"segments": [{"start": 1.0, "end": 2.0, "words": [
