@@ -39,6 +39,26 @@ class WordAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "500"):
             align_transcript_words("x " * 501, [])
 
+    def test_normalizes_small_chunk_overlap_and_rejects_regression(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        normalized = normalize_word_timestamps([
+            RecognizedWord("first", 1.0, 1.5),
+            RecognizedWord("second", 1.47, 1.9),
+        ], duration_seconds=2.0)
+        self.assertEqual(normalized[1].start_seconds, 1.5)
+        with self.assertRaisesRegex(ValueError, "monoton"):
+            normalize_word_timestamps([
+                RecognizedWord("first", 1.0, 1.5),
+                RecognizedWord("bad", 1.2, 1.4),
+            ])
+
+    def test_normalization_rejects_time_beyond_ffprobe_duration(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        with self.assertRaisesRegex(ValueError, "Audiodauer"):
+            normalize_word_timestamps(
+                [RecognizedWord("late", 1.0, 3.0)], duration_seconds=2.0
+            )
+
     def test_writes_word_level_webvtt(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "aligned.vtt"
