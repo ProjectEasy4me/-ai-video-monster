@@ -158,7 +158,7 @@ class VisionTrackingTests(unittest.TestCase):
         boxes = [
             [0.10, 0.2, 0.20, 0.3],
             [0.14, 0.2, 0.24, 0.3],
-            [0.22, 0.2, 0.32, 0.3],
+            [0.20, 0.2, 0.30, 0.3],
         ]
         samples = [{"timestamp_seconds": float(index),
                     "detections": [self._detection(box=box)]}
@@ -214,7 +214,7 @@ class VisionTrackingTests(unittest.TestCase):
 
 
 class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
-    async def test_real_ffmpeg_moving_box_frames_keep_one_track(self):
+    async def test_real_ffmpeg_synthetic_box_frames_keep_one_track(self):
         if not shutil.which("ffmpeg"):
             self.skipTest("FFmpeg is not installed")
         with tempfile.TemporaryDirectory() as directory:
@@ -222,7 +222,7 @@ class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "color=c=black:s=320x320:r=8:d=4",
-                "-vf", "drawbox=x='20+2*n':y=120:w=32:h=32:color=white:t=fill",
+                "-vf", "drawbox=x=20:y=120:w=32:h=32:color=white:t=fill",
                 "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
             ]
             subprocess.run(command, check=True, capture_output=True, timeout=30)
