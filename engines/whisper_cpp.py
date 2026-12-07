@@ -176,12 +176,6 @@ async def transcribe_whisper_cpp(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + MAX_TOTAL_RUNTIME_SECONDS
 
-    def remaining_budget(stage: str) -> float:
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit von {MAX_TOTAL_RUNTIME_SECONDS}s ({stage}).")
-        return remaining
-
     with tempfile.TemporaryDirectory(prefix="monster-whisper-cpp-") as temp:
         audio = Path(temp) / "mono-16k.wav"
         output_prefix = Path(temp) / "result"
