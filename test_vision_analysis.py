@@ -166,6 +166,9 @@ class VisionTrackingTests(unittest.TestCase):
         result = vision_analysis._track_detections(samples)
         ids = [sample["detections"][0]["track_id"] for sample in result]
         self.assertEqual(ids, ["obj-001", "obj-001", "obj-001"])
+        self.assertEqual(result[1]["detections"][0]["tracking_status"], "matched")
+        self.assertGreater(result[1]["detections"][0]["speed"], 0)
+        self.assertIsNotNone(result[1]["detections"][0]["association_score"])
 
     def test_ambiguous_overlapping_objects_are_not_swapped(self):
         samples = [
@@ -182,6 +185,8 @@ class VisionTrackingTests(unittest.TestCase):
         first_ids = {d["track_id"] for d in result[0]["detections"]}
         self.assertEqual(len(first_ids), 2)
         # One merged/occluded detection must not be assigned to either contender.
+        self.assertIsNone(result[2]["detections"][0]["track_id"])
+        self.assertEqual(result[2]["detections"][0]["tracking_status"], "ambiguous")
         self.assertNotIn(result[2]["detections"][0]["track_id"], first_ids)
 
     def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
@@ -283,3 +288,15 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(result[1]["categories"]["person"], 1)
         self.assertEqual(result[2]["labels"], ["car"])
         self.assertEqual(result[1]["score"], 0.8)
+        measured = vision_analysis._scene_vision_scores(segments[:1], [{
+            "timestamp_seconds": 1.0, "composition_score": 0.8,
+            "detections": [
+                {"category": "vehicle", "label": "car", "track_id": "obj-001",
+                 "tracking_status": "matched", "confidence": 0.9, "speed": 0.2},
+                {"category": "vehicle", "label": "car", "track_id": None,
+                 "tracking_status": "ambiguous", "confidence": 0.4, "speed": 0.0},
+            ],
+        }])[1]
+        self.assertEqual(measured["uncertain_detections"], 1)
+        self.assertEqual(measured["tracking_reliability"], 0.5)
+        self.assertGreater(measured["average_track_speed"], 0)

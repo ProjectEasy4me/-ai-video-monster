@@ -114,7 +114,7 @@ def _scene_vision_scores(
     segments: list[dict[str, float | int]],
     samples: list[dict[str, Any]],
 ) -> dict[int, dict[str, Any]]:
-    """Aggregate detections and composition proxies within each source scene."""
+    """Aggregate measured composition, motion and association reliability per scene."""
     result: dict[int, dict[str, Any]] = {}
     for segment in segments:
         start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
@@ -125,16 +125,32 @@ def _scene_vision_scores(
         scores = [float(sample["composition_score"]) for sample in matching]
         categories = {"person": 0, "vehicle": 0, "object": 0}
         labels: set[str] = set()
+        tracks: dict[str, dict[str, Any]] = {}
+        detection_count = uncertain_count = matched_count = 0
         for sample in matching:
             for detection in sample["detections"]:
+                detection_count += 1
                 category = detection["category"]
                 categories[category] += 1
                 labels.add(detection["label"])
-        tracks: dict[str, dict[str, Any]] = {}
-        for sample in matching:
-            for detection in sample["detections"]:
                 track_id = detection.get("track_id")
-                if not isinstance(track_id, str):
+                status = detection.get(
+                    "tracking_status", "matched" if isinstance(track_id, str) else "ambiguous"
+                )
+                confidence = detection.get("confidence", 0.0)
+                uncertain = (
+                    status in ("ambiguous", "capacity")
+                    or not isinstance(track_id, str)
+                    or isinstance(confidence, bool)
+                    or not isinstance(confidence, (int, float))
+                    or not math.isfinite(confidence)
+                    or confidence < 0.55
+                )
+                if uncertain:
+                    uncertain_count += 1
+                if status == "matched" and isinstance(track_id, str):
+                    matched_count += 1
+                if not isinstance(track_id, str) or status in ("ambiguous", "capacity"):
                     continue
                 item = tracks.setdefault(track_id, {
                     "track_id": track_id, "label": detection["label"],
@@ -154,14 +170,21 @@ def _scene_vision_scores(
         persistence = min(1.0, sum(item["sample_count"] for item in track_items)
                           / max(1, len(matching)))
         motion_score = min(1.0, (sum(speeds) / len(speeds)) / 0.35) if speeds else 0.0
+        reliability = matched_count / max(1, detection_count)
+        uncertainty_rate = uncertain_count / max(1, detection_count)
+        tracking_score = max(0.0, 0.7 * persistence + 0.3 * motion_score
+                             - 0.15 * uncertainty_rate)
         result[int(segment["index"])] = {
             "score": round(sum(scores) / len(scores), 3),
             "categories": categories,
             "labels": sorted(labels)[:12],
             "sample_count": len(matching),
             "tracks": track_items,
-            "tracking_score": round(0.7 * persistence + 0.3 * motion_score, 3),
+            "tracking_score": round(tracking_score, 3),
             "motion_score": round(motion_score, 3),
+            "tracking_reliability": round(reliability, 3),
+            "uncertain_detections": uncertain_count,
+            "average_track_speed": round(sum(speeds) / len(speeds), 4) if speeds else 0.0,
         }
     return result
 
@@ -191,11 +214,13 @@ def _tracking_preview(samples: list[dict[str, Any]]) -> dict[str, Any]:
                      "box": [round(float(x), 4) for x in box],
                      "center": [round(x, 4) for x in center],
                      "velocity": [round(float(x), 4) for x in velocity],
-                     "speed": round(speed, 4)}
+                     "speed": round(speed, 4),
+                     "tracking_status": detection.get("tracking_status", "unknown")}
             frame_items.append({"track_id": track_id,
                                 "label": str(detection.get("label", "object"))[:32],
                                 "box": point["box"],
-                                "confidence": round(float(detection.get("confidence", 0.0)), 3)})
+                                "confidence": round(float(detection.get("confidence", 0.0)), 3),
+                                "tracking_status": point["tracking_status"]})
             item = tracks.setdefault(track_id, {
                 "track_id": track_id, "label": str(detection.get("label", "object"))[:32],
                 "category": str(detection.get("category", "object")),
@@ -355,9 +380,11 @@ def _track_detections(
         used_detections: set[int] = set()
         used_tracks: set[int] = set()
         assignments: dict[int, int] = {}
-        for _score, detection_index, track_index in sorted(safe_pairs, reverse=True):
+        assignment_scores: dict[int, float] = {}
+        for pair_score, detection_index, track_index in sorted(safe_pairs, reverse=True):
             if detection_index not in used_detections and track_index not in used_tracks:
                 assignments[detection_index] = track_index
+                assignment_scores[detection_index] = pair_score
                 used_detections.add(detection_index)
                 used_tracks.add(track_index)
 
@@ -385,14 +412,25 @@ def _track_detections(
                 item["track_id"] = track["track_id"]
                 item["velocity"] = [round(velocity[0], 4), round(velocity[1], 4)]
                 item["speed"] = round(math.hypot(*velocity), 4)
+                item["tracking_status"] = "matched"
+                item["association_score"] = round(assignment_scores[detection_index], 3)
                 track.update(box=list(detection["box"]), last_timestamp=timestamp,
                              observations=track["observations"] + 1)
+            elif detection_index in ranked_by_detection:
+                # Do not mint a fresh-looking ID for a rejected ambiguous association.
+                item["track_id"] = None
+                item["velocity"] = [0.0, 0.0]
+                item["speed"] = 0.0
+                item["tracking_status"] = "ambiguous"
+                item["association_score"] = None
             elif len(active) < MAX_TRACKS:
                 track_id = f"obj-{next_id:03d}"
                 next_id += 1
                 item["track_id"] = track_id
                 item["velocity"] = [0.0, 0.0]
                 item["speed"] = 0.0
+                item["tracking_status"] = "new"
+                item["association_score"] = None
                 active.append({
                     "track_id": track_id, "label": detection["label"],
                     "box": list(detection["box"]), "last_timestamp": timestamp,
@@ -400,6 +438,10 @@ def _track_detections(
                 })
             else:
                 item["track_id"] = None
+                item["velocity"] = [0.0, 0.0]
+                item["speed"] = 0.0
+                item["tracking_status"] = "capacity"
+                item["association_score"] = None
             tracked_detections.append(item)
         output.append({**sample, "detections": tracked_detections})
     return output

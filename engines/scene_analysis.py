@@ -484,6 +484,7 @@ def build_tiktok_cut_plan(
             -(0.50 * visual_scores.get(int(pair[1]["index"]), 0.0)
               + 0.20 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
               + 0.15 * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_score", 0.0)
+                    * vision_scores.get(int(pair[1]["index"]), {}).get("tracking_reliability", 0.0)
               + 0.15 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
             pair[0],
         ),
@@ -527,6 +528,10 @@ def build_tiktok_cut_plan(
             "visual_score": visual_scores.get(int(segment["index"]), 0.0),
             "vision_score": vision_scores.get(int(segment["index"]), {}).get("score", 0.0),
             "tracking_score": vision_scores.get(int(segment["index"]), {}).get("tracking_score", 0.0),
+            "tracking_reliability": vision_scores.get(int(segment["index"]), {}).get("tracking_reliability", 0.0),
+            "tracking_samples": vision_scores.get(int(segment["index"]), {}).get("sample_count", 0),
+            "uncertain_detections": vision_scores.get(int(segment["index"]), {}).get("uncertain_detections", 0),
+            "average_track_speed": vision_scores.get(int(segment["index"]), {}).get("average_track_speed", 0.0),
             "motion_score": vision_scores.get(int(segment["index"]), {}).get("motion_score", 0.0),
             "detected_categories": vision_scores.get(int(segment["index"]), {}).get("categories", {}),
             "detected_objects": vision_scores.get(int(segment["index"]), {}).get("labels", []),
@@ -552,11 +557,11 @@ def build_tiktok_cut_plan(
         "selections": selections,
         "note": (
             "Hook-Auswahl kombiniert lokale Helligkeits-, Farbsättigungs- und "
-            "Bewegungsproxies, konservative Track-Kontinuität und Szenendauer. "
+            "Bewegungsproxies, konservative Track-Kontinuität, Zuverlässigkeit der "
+            "Zuordnungen und Szenendauer. Unsichere Treffer reduzieren den Tracking-Beitrag. "
             "Track-IDs sind temporäre geometrische Zuordnungen, keine Identitätsaussagen. "
-            "Das ist keine semantische "
-            "KI-Bildverständnisbewertung. Fehlen Messwerte, gilt die "
-            "Dauer-/Reihenfolge-Heuristik. Überwiegend schwarze Szenen werden gemieden."
+            "Das ist keine semantische KI-Bildverständnisbewertung. Fehlen Messwerte, "
+            "gilt die Dauer-/Reihenfolge-Heuristik. Überwiegend schwarze Szenen werden gemieden."
         ),
     }
 
@@ -582,6 +587,20 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
             f"{source_start:.2f}–{source_end:.2f}s "
             f"→ Timeline {timeline_start:.2f}–{timeline_end:.2f}s"
         )
+        tracking_samples = int(item.get("tracking_samples", 0))
+        if tracking_samples > 0:
+            lines.append(
+                f"  Messwerte: {tracking_samples} Frames · "
+                f"Tracking {float(item.get('tracking_score', 0.0)):.2f} · "
+                f"Zuverlässigkeit {float(item.get('tracking_reliability', 0.0)):.0%} · "
+                f"Bewegung {float(item.get('motion_score', 0.0)):.2f} · "
+                f"Ø Tempo {float(item.get('average_track_speed', 0.0)):.3f} norm/s"
+            )
+            uncertain = int(item.get("uncertain_detections", 0))
+            if uncertain:
+                lines.append(f"  ⚠️ {uncertain} unsichere Zuordnung(en) nicht als Identität gewertet.")
+        else:
+            lines.append("  Tracking: keine Messwerte · Dauer-/Bildheuristik statt Objektzuordnung.")
     lines.extend([
         "",
         "Schnittidee: mit dem ausgewählten Hook starten, danach die übrigen "
@@ -652,22 +671,50 @@ async def create_scene_previews(
                 if not isinstance(detection, dict):
                     continue
                 track_id, box = detection.get("track_id"), detection.get("box")
-                if (not isinstance(track_id, str)
-                        or not re.fullmatch(r"obj-[0-9]{3}", track_id)
-                        or not isinstance(box, list) or len(box) != 4
+                if (track_id is not None
+                        and (not isinstance(track_id, str)
+                             or not re.fullmatch(r"obj-[0-9]{3}", track_id))):
+                    continue
+                if (not isinstance(box, list) or len(box) != 4
                         or any(isinstance(value, bool) or not isinstance(value, (int, float))
                                or not math.isfinite(value) for value in box)
                         or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)):
                     continue
+                confidence = detection.get("confidence", 0.0)
+                if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+                        or not math.isfinite(confidence)):
+                    confidence = 0.0
+                status = detection.get("tracking_status", "unknown")
+                uncertain = (track_id is None or status in ("ambiguous", "capacity")
+                             or confidence < 0.55)
                 left, top, right, bottom = map(float, box)
                 filters.append(
                     f"drawbox=x={left:.4f}*iw:y={top:.4f}*ih:"
                     f"w={right-left:.4f}*iw:h={bottom-top:.4f}*ih:"
-                    "color=lime@0.95:t=2"
+                    f"color={'red' if uncertain else 'lime'}@0.95:t=2"
                 )
+                velocity = detection.get("velocity", [0.0, 0.0])
+                speed = detection.get("speed", 0.0)
+                label = "UNSICHER"
+                if (not uncertain and isinstance(velocity, list) and len(velocity) == 2
+                        and all(not isinstance(value, bool) and isinstance(value, (int, float))
+                                and math.isfinite(value) for value in velocity)
+                        and not isinstance(speed, bool) and isinstance(speed, (int, float))
+                        and math.isfinite(speed) and 0 <= speed <= 1.1):
+                    vx, vy = float(velocity[0]), float(velocity[1])
+                    if math.hypot(vx, vy) >= 0.005:
+                        arrows = ("→", "↘", "↓", "↙", "←", "↖", "↑", "↗")
+                        direction_index = int(round((math.atan2(vy, vx) % (2 * math.pi))
+                                                     / (math.pi / 4))) % 8
+                        arrow = arrows[direction_index]
+                    else:
+                        arrow = "·"
+                    label = f"{track_id} {arrow} {float(speed):.3f} norm/s"
+                elif not uncertain and isinstance(track_id, str):
+                    label = f"{track_id} · 0.000 norm/s"
                 filters.append(
-                    f"drawtext=text='{track_id}':x={left:.4f}*w:"
-                    f"y=max(0\,{top:.4f}*h-22):fontsize=16:"
+                    f"drawtext=text='{label}':x={left:.4f}*w:"
+                    f"y=max(0\\,{top:.4f}*h-22):fontsize=16:"
                     "fontcolor=white:box=1:boxcolor=black@0.7"
                 )
         thumbnail = output / f"scene_{int(segment['index']):03d}.jpg"

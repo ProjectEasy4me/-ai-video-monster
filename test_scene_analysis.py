@@ -360,7 +360,12 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                     "timestamp_seconds": 1.0, "composition_score": 0.8,
                     "detections": [
                         {"track_id": "obj-001", "label": "car", "category": "vehicle",
-                         "confidence": 0.9, "box": [0.1, 0.2, 0.4, 0.6]},
+                         "confidence": 0.9, "tracking_status": "matched",
+                         "velocity": [0.2, -0.1], "speed": 0.2236,
+                         "box": [0.1, 0.2, 0.4, 0.6]},
+                        {"track_id": None, "label": "car", "category": "vehicle",
+                         "confidence": 0.4, "tracking_status": "ambiguous",
+                         "box": [0.5, 0.2, 0.8, 0.6]},
                         {"track_id": "bad-id", "label": "car", "category": "vehicle",
                          "confidence": 0.8, "box": [0.2, 0.2, 0.4, 0.4]},
                     ],
@@ -371,7 +376,9 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
             command = run.await_args.args[0]
             filters = command[command.index("-vf") + 1]
             self.assertIn("drawbox=", filters)
-            self.assertIn("drawtext=text='obj-001'", filters)
+            self.assertIn("drawtext=text='obj-001 ↗ 0.224 norm/s'", filters)
+            self.assertIn("drawtext=text='UNSICHER'", filters)
+            self.assertIn("color=red@0.95", filters)
             self.assertNotIn("bad-id", filters)
             self.assertIn("-threads", command)
             self.assertEqual(command[command.index("-ss") + 1], "1.000")
@@ -805,6 +812,8 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         "detections": [{
                             "track_id": "obj-001", "label": "car",
                             "category": "vehicle", "confidence": 0.99,
+                            "tracking_status": "matched",
+                            "velocity": [0.2, -0.1], "speed": 0.2236,
                             "box": [0.2, 0.2, 0.5, 0.6],
                         }],
                     }],
@@ -814,6 +823,26 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(Path(tracking_previews["previews"][0]).is_file())
             self.assertTrue(Path(tracking_previews["previews"][0]).read_bytes().startswith(bytes.fromhex("ffd8")))
             self.assertTrue(Path(tracking_previews["previews"][1]).is_file())
+            preview_bytes = Path(tracking_previews["previews"][0]).read_bytes()
+            self.assertGreater(len(preview_bytes), 1000)
+            self.assertTrue(preview_bytes.startswith(bytes.fromhex("ffd8")))
+
+            measured_plan = scene_analysis.build_tiktok_cut_plan(
+                scene_analysis.build_scene_segments(3.0, []),
+                vision_samples=[{
+                    "timestamp_seconds": 1.0, "composition_score": 0.9,
+                    "detections": [
+                        {"track_id": "obj-001", "label": "car", "category": "vehicle",
+                         "tracking_status": "matched", "confidence": 0.99, "speed": 0.2},
+                        {"track_id": None, "label": "car", "category": "vehicle",
+                         "tracking_status": "ambiguous", "confidence": 0.4, "speed": 0.0},
+                    ],
+                }],
+            )
+            rationale = scene_analysis.format_tiktok_cut_plan(measured_plan)
+            self.assertIn("Zuverlässigkeit 50%", rationale)
+            self.assertIn("1 unsichere Zuordnung", rationale)
+            self.assertIn("0.200 norm/s", rationale)
 
             visual_preview = root / "subtitle-preview.jpg"
             preview_result = await scene_analysis.render_subtitle_preview(
