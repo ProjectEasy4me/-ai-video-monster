@@ -91,7 +91,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "import json,pathlib,subprocess,sys\n"
             "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
             "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
-            "t=[{'text':' go','offsets':{'from':1000,'to':1200}},{'text':' go','offsets':{'from':1300,'to':1500}}]\n"
+            "t=([{'text':' go','offsets':{'from':1000,'to':1200}},{'text':' go','offsets':{'from':1300,'to':1500}}] if d>100 else [])\n"
             "if d>100:t.append({'text':' seam','offsets':{'from':119500,'to':119800}})\n"
             "else:t.append({'text':' seam','offsets':{'from':1500,'to':1800}})\n"
             "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':t}]}))\n",
