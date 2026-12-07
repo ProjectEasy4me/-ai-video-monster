@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import uuid
 from fractions import Fraction
 from pathlib import Path
@@ -610,6 +611,177 @@ def format_tiktok_cut_plan(plan: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+
+MAX_TRACKING_TIMELINE_FRAMES = 8
+MAX_TRACKING_TIMELINE_BYTES = 8 * 1024 * 1024
+
+
+async def render_tracking_timeline_preview(
+    input_path: str | Path,
+    tracking_preview: dict[str, Any],
+    output_path: str | Path,
+) -> dict[str, Any]:
+    """Render a tiny MP4 timeline from real source frames and bounded tracking samples."""
+    source = Path(input_path)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Die Medienquelle für die Tracking-Zeitachse ist ungültig.")
+    target = Path(output_path)
+    if target.is_symlink():
+        raise ValueError("Die Tracking-Zeitachse darf kein symbolischer Link sein.")
+    if not isinstance(tracking_preview, dict):
+        raise ValueError("Die Tracking-Zeitachse ist ungültig.")
+    frames = tracking_preview.get("frames", [])
+    if not isinstance(frames, list) or len(frames) > MAX_TRACKING_TIMELINE_FRAMES:
+        raise ValueError("Die Tracking-Zeitachse überschreitet das Frame-Limit.")
+    if not frames:
+        return {"status": "unavailable", "path": None, "frame_count": 0,
+                "duration_seconds": 0.0, "tracks": [], "reason": "no_tracking_samples"}
+    checked: list[dict[str, Any]] = []
+    previous_time = -1.0
+    histories: dict[str, list[float]] = {}
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise ValueError("Ein Tracking-Zeitachsenframe ist ungültig.")
+        timestamp = frame.get("timestamp_seconds")
+        detections = frame.get("detections")
+        if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
+                or not math.isfinite(timestamp) or timestamp < 0
+                or timestamp <= previous_time or not isinstance(detections, list)
+                or len(detections) > 20):
+            raise ValueError("Ein Tracking-Zeitachsenframe enthält ungültige Werte.")
+        previous_time = float(timestamp)
+        safe_detections = []
+        for detection in detections:
+            if not isinstance(detection, dict):
+                continue
+            box = detection.get("box")
+            if (not isinstance(box, list) or len(box) != 4
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                           or not math.isfinite(v) for v in box)
+                    or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)):
+                continue
+            track_id = detection.get("track_id")
+            if track_id is not None and (
+                    not isinstance(track_id, str)
+                    or not re.fullmatch(r"obj-[0-9]{3}", track_id)):
+                continue
+            confidence = detection.get("confidence", 0.0)
+            if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+                    or not math.isfinite(confidence)):
+                confidence = 0.0
+            status = detection.get("tracking_status", "unknown")
+            velocity = detection.get("velocity", [0.0, 0.0])
+            speed = detection.get("speed", 0.0)
+            if (not isinstance(velocity, list) or len(velocity) != 2
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                           or not math.isfinite(v) or abs(v) > 1.1 for v in velocity)
+                    or isinstance(speed, bool) or not isinstance(speed, (int, float))
+                    or not math.isfinite(speed) or not 0 <= speed <= 1.1):
+                velocity, speed = [0.0, 0.0], 0.0
+            uncertain = (track_id is None or status in ("ambiguous", "capacity")
+                         or confidence < 0.55)
+            if not uncertain and isinstance(track_id, str):
+                histories.setdefault(track_id, []).append(float(speed))
+            safe_detections.append({
+                "box": [float(v) for v in box], "track_id": track_id,
+                "label": str(detection.get("label", "object"))[:24],
+                "uncertain": uncertain, "velocity": [float(v) for v in velocity],
+                "speed": float(speed),
+            })
+        checked.append({"timestamp_seconds": float(timestamp), "detections": safe_detections})
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.parent.is_symlink():
+        raise ValueError("Das Tracking-Zeitachsenverzeichnis darf kein symbolischer Link sein.")
+    target = target.parent.resolve() / target.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    trace_labels = {
+        track_id: " ".join(f"{value:.2f}" for value in values[:MAX_TRACKING_TIMELINE_FRAMES])
+        for track_id, values in histories.items()
+    }
+    with tempfile.TemporaryDirectory(prefix=".tracking-timeline-", dir=target.parent) as temp_name:
+        temp = Path(temp_name)
+        for index, frame in enumerate(checked):
+            filters = [
+                "scale=480:480:force_original_aspect_ratio=decrease",
+                "pad=480:480:(ow-iw)/2:(oh-ih)/2",
+            ]
+            for detection in frame["detections"]:
+                left, top, right, bottom = detection["box"]
+                filters.append(
+                    f"drawbox=x={left:.4f}*iw:y={top:.4f}*ih:"
+                    f"w={right-left:.4f}*iw:h={bottom-top:.4f}*ih:"
+                    f"color={'red' if detection['uncertain'] else 'lime'}@0.95:t=2"
+                )
+                track_id = detection["track_id"]
+                if detection["uncertain"]:
+                    label = "UNSICHER"
+                else:
+                    vx, vy = detection["velocity"]
+                    if math.hypot(vx, vy) < 0.005:
+                        direction = "->"
+                    else:
+                        direction = ("R" if abs(vx) >= abs(vy) and vx > 0 else
+                                     "L" if abs(vx) >= abs(vy) else
+                                     "D" if vy > 0 else "U")
+                    label = f"{track_id} {direction} {detection['speed']:.3f} norm/s"
+                filters.append(
+                    f"drawtext=text='{label}':x={left:.4f}*w:"
+                    f"y=max(0\\,{top:.4f}*h-22):fontsize=15:"
+                    "fontcolor=white:box=1:boxcolor=black@0.75"
+                )
+            if trace_labels:
+                trace = " | ".join(
+                    f"{track_id} [{values}]"
+                    for track_id, values in sorted(trace_labels.items())
+                )[:180]
+                filters.append(
+                    f"drawtext=text='Speed trace {trace}':x=8:y=8:fontsize=12:"
+                    "fontcolor=white:box=1:boxcolor=black@0.65"
+                )
+            filters.append(
+                f"drawtext=text='t={frame['timestamp_seconds']:.2f}s  frame {index+1}/{len(checked)}':"
+                "x=8:y=h-24:fontsize=13:fontcolor=white:box=1:boxcolor=black@0.65"
+            )
+            image_path = temp / f"frame_{index:03d}.jpg"
+            command = [
+                FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                "-threads", "1", "-filter_threads", "1",
+                "-ss", f"{frame['timestamp_seconds']:.3f}", "-i", str(source),
+                "-frames:v", "1", "-an", "-sn", "-dn", "-vf", ",".join(filters),
+                "-q:v", "5", "-update", "1", str(image_path),
+            ]
+            await _run_scene_detection(command, timeout=45.0)
+            if (not image_path.is_file() or image_path.is_symlink()
+                    or image_path.stat().st_size <= 0 or image_path.stat().st_size > 2 * 1024 * 1024):
+                raise RuntimeError("Ein Tracking-Zeitachsenframe fehlt oder überschreitet 2 MiB.")
+        temporary_video = temp / "timeline.mp4"
+        encode = [
+            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            "-threads", "1", "-filter_threads", "1",
+            "-framerate", "2", "-start_number", "0",
+            "-i", str(temp / "frame_%03d.jpg"),
+            "-frames:v", str(len(checked)), "-an", "-sn", "-dn",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            str(temporary_video),
+        ]
+        await _run_scene_detection(encode, timeout=90.0)
+        if (not temporary_video.is_file() or temporary_video.is_symlink()
+                or temporary_video.stat().st_size <= 0
+                or temporary_video.stat().st_size > MAX_TRACKING_TIMELINE_BYTES):
+            raise RuntimeError("Die Tracking-Zeitachse fehlt oder überschreitet 8 MiB.")
+        os.replace(temporary_video, target)
+    return {
+        "status": "rendered", "path": str(target), "frame_count": len(checked),
+        "duration_seconds": round(len(checked) / 2.0, 3),
+        "tracks": [
+            {"track_id": track_id, "speed_trace": values,
+             "average_speed": round(sum(values) / len(values), 4)}
+            for track_id, values in sorted(histories.items())
+        ],
+        "identity_warning": "Temporäre geometrische IDs; bei Szenenschnitten wird die Zuordnung zurückgesetzt.",
+    }
+
 async def create_scene_previews(
     input_path: str | Path,
     report: dict[str, Any],
@@ -742,9 +914,13 @@ async def create_scene_previews(
         visual_samples=report.get("visual_samples", []),
         vision_samples=report.get("vision_samples", []),
     )
+    tracking_timeline = await render_tracking_timeline_preview(
+        source, report.get("tracking_preview", {}), output / "tracking_timeline.mp4"
+    )
     return {
         "segments": segments,
         "previews": previews,
+        "tracking_timeline_preview": tracking_timeline,
         "tiktok_plan": plan,
     }
 

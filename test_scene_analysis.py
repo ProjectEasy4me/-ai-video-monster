@@ -865,3 +865,93 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_ffmpeg_renders_bounded_timeline_from_multiple_source_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "synthetic.mp4"
+            output = root / "tracking_timeline.mp4"
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=3",
+                "-an", "-c:v", "libx264", "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p", str(source),
+            ], check=True, capture_output=True, timeout=60)
+            frames = []
+            for index, timestamp in enumerate((0.5, 1.0, 1.5)):
+                left = 0.15 + index * 0.05
+                frames.append({
+                    "timestamp_seconds": timestamp,
+                    "detections": [{
+                        "track_id": "obj-001", "label": "car",
+                        "box": [left, 0.2, left + 0.2, 0.5],
+                        "confidence": 0.95, "tracking_status": "matched",
+                        "velocity": [0.1, 0.0], "speed": 0.1 + index * 0.05,
+                    }],
+                })
+            result = await scene_analysis.render_tracking_timeline_preview(
+                source, {"frames": frames}, output
+            )
+            self.assertEqual(result["status"], "rendered")
+            self.assertEqual(result["frame_count"], 3)
+            self.assertEqual(result["duration_seconds"], 1.5)
+            self.assertEqual(result["tracks"][0]["speed_trace"], [0.1, 0.15, 0.2])
+            self.assertTrue(output.is_file())
+            self.assertLessEqual(output.stat().st_size, scene_analysis.MAX_TRACKING_TIMELINE_BYTES)
+            metadata = await scene_analysis.probe_video(output)
+            video = [s for s in metadata["streams"] if s.get("codec_type") == "video"]
+            self.assertEqual(len(video), 1)
+            self.assertEqual(video[0]["width"], 480)
+            self.assertEqual(video[0]["height"], 480)
+
+    async def test_missing_optional_tracking_uses_offline_unavailable_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            source.write_bytes(b"synthetic")
+            result = await scene_analysis.render_tracking_timeline_preview(
+                source, {"frames": []}, root / "timeline.mp4"
+            )
+            self.assertEqual(result["status"], "unavailable")
+            self.assertEqual(result["reason"], "no_tracking_samples")
+            self.assertFalse((root / "timeline.mp4").exists())
+
+    async def test_rejects_excessive_or_non_monotonic_tracking_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            source.write_bytes(b"synthetic")
+            with self.assertRaisesRegex(ValueError, "Frame-Limit"):
+                await scene_analysis.render_tracking_timeline_preview(
+                    source, {"frames": [{}] * 9}, root / "too-many.mp4"
+                )
+            invalid = [
+                {"timestamp_seconds": 1.0, "detections": []},
+                {"timestamp_seconds": 0.5, "detections": []},
+            ]
+            with self.assertRaisesRegex(ValueError, "ungültige Werte"):
+                await scene_analysis.render_tracking_timeline_preview(
+                    source, {"frames": invalid}, root / "unordered.mp4"
+                )
+
+    async def test_cancellation_cleans_temporary_frames_and_does_not_publish_partial_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            source.write_bytes(b"synthetic")
+            samples = {"frames": [
+                {"timestamp_seconds": 0.5, "detections": []},
+                {"timestamp_seconds": 1.0, "detections": []},
+            ]}
+            with patch.object(
+                scene_analysis, "_run_scene_detection",
+                new=AsyncMock(side_effect=asyncio.CancelledError),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await scene_analysis.render_tracking_timeline_preview(
+                        source, samples, root / "cancelled.mp4"
+                    )
+            self.assertFalse((root / "cancelled.mp4").exists())
+            self.assertEqual(list(root.glob(".tracking-timeline-*")), [])
