@@ -158,33 +158,18 @@ async def transcribe_whisper_cpp(
         if not audio.is_file() or audio.stat().st_size > 256 * 1024**2:
             raise ValueError("Extrahiertes Audio fehlt oder überschreitet 256 MiB.")
 
-        proc = await asyncio.create_subprocess_exec(
-            resolved, "-m", str(model.resolve()), "-f", str(audio), "-l", language,
-            "-t", str(cpu_threads), "-ojf", "-of", str(output_prefix), "-np",
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
-            raise RuntimeError(f"whisper.cpp wurde nach {timeout_seconds}s aus Sicherheitsgründen beendet.")
-        if proc.returncode:
-            raise RuntimeError("whisper.cpp fehlgeschlagen: " + stderr.decode("utf-8", "replace")[-1200:])
-        json_path = output_prefix.with_suffix(".json")
-        if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
-            raise RuntimeError("whisper.cpp-Ausgabe fehlt oder ist zu groß.")
-        result = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+        # Probe first; sequential bounded windows keep CLI working set modest.
         probe = await asyncio.create_subprocess_exec(
             shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(source),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         try:
-            probe_out, probe_err = await asyncio.wait_for(probe.communicate(), timeout=20)
+            probe_out, _ = await asyncio.wait_for(probe.communicate(), timeout=20)
+        except asyncio.CancelledError:
+            probe.kill(); await probe.wait(); raise
         except asyncio.TimeoutError:
-            probe.kill()
-            await probe.wait()
+            probe.kill(); await probe.wait()
             raise RuntimeError("ffprobe-Dauerprüfung überschritt 20 Sekunden.")
         if probe.returncode:
             raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
@@ -194,6 +179,76 @@ async def transcribe_whisper_cpp(
             raise ValueError("ffprobe lieferte eine ungültige Quelldauer.") from exc
         if not math.isfinite(source_duration) or not 0 < source_duration <= 600:
             raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
+
+        window_seconds, overlap_seconds = 120.0, 2.0
+        stride = window_seconds - overlap_seconds
+        starts: list[float] = []
+        cursor = 0.0
+        while cursor < source_duration:
+            starts.append(cursor)
+            cursor += stride
+        merged: list[RecognizedWord] = []
+        for index, window_start in enumerate(starts):
+            window_duration = min(window_seconds, source_duration - window_start)
+            window_audio = Path(temp) / f"window-{index:03d}.wav"
+            cut = await asyncio.create_subprocess_exec(
+                ffmpeg, "-nostdin", "-v", "error", "-y", "-ss", f"{window_start:.3f}",
+                "-i", str(audio), "-t", f"{window_duration:.3f}", "-ac", "1",
+                "-ar", "16000", "-c:a", "pcm_s16le", str(window_audio),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                _, cut_err = await asyncio.wait_for(cut.communicate(), timeout=45)
+            except asyncio.CancelledError:
+                cut.kill(); await cut.wait(); raise
+            except asyncio.TimeoutError:
+                cut.kill(); await cut.wait()
+                raise RuntimeError("FFmpeg-Chunk-Erzeugung überschritt 45 Sekunden.")
+            if cut.returncode or not window_audio.is_file() or window_audio.stat().st_size > 64 * 1024**2:
+                raise RuntimeError("FFmpeg konnte einen Audio-Chunk nicht sicher erzeugen.")
+            prefix = Path(temp) / f"chunk-{index:03d}"
+            proc = await asyncio.create_subprocess_exec(
+                resolved, "-m", str(model.resolve()), "-f", str(window_audio), "-l", language,
+                "-t", str(cpu_threads), "-ojf", "-of", str(prefix), "-np",
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
+            except asyncio.CancelledError:
+                proc.kill(); await proc.wait(); raise
+            except asyncio.TimeoutError:
+                proc.kill(); await proc.wait()
+                raise RuntimeError(f"whisper.cpp-Chunk nach {timeout_seconds}s beendet.")
+            if proc.returncode:
+                raise RuntimeError("whisper.cpp fehlgeschlagen: " + stderr.decode("utf-8", "replace")[-1200:])
+            json_path = prefix.with_suffix(".json")
+            if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
+                raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
+            local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+            for word in local.words:
+                shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
+                normalized = "".join(ch.casefold() for ch in shifted.text if ch.isalnum())
+                duplicate_idx = next((i for i, old in enumerate(merged)
+                    if normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
+                    and abs(old.start_seconds - shifted.start_seconds) <= overlap_seconds + 0.7), None)
+                if duplicate_idx is None:
+                    merged.append(shifted)
+                else:
+                    old = merged[duplicate_idx]
+                    # Prefer the recognition farther from a chunk edge, where context is fuller.
+                    old_offset = max((s for s in starts if s <= old.start_seconds), default=0.0)
+                    old_margin = min(old.start_seconds - old_offset, old_offset + window_seconds - old.end_seconds)
+                    new_margin = min(word.start_seconds, window_duration - word.end_seconds)
+                    if new_margin > old_margin:
+                        merged[duplicate_idx] = shifted
+            window_audio.unlink(missing_ok=True)
+            json_path.unlink(missing_ok=True)
+            if len(merged) > 500:
+                raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
+        merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
+        if not merged:
+            raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
+        result = AlignmentResult(tuple(merged), language, None, backend="whisper.cpp-local")
         if any(word.end_seconds > source_duration + 0.05 for word in result.words):
             raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")
         return result
