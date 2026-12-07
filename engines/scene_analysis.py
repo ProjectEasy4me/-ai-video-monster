@@ -465,6 +465,8 @@ def build_tiktok_cut_plan(
     if not isinstance(visual_samples, list) or len(visual_samples) > 600:
         raise ValueError("Die visuellen Messwerte sind ungültig.")
     checked_samples = []
+    source_duration = max(float(segment["end_seconds"]) for segment in validated)
+    previous_visual_timestamp = -1.0
     for sample in visual_samples:
         if not isinstance(sample, dict):
             raise ValueError("Ein visueller Messwert ist ungültig.")
@@ -473,8 +475,11 @@ def build_tiktok_cut_plan(
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
             raise ValueError("Ein visueller Messwert enthält ungültige Zahlen.")
         timestamp, brightness, saturation, motion = map(float, values)
-        if timestamp < 0 or any(v < 0 or v > 255 for v in (brightness, saturation, motion)):
-            raise ValueError("Ein visueller Messwert liegt außerhalb des gültigen Bereichs.")
+        if (timestamp < 0 or timestamp > source_duration
+                or timestamp <= previous_visual_timestamp
+                or any(v < 0 or v > 255 for v in (brightness, saturation, motion))):
+            raise ValueError("Visuelle Messwerte müssen zeitlich eindeutig, chronologisch und innerhalb des Videos liegen.")
+        previous_visual_timestamp = timestamp
         checked_samples.append({"timestamp_seconds": timestamp, "brightness": brightness,
                                  "saturation": saturation, "motion": motion})
     from engines.vision_analysis import _scene_vision_scores
@@ -482,12 +487,15 @@ def build_tiktok_cut_plan(
         vision_samples = []
     if not isinstance(vision_samples, list) or len(vision_samples) > 8:
         raise ValueError("Die Objekt-Erkennungsergebnisse sind ungültig.")
+    previous_vision_timestamp = -1.0
     for sample in vision_samples:
         if (not isinstance(sample, dict)
                 or isinstance(sample.get("timestamp_seconds"), bool)
                 or not isinstance(sample.get("timestamp_seconds"), (int, float))
                 or not math.isfinite(sample["timestamp_seconds"])
                 or sample["timestamp_seconds"] < 0
+                or sample["timestamp_seconds"] > source_duration
+                or sample["timestamp_seconds"] <= previous_vision_timestamp
                 or not isinstance(sample.get("composition_score"), (int, float))
                 or isinstance(sample.get("composition_score"), bool)
                 or not math.isfinite(sample["composition_score"])
@@ -495,6 +503,7 @@ def build_tiktok_cut_plan(
                 or not isinstance(sample.get("detections"), list)
                 or len(sample["detections"]) > 20):
             raise ValueError("Ein Ergebnis der lokalen Objekterkennung ist ungültig.")
+        previous_vision_timestamp = float(sample["timestamp_seconds"])
         for detection in sample["detections"]:
             if (not isinstance(detection, dict)
                     or detection.get("category") not in ("person", "vehicle", "object")

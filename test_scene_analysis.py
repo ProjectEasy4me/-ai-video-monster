@@ -131,6 +131,22 @@ lavfi.signalstats.YDIF=12
         rationale = scene_analysis.format_tiktok_cut_plan(plan)
         self.assertIn("Trend beschleunigend", rationale)
 
+    def test_visual_samples_must_be_unique_chronological_and_inside_source_duration(self):
+        segments = scene_analysis.build_scene_segments(6.0, [3.0])
+        base = {"brightness": 80, "saturation": 40, "motion": 10}
+        for timestamps in ((1.0, 1.0), (2.0, 1.0), (6.1,)):
+            samples = [{"timestamp_seconds": ts, **base} for ts in timestamps]
+            with self.subTest(timestamps=timestamps), self.assertRaises(ValueError):
+                scene_analysis.build_tiktok_cut_plan(segments, visual_samples=samples)
+
+    def test_vision_samples_must_be_unique_chronological_and_inside_source_duration(self):
+        segments = scene_analysis.build_scene_segments(6.0, [3.0])
+        base = {"composition_score": 0.5, "detections": []}
+        for timestamps in ((1.0, 1.0), (2.0, 1.0), (6.1,)):
+            samples = [{"timestamp_seconds": ts, **base} for ts in timestamps]
+            with self.subTest(timestamps=timestamps), self.assertRaises(ValueError):
+                scene_analysis.build_tiktok_cut_plan(segments, vision_samples=samples)
+
     def test_rejects_invalid_visual_samples(self):
         segments = scene_analysis.build_scene_segments(6.0, [3.0])
         invalid = {"timestamp_seconds": True, "brightness": 20, "saturation": 20, "motion": 20}
