@@ -367,3 +367,20 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(measured["uncertain_detections"], 1)
         self.assertEqual(measured["tracking_reliability"], 0.5)
         self.assertGreater(measured["average_track_speed"], 0)
+
+    
+    def test_out_of_range_confidence_is_uncertain_and_excluded_from_reliability_and_motion(self):
+        segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 5.0}]
+        samples = [{
+            "timestamp_seconds": 1.0, "composition_score": 0.8,
+            "detections": [{
+                "category": "vehicle", "label": "car", "track_id": "obj-001",
+                "tracking_status": "matched", "confidence": 1.2, "speed": 0.9,
+            }],
+        }]
+        result = vision_analysis._scene_vision_scores(segments, samples)[1]
+        self.assertEqual(result["uncertain_detections"], 1)
+        self.assertEqual(result["tracking_reliability"], 0.0)
+        self.assertEqual(result["tracking_score"], 0.0)
+        self.assertEqual(result["average_track_speed"], 0.0)
+        self.assertEqual(result["tracks"], [])

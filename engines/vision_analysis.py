@@ -148,9 +148,11 @@ def _scene_vision_scores(
                 )
                 if uncertain:
                     uncertain_count += 1
-                if status == "matched" and isinstance(track_id, str):
+                if status == "matched" and isinstance(track_id, str) and not uncertain:
                     matched_count += 1
-                if not isinstance(track_id, str) or status in ("ambiguous", "capacity"):
+                # A nominal match with malformed/low confidence is not evidence:
+                # exclude it from reliability and motion aggregates alike.
+                if uncertain or not isinstance(track_id, str) or status in ("ambiguous", "capacity"):
                     continue
                 item = tracks.setdefault(track_id, {
                     "track_id": track_id, "label": detection["label"],
