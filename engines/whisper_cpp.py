@@ -71,8 +71,8 @@ def _timestamp_seconds(value: Any) -> float:
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
         if len(numbers) == 2 and numbers[1] >= 60:
             raise ValueError("whisper.cpp Zeitmarke hat ungültige Minuten.")
-        if len(numbers) == 3 and numbers[-1] >= 60:
-            raise ValueError("whisper.cpp Zeitmarke hat ungültige Sekunden.")
+        if len(numbers) == 3 and (numbers[1] >= 60 or numbers[2] >= 60):
+            raise ValueError("whisper.cpp Zeitmarke hat ungültige Minuten oder Sekunden.")
         result = numbers[0] if len(numbers) == 1 else (
             numbers[0] * 60 + numbers[1] if len(numbers) == 2
             else numbers[0] * 3600 + numbers[1] * 60 + numbers[2]

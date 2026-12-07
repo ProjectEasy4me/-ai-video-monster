@@ -166,7 +166,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
                 _timestamp_seconds(invalid)
         with self.assertRaisesRegex(ValueError, "Zeitmarke"):
             _timestamp_seconds(10 ** 1000)
-        for invalid in ("1:75", "00:00:61", "1:2:3:4", "nan:00"):
+        for invalid in ("1:75", "00:00:61", "00:75:00", "1:2:3:4", "nan:00"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 _timestamp_seconds(invalid)
 
