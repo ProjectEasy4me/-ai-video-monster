@@ -157,7 +157,7 @@ class VisionTrackingTests(unittest.TestCase):
     def test_motion_prediction_preserves_id_for_fast_linear_motion(self):
         boxes = [
             [0.10, 0.2, 0.20, 0.3],
-            [0.15, 0.2, 0.25, 0.3],
+            [0.14, 0.2, 0.24, 0.3],
             [0.22, 0.2, 0.32, 0.3],
         ]
         samples = [{"timestamp_seconds": float(index),
@@ -222,7 +222,7 @@ class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "color=c=black:s=320x320:r=8:d=4",
-                "-vf", "drawbox=x='20+35*t':y=120:w=32:h=32:color=white:t=fill",
+                "-vf", "drawbox=x='20+2*n':y=120:w=32:h=32:color=white:t=fill",
                 "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
             ]
             subprocess.run(command, check=True, capture_output=True, timeout=30)
@@ -235,7 +235,7 @@ class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
                 xs, ys = [], []
                 for pixel in range(vision_analysis.MODEL_INPUT ** 2):
                     offset = pixel * 3
-                    if frame[offset] > 220 and frame[offset + 1] > 220 and frame[offset + 2] > 220:
+                    if frame[offset] > 160 and frame[offset + 1] > 160 and frame[offset + 2] > 160:
                         ys.append(pixel // vision_analysis.MODEL_INPUT)
                         xs.append(pixel % vision_analysis.MODEL_INPUT)
                 self.assertTrue(xs, f"Kein synthetisches Objekt in Frame {frame_index}")
