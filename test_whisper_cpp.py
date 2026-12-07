@@ -11,6 +11,15 @@ from engines.whisper_cpp import parse_whisper_cpp_full_json, _communicate_with_l
 
 
 class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
+    def test_timestamp_string_formats_parse_as_seconds_and_reject_invalid_fields(self):
+        from engines.whisper_cpp import _timestamp_seconds
+        self.assertAlmostEqual(_timestamp_seconds("01:02.500"), 62.5)
+        self.assertAlmostEqual(_timestamp_seconds("00:01:02.500"), 62.5)
+        self.assertAlmostEqual(_timestamp_seconds("2.25"), 2.25)
+        for invalid in ("1:75", "00:00:61", "1:2:3:4", "nan:00"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                _timestamp_seconds(invalid)
+
     def test_merges_bpe_tokens_into_words_using_millisecond_offsets(self):
         payload = """{
           "result":{"language":"de"},
