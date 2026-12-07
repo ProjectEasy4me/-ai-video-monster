@@ -313,6 +313,27 @@ class SceneSegmentationTests(unittest.TestCase):
             [1.5, 2.5, 2.5],
         )
 
+    def test_cut_plan_rejects_overlapping_or_out_of_order_segments(self):
+        valid = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        overlapping = [dict(valid[0]), dict(valid[1]), dict(valid[2])]
+        overlapping[1]["start_seconds"] = 1.5
+        with self.assertRaisesRegex(ValueError, "chronologisch"):
+            scene_analysis.build_tiktok_cut_plan(overlapping)
+        reversed_segments = [dict(valid[1]), dict(valid[0]), dict(valid[2])]
+        with self.assertRaisesRegex(ValueError, "chronologisch"):
+            scene_analysis.build_tiktok_cut_plan(reversed_segments)
+
+    def test_cut_plan_rejects_duplicate_indices_and_nonfinite_boundaries(self):
+        valid = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
+        duplicate = [dict(item) for item in valid]
+        duplicate[1]["index"] = duplicate[0]["index"]
+        with self.assertRaisesRegex(ValueError, "doppelte"):
+            scene_analysis.build_tiktok_cut_plan(duplicate)
+        malformed = [dict(item) for item in valid]
+        malformed[0]["end_seconds"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "ungültig"):
+            scene_analysis.build_tiktok_cut_plan(malformed)
+
     def test_cut_plan_limits_scenes_and_rejects_invalid_limit(self):
         segments = scene_analysis.build_scene_segments(
             20.0, [float(n) for n in range(1, 15)]

@@ -386,15 +386,31 @@ def build_tiktok_cut_plan(
         # Reserve headroom for the temporary render and the existing source.
         resolution = "1080p" if available_bytes is None or available_bytes >= 512 * 1024 * 1024 else "720p"
 
+    if not isinstance(segments, list) or len(segments) > MAX_SCENES:
+        raise ValueError("Die Szenen-Segmentliste ist ungültig oder überschreitet das Limit.")
     validated: list[dict[str, float | int]] = []
+    seen_indices: set[int] = set()
+    previous_end: float | None = None
     for segment in segments:
-        start = float(segment["start_seconds"])
-        end = float(segment["end_seconds"])
-        available = end - start
-        if not math.isfinite(start) or not math.isfinite(end) or available <= 0:
+        if not isinstance(segment, dict):
             raise ValueError("Ein Szenen-Segment ist ungültig.")
+        raw_index = segment.get("index")
+        raw_start, raw_end = segment.get("start_seconds"), segment.get("end_seconds")
+        if (type(raw_index) is not int or raw_index < 1 or raw_index in seen_indices
+                or isinstance(raw_start, bool) or isinstance(raw_end, bool)
+                or not isinstance(raw_start, (int, float))
+                or not isinstance(raw_end, (int, float))):
+            raise ValueError("Ein Szenen-Segment enthält ungültige oder doppelte Metadaten.")
+        start, end = float(raw_start), float(raw_end)
+        available = end - start
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or available <= 0:
+            raise ValueError("Ein Szenen-Segment ist ungültig.")
+        if previous_end is not None and start < previous_end - 0.001:
+            raise ValueError("Szenen-Segmente müssen chronologisch und überlappungsfrei sein.")
+        seen_indices.add(raw_index)
+        previous_end = end
         validated.append({
-            "index": int(segment["index"]),
+            "index": raw_index,
             "start_seconds": start,
             "end_seconds": end,
             "duration_seconds": available,
