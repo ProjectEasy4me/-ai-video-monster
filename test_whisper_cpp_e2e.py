@@ -27,14 +27,12 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.cli = self.root / "whisper-cli-stub"
         self.cli.write_text(
             "#!/usr/bin/env python3\n"
-            "import json, pathlib, sys\n"
-            "args=sys.argv\n"
+            "import json, pathlib, subprocess, sys\n"
+            "args=sys.argv; wav=args[args.index('-f')+1]\n"
             "prefix=pathlib.Path(args[args.index('-of')+1])\n"
-            "prefix.with_suffix('.json').write_text(json.dumps({"
-            "'result':{'language':'en'},'transcription':[{'tokens':["
-            "{'text':' Hello','offsets':{'from':100,'to':350}},"
-            "{'text':' world!','offsets':{'from':400,'to':800}},"
-            "{'text':' [_EOT_]','offsets':{'from':800,'to':800}}]}]}))\n"
+            "dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
+            "tokens=([{'text':' seam','offsets':{'from':119500 if dur>100 else 1500,'to':119800 if dur>100 else 1800}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}])\n"
+            "prefix.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':tokens}]}))\n"
         )
         self.cli.chmod(0o755)
 
@@ -59,6 +57,23 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(word.end_seconds, word.start_seconds)
             self.assertLessEqual(word.end_seconds, duration + 0.02)
 
+
+    async def test_chunk_overlap_deduplicates_same_word_and_shifts_global_time(self):
+        long_video = self.root / "synthetic-125s.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=125",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=125",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(long_video)
+        ], check=True, timeout=90)
+        result = await transcribe_whisper_cpp(
+            long_video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        self.assertEqual([w.text for w in result.words], ["seam"])
+        self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
+        self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
 
     async def test_rejects_token_times_beyond_ffprobe_duration(self):
         script = self.cli.read_text(encoding="utf-8").replace("'to':800", "'to':9000")
