@@ -80,6 +80,22 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
         self.assertAlmostEqual(result.words[1].end_seconds, 1.1)
 
+    def test_server_verbose_json_rejects_reversed_and_nonfinite_word_times(self):
+        for start, end in ((0.8, 0.2), (float("nan"), 1.0), (0.0, float("inf"))):
+            payload = {"language": "english", "segments": [{"words": [
+                {"word": "bad", "start": start, "end": end, "probability": 0.8}
+            ]}]}
+            with self.subTest(start=start, end=end), self.assertRaisesRegex(ValueError, "Zeitmarken"):
+                parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
+    def test_server_verbose_json_rejects_nonmonotonic_word_sequence(self):
+        payload = {"language": "english", "segments": [{"words": [
+            {"word": "first", "start": 0.2, "end": 0.6, "probability": 0.9},
+            {"word": "second", "start": 0.1, "end": 0.4, "probability": 0.8},
+        ]}]}
+        with self.assertRaisesRegex(ValueError, "chronologisch"):
+            parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
     def test_rejects_oversized_json_and_no_words(self):
         with self.assertRaisesRegex(ValueError, "16 MiB"):
             parse_whisper_cpp_full_json(" " * (16 * 1024 * 1024 + 1), "en")
