@@ -113,6 +113,33 @@ def _plan_chunk_starts(
     return starts
 
 
+
+def _validate_extracted_pcm(path: str | Path) -> float:
+    """Validate FFmpeg's intermediate PCM against the inference resource budget."""
+    try:
+        with wave.open(str(path), "rb") as pcm:
+            channels, sample_width, sample_rate = (
+                pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
+            )
+            frame_count = pcm.getnframes()
+    except (wave.Error, EOFError, OSError) as exc:
+        raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
+    if channels != 1 or sample_width != 2 or sample_rate != 16000:
+        raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
+    audio_duration = frame_count / sample_rate if sample_rate else 0.0
+    if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.0:
+        raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
+    # Mono s16le at 16 kHz: 19.2 MB maximum decoded payload + bounded RIFF header.
+    pcm_size_limit = 600 * 16000 * 2 + 65536
+    try:
+        size = Path(path).stat().st_size
+    except OSError as exc:
+        raise ValueError("Extrahierte PCM-Datei ist nicht zugreifbar.") from exc
+    if frame_count > 600 * 16000 or size > pcm_size_limit:
+        raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
+    return audio_duration
+
+
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
@@ -319,24 +346,7 @@ async def transcribe_whisper_cpp(
         if not math.isfinite(source_duration) or not 0 < source_duration <= 600:
             raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
 
-        try:
-            with wave.open(str(audio), "rb") as pcm:
-                channels, sample_width, sample_rate = (
-                    pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
-                )
-                frame_count = pcm.getnframes()
-                audio_duration = frame_count / sample_rate if sample_rate else 0.0
-        except (wave.Error, EOFError, OSError) as exc:
-            raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
-        if channels != 1 or sample_width != 2 or sample_rate != 16000:
-            raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
-        if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.0:
-            raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
-        # FFmpeg is invoked with -t 600 and mono s16le at 16 kHz: the hard
-        # decoded payload ceiling is therefore 19.2 MB, plus a bounded RIFF header.
-        pcm_size_limit = 600 * 16000 * 2 + 65536
-        if frame_count > 600 * 16000 or audio.stat().st_size > pcm_size_limit:
-            raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
+        audio_duration = _validate_extracted_pcm(audio)
 
         window_seconds, overlap_seconds = 120.0, 2.0
         starts = _plan_chunk_starts(audio_duration, window_seconds=window_seconds,
