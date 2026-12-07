@@ -34,7 +34,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "args=sys.argv; wav=args[args.index('-f')+1]\n"
             "prefix=pathlib.Path(args[args.index('-of')+1])\n"
             "dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
-            "tokens=([{'text':' seam','offsets':{'from':119500 if dur>100 else 9500,'to':119800 if dur>100 else 9800}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}])\n"
+            "tokens=([{'text':' seam','offsets':{'from':117000,'to':118300}}] if dur>100 else ([{'text':' seam','offsets':{'from':200,'to':500}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}]))\n"
             "prefix.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':tokens}]}))\n"
         )
         self.cli.chmod(0o755)
@@ -75,8 +75,8 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             cpu_threads=1, timeout_seconds=30,
         )
         self.assertEqual([w.text for w in result.words], ["seam"])
-        self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
-        self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
+        self.assertAlmostEqual(result.words[0].start_seconds, 117.0, delta=0.15)
+        self.assertAlmostEqual(result.words[0].end_seconds, 118.3, delta=0.15)
 
     async def test_short_final_chunk_is_processed_and_global_times_are_shifted(self):
         # 121.5 s shifts the terminal chunk to 106.5 s, retaining 15 s context.
