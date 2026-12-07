@@ -34,7 +34,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "args=sys.argv; wav=args[args.index('-f')+1]\n"
             "prefix=pathlib.Path(args[args.index('-of')+1])\n"
             "dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
-            "tokens=([{'text':' seam','offsets':{'from':119500 if dur>100 else 1500,'to':119800 if dur>100 else 1800}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}])\n"
+            "tokens=([{'text':' seam','offsets':{'from':119500 if dur>100 else 9500,'to':119800 if dur>100 else 9800}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}])\n"
             "prefix.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':tokens}]}))\n"
         )
         self.cli.chmod(0o755)
@@ -148,7 +148,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
             "t=([{'text':' go','offsets':{'from':1000,'to':1200}},{'text':' go','offsets':{'from':1300,'to':1500}}] if d>100 else [])\n"
             "if d>100:t.append({'text':' seam','offsets':{'from':119500,'to':119800}})\n"
-            "else:t.append({'text':' seam','offsets':{'from':1500,'to':1800}})\n"
+            "else:t.append({'text':' seam','offsets':{'from':9500,'to':9800}})\n"
             "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':t}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
