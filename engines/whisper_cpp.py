@@ -155,7 +155,8 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
         raise ValueError("FFmpeg-Chunk muss mono, 16-bit und 16 kHz sein.")
     actual = frames / rate if rate else 0.0
     # AAC priming/padding can shift decoded endpoints by several frames; tolerate 250 ms,
-    # while the separate 120 s hard cap and final source-duration clamp remain strict.\n    if frames <= 0 or not math.isfinite(actual) or actual < expected_seconds - 0.25 or actual > expected_seconds + 0.25:
+    # while the separate 120 s hard cap and final source-duration clamp remain strict.
+    if frames <= 0 or not math.isfinite(actual) or actual < expected_seconds - 0.25 or actual > expected_seconds + 0.25:
         raise ValueError("FFmpeg-Chunk ist unerwartet abgeschnitten oder zu lang.")
     if frames > 120 * 16000 or Path(path).stat().st_size > 120 * 16000 * 2 + 65536:
         raise ValueError("FFmpeg-Chunk überschreitet das 120-s Ressourcenlimit.")
