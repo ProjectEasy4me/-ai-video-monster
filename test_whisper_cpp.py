@@ -36,6 +36,12 @@ class ExtractedPcmGuardTests(unittest.TestCase):
             valid = self._fake_wave(frames=2 * 16000)
             with patch("engines.whisper_cpp.wave.open", return_value=valid):
                 self.assertEqual(_validate_pcm_chunk(path, 2.0), 2.0)
+            # AAC encoder delay/padding can make decoded PCM differ by ~0.1 s.
+            with patch("engines.whisper_cpp.wave.open", return_value=self._fake_wave(frames=2 * 16000 + 2400)):
+                self.assertAlmostEqual(_validate_pcm_chunk(path, 2.0), 2.15)
+            with patch("engines.whisper_cpp.wave.open", return_value=self._fake_wave(frames=2 * 16000 + 4160)):
+                with self.assertRaisesRegex(ValueError, "zu lang"):
+                    _validate_pcm_chunk(path, 2.0)
             for fake, expected in (
                 (self._fake_wave(frames=16000), "abgeschnitten"),
                 (self._fake_wave(frames=3 * 16000), "zu lang"),
