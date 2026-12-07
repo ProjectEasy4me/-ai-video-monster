@@ -321,8 +321,17 @@ def _tracking_preview(
         })
         previous_timestamp = timestamp
     for item in tracks.values():
-        points = item["trajectory"]
+        points = sorted(item["trajectory"], key=lambda point: point["timestamp_seconds"])
         item["average_speed"] = round(sum(p["speed"] for p in points) / len(points), 4)
+        centers = [point["center"] for point in points]
+        steps = [math.hypot(right[0]-left[0], right[1]-left[1]) for left, right in zip(centers, centers[1:])]
+        path_length = sum(steps)
+        displacement = math.hypot(centers[-1][0]-centers[0][0], centers[-1][1]-centers[0][1]) if len(centers)>1 else 0.0
+        straightness = min(1.0, displacement/path_length) if path_length > 1e-9 else 1.0
+        item["path_length"] = round(path_length, 4)
+        item["net_displacement"] = round(displacement, 4)
+        item["trajectory_straightness"] = round(straightness, 3)
+        item["trajectory_pattern"] = "stationary" if path_length < 0.01 else ("linear" if straightness >= 0.85 else "curving")
     return {"scope": "temporary_within_scene_only",
             "identity_warning": "Temporäre geometrische Track-IDs; keine bestätigte Objekt- oder Personenidentität.",
             "frame_count": len(frames), "track_count": len(tracks),

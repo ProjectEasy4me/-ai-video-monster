@@ -250,6 +250,16 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(preview["frames"][1]["detections"][0]["speed"],
                          preview["tracks"][0]["trajectory"][1]["speed"])
 
+    def test_tracking_preview_reports_path_metrics_and_shape(self):
+        def detection(box):
+            return {"track_id":"track-a","label":"car","box":box,"velocity":[0.0,0.0],"speed":0.1,"confidence":0.9}
+        samples=[{"timestamp_seconds":0.0,"detections":[detection([0.0,0.0,0.1,0.1])]}, {"timestamp_seconds":1.0,"detections":[detection([0.2,0.0,0.3,0.1])]}, {"timestamp_seconds":2.0,"detections":[detection([0.4,0.0,0.5,0.1])]}]
+        track=vision_analysis._tracking_preview(samples)["tracks"][0]
+        self.assertAlmostEqual(track["path_length"],0.4,places=4)
+        self.assertAlmostEqual(track["net_displacement"],0.4,places=4)
+        self.assertEqual(track["trajectory_straightness"],1.0)
+        self.assertEqual(track["trajectory_pattern"],"linear")
+
     def test_tracking_preview_rejects_invalid_timestamps_and_duplicates(self):
         for timestamp in (True, -0.1, float("nan"), float("inf"), "1"):
             with self.subTest(timestamp=timestamp), self.assertRaisesRegex(ValueError, "Zeitstempel"):
