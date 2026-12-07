@@ -501,7 +501,7 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
             video = Path(directory) / "within-scene-teleport.mp4"
             cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "lavfi", "-i", "color=c=black:s=320x320:r=4:d=2",
-                   "-vf", "drawbox=x=20:y=120:w=36:h=36:color=white:t=fill,"
+                   "-vf", "drawbox=x=20:y=120:w=36:h=36:color=white:t=fill:enable='lt(t,1)',"
                          "drawbox=x=260:y=120:w=36:h=36:color=white:t=fill:enable='gte(t,1)'",
                    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)]
             subprocess.run(cmd, check=True, capture_output=True, timeout=30)
