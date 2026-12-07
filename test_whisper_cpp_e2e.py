@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from engines.whisper_cpp import transcribe_whisper_cpp
@@ -115,7 +116,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             encoding="utf-8")
         self.cli.chmod(0o755)
         before = set(Path(tempfile.gettempdir()).glob("monster-whisper-cpp-*"))
-        with __import__("unittest").mock.patch.dict(os.environ, {"WHISPER_CANCEL_MARKER": str(marker)}):
+        with patch.dict(os.environ, {"WHISPER_CANCEL_MARKER": str(marker)}):
             task = asyncio.create_task(transcribe_whisper_cpp(
                 self.video, self.model, language="en", executable=str(self.cli),
                 cpu_threads=1, timeout_seconds=30,
