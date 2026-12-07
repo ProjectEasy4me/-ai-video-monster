@@ -200,6 +200,21 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
     return actual
 
 
+def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seconds: float) -> None:
+    """Reject timestamps that escape the FFmpeg window before global offsetting."""
+    if (isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float))
+        or not math.isfinite(duration_seconds) or not 0 < duration_seconds <= 120.0):
+        raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.")
+    # Whisper timestamp rounding may drift by a few frames; permit 250 ms only.
+    tolerance = 0.25
+    for word in words:
+        if (not math.isfinite(word.start_seconds) or not math.isfinite(word.end_seconds)
+            or word.start_seconds < 0 or word.end_seconds <= word.start_seconds
+            or word.start_seconds > duration_seconds + tolerance
+            or word.end_seconds > duration_seconds + tolerance):
+            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.")
+
+
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
@@ -490,6 +505,7 @@ async def transcribe_whisper_cpp(
             if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
                 raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
             local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+            _validate_chunk_word_bounds(local.words, window_duration)
             for word in local.words:
                 shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
                 normalized = _overlap_word_key(shifted.text)

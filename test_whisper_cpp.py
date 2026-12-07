@@ -286,6 +286,22 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
         self.assertAlmostEqual(result.words[1].end_seconds, 1.1)
 
+    def test_chunk_local_word_bounds_reject_cross_window_timestamps(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        valid = (RecognizedWord("near-end", 119.8, 120.2),)
+        _validate_chunk_word_bounds(valid, 120.0)
+        for word in (RecognizedWord("too-late", 120.26, 120.4),
+                     RecognizedWord("ends-too-late", 119.9, 120.251),
+                     RecognizedWord("reversed", 1.0, 0.9)):
+            with self.subTest(word=word), self.assertRaisesRegex(ValueError, "außerhalb"):
+                _validate_chunk_word_bounds((word,), 120.0)
+
+    def test_chunk_local_word_bounds_reject_invalid_duration(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        for duration in (True, 0, -1, float("nan"), float("inf"), 120.1):
+            with self.subTest(duration=duration), self.assertRaisesRegex(ValueError, "Laufzeit"):
+                _validate_chunk_word_bounds((), duration)
+
     def test_server_verbose_json_rejects_nonmonotonic_words_inside_same_segment(self):
         payload = {"segments": [{"start": 0.0, "end": 2.0, "words": [
             {"word": "first", "start": 0.8, "end": 1.2},
