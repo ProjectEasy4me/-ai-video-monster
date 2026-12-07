@@ -12,6 +12,7 @@ from typing import Any
 from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, write_word_vtt
 
 MAX_CLI_TIMEOUT_SECONDS = 600
+MAX_TOTAL_RUNTIME_SECONDS = 900
 
 
 def _timestamp_seconds(value: Any) -> float:
@@ -138,6 +139,15 @@ async def transcribe_whisper_cpp(
     if not ffmpeg:
         raise RuntimeError("FFmpeg ist für die lokale Audioextraktion erforderlich.")
 
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + MAX_TOTAL_RUNTIME_SECONDS
+
+    def remaining_budget(stage: str) -> float:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit von {MAX_TOTAL_RUNTIME_SECONDS}s ({stage}).")
+        return remaining
+
     with tempfile.TemporaryDirectory(prefix="monster-whisper-cpp-") as temp:
         audio = Path(temp) / "mono-16k.wav"
         output_prefix = Path(temp) / "result"
@@ -148,7 +158,7 @@ async def transcribe_whisper_cpp(
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
         )
         try:
-            _, err = await asyncio.wait_for(extract.communicate(), timeout=90)
+            _, err = await asyncio.wait_for(extract.communicate(), timeout=min(90.0, remaining_budget("Audioextraktion")))
         except asyncio.CancelledError:
             extract.kill()
             await extract.wait()
@@ -169,7 +179,7 @@ async def transcribe_whisper_cpp(
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         try:
-            probe_out, _ = await asyncio.wait_for(probe.communicate(), timeout=20)
+            probe_out, _ = await asyncio.wait_for(probe.communicate(), timeout=min(20.0, remaining_budget("ffprobe")))
         except asyncio.CancelledError:
             probe.kill(); await probe.wait(); raise
         except asyncio.TimeoutError:
@@ -202,7 +212,7 @@ async def transcribe_whisper_cpp(
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
             try:
-                _, cut_err = await asyncio.wait_for(cut.communicate(), timeout=45)
+                _, cut_err = await asyncio.wait_for(cut.communicate(), timeout=min(45.0, remaining_budget("Chunk-Erzeugung")))
             except asyncio.CancelledError:
                 cut.kill(); await cut.wait(); raise
             except asyncio.TimeoutError:
@@ -217,7 +227,8 @@ async def transcribe_whisper_cpp(
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
             try:
-                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
+                effective_timeout = min(float(timeout_seconds), remaining_budget("whisper.cpp-Inferenz"))
+                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=effective_timeout)
             except asyncio.CancelledError:
                 proc.kill(); await proc.wait(); raise
             except asyncio.TimeoutError:
