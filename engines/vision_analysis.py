@@ -127,6 +127,7 @@ def _scene_vision_scores(
         labels: set[str] = set()
         tracks: dict[str, dict[str, Any]] = {}
         detection_count = uncertain_count = matched_count = 0
+        confidence_values: list[float] = []
         for sample in matching:
             for detection in sample["detections"]:
                 detection_count += 1
@@ -138,6 +139,14 @@ def _scene_vision_scores(
                     "tracking_status", "matched" if isinstance(track_id, str) else "ambiguous"
                 )
                 confidence = detection.get("confidence", 0.0)
+                confidence_valid = (
+                    not isinstance(confidence, bool)
+                    and isinstance(confidence, (int, float))
+                    and math.isfinite(confidence)
+                    and 0.0 <= confidence <= 1.0
+                )
+                if confidence_valid:
+                    confidence_values.append(float(confidence))
                 uncertain = (
                     status in ("ambiguous", "capacity")
                     or not isinstance(track_id, str)
@@ -213,6 +222,9 @@ def _scene_vision_scores(
             "motion_pattern": motion_pattern,
             "tracking_reliability": round(reliability, 3),
             "uncertain_detections": uncertain_count,
+            "confidence_sample_count": len(confidence_values),
+            "mean_detection_confidence": round(sum(confidence_values) / len(confidence_values), 3) if confidence_values else None,
+            "high_confidence_detections": sum(value >= 0.8 for value in confidence_values),
             "average_track_speed": round(sum(speeds) / len(speeds), 4) if speeds else 0.0,
         }
     return result

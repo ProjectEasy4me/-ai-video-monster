@@ -392,3 +392,19 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(result["tracking_score"], 0.0)
         self.assertEqual(result["average_track_speed"], 0.0)
         self.assertEqual(result["tracks"], [])
+
+
+    def test_scene_confidence_summary_excludes_invalid_values_and_counts_high_confidence(self):
+        segments = [{"index": 7, "start_seconds": 0.0, "end_seconds": 4.0}]
+        detections = []
+        for idx, confidence in enumerate((0.9, 0.65, 1.2, -0.1, float("nan"), True)):
+            detections.append({"category": "vehicle", "label": "car",
+                              "track_id": f"track-{idx}", "tracking_status": "matched",
+                              "confidence": confidence, "speed": 0.1})
+        result = vision_analysis._scene_vision_scores(segments, [{
+            "timestamp_seconds": 1.0, "composition_score": 0.7, "detections": detections,
+        }])[7]
+        self.assertEqual(result["confidence_sample_count"], 2)
+        self.assertEqual(result["mean_detection_confidence"], 0.775)
+        self.assertEqual(result["high_confidence_detections"], 1)
+        self.assertEqual(result["uncertain_detections"], 4)
