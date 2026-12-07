@@ -225,6 +225,10 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(len(preview["tracks"][0]["trajectory"]), 2)
         self.assertGreater(preview["tracks"][0]["trajectory"][1]["speed"], 0)
         self.assertEqual(preview["frames"][1]["detections"][0]["box"], [0.12, 0.2, 0.22, 0.3])
+        self.assertEqual(preview["frames"][1]["detections"][0]["velocity"],
+                         preview["tracks"][0]["trajectory"][1]["velocity"])
+        self.assertEqual(preview["frames"][1]["detections"][0]["speed"],
+                         preview["tracks"][0]["trajectory"][1]["speed"])
 
     def test_rejects_non_monotonic_scene_cuts(self):
         with self.assertRaisesRegex(ValueError, "aufsteigend"):

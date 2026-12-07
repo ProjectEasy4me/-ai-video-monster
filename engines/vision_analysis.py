@@ -220,6 +220,8 @@ def _tracking_preview(samples: list[dict[str, Any]]) -> dict[str, Any]:
                                 "label": str(detection.get("label", "object"))[:32],
                                 "box": point["box"],
                                 "confidence": round(float(detection.get("confidence", 0.0)), 3),
+                                "velocity": point["velocity"],
+                                "speed": point["speed"],
                                 "tracking_status": point["tracking_status"]})
             item = tracks.setdefault(track_id, {
                 "track_id": track_id, "label": str(detection.get("label", "object"))[:32],
