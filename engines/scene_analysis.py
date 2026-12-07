@@ -744,7 +744,7 @@ async def render_tracking_timeline_preview(
                 continue
             confidence = detection.get("confidence", 0.0)
             if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
-                    or not math.isfinite(confidence)):
+                    or not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0):
                 confidence = 0.0
             status = detection.get("tracking_status", "unknown")
             velocity = detection.get("velocity", [0.0, 0.0])
@@ -975,7 +975,7 @@ async def create_scene_previews(
                     continue
                 confidence = detection.get("confidence", 0.0)
                 if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
-                        or not math.isfinite(confidence)):
+                        or not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0):
                     confidence = 0.0
                 status = detection.get("tracking_status", "unknown")
                 uncertain = (track_id is None or status in ("ambiguous", "capacity")

@@ -1051,6 +1051,37 @@ class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(root.glob(".tracking-timeline-*")), [])
 
 
+    async def test_out_of_range_confidence_never_promotes_tracking_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "synthetic.mp4"
+            output = root / "confidence.mp4"
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=5:duration=2",
+                "-an", "-c:v", "libx264", "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p", str(source),
+            ], check=True, capture_output=True, timeout=60)
+            frames = [
+                {"timestamp_seconds": 0.5, "detections": [{
+                    "track_id": "obj-001", "box": [0.1, 0.1, 0.4, 0.4],
+                    "confidence": 1.01, "tracking_status": "matched",
+                    "velocity": [0.1, 0.0], "speed": 0.1,
+                }]},
+                {"timestamp_seconds": 1.0, "detections": [{
+                    "track_id": "obj-001", "box": [0.2, 0.1, 0.5, 0.4],
+                    "confidence": -0.01, "tracking_status": "matched",
+                    "velocity": [0.1, 0.0], "speed": 0.1,
+                }]},
+            ]
+            result = await scene_analysis.render_tracking_timeline_preview(
+                source, {"frames": frames}, output
+            )
+            self.assertEqual(result["status"], "rendered")
+            self.assertEqual(result["tracks"], [])
+            self.assertTrue(output.is_file())
+
+
 class TemporalHookEvidenceTests(unittest.TestCase):
     def test_hook_score_is_auditable_and_each_selection_exposes_source_cut(self):
         segments = scene_analysis.build_scene_segments(12.0, [2.0, 5.0, 8.0])
