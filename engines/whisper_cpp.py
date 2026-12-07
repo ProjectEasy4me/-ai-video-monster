@@ -332,8 +332,10 @@ async def transcribe_whisper_cpp(
                 duplicate_idx = next((i for i, old in enumerate(merged)
                     if index > 0 and merged_window_indices[i] == index - 1
                     and normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
-                    and window_start - 0.7 <= old.start_seconds <= actual_overlap_end + 0.7
-                    and window_start - 0.7 <= shifted.start_seconds <= actual_overlap_end + 0.7
+                    and old.end_seconds > window_start - 0.7
+                    and old.start_seconds < actual_overlap_end + 0.7
+                    and shifted.end_seconds > window_start - 0.7
+                    and shifted.start_seconds < actual_overlap_end + 0.7
                     and abs(old.start_seconds - shifted.start_seconds) <= 2.5), None)
                 if duplicate_idx is None:
                     merged.append(shifted)
