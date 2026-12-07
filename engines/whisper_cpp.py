@@ -14,6 +14,40 @@ from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_
 MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
 
+async def _communicate_with_limits(
+    process: asyncio.subprocess.Process,
+    *,
+    stage_timeout: float,
+    deadline: float,
+    stage: str,
+) -> tuple[bytes, bytes]:
+    """Communicate with a child while enforcing stage and total budgets.
+
+    Cancellation and either timeout always reap the child before propagating.
+    """
+    loop = asyncio.get_running_loop()
+    remaining = deadline - loop.time()
+    if remaining <= 0:
+        process.kill()
+        await process.wait()
+        raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).")
+    effective = min(float(stage_timeout), remaining)
+    try:
+        return await asyncio.wait_for(process.communicate(), timeout=effective)
+    except asyncio.CancelledError:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    except asyncio.TimeoutError as exc:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        if loop.time() >= deadline:
+            raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).") from exc
+        raise RuntimeError(f"whisper.cpp-Stufenzeitlimit überschritten ({stage}, {stage_timeout:g}s).") from exc
+
+
 
 def _timestamp_seconds(value: Any) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -157,16 +191,9 @@ async def transcribe_whisper_cpp(
             "-c:a", "pcm_s16le", str(audio),
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
         )
-        try:
-            _, err = await asyncio.wait_for(extract.communicate(), timeout=min(90.0, remaining_budget("Audioextraktion")))
-        except asyncio.CancelledError:
-            extract.kill()
-            await extract.wait()
-            raise
-        except asyncio.TimeoutError:
-            extract.kill()
-            await extract.wait()
-            raise RuntimeError("FFmpeg-Audioextraktion überschritt 90 Sekunden.")
+        _, err = await _communicate_with_limits(
+            extract, stage_timeout=90.0, deadline=deadline, stage="Audioextraktion"
+        )
         if extract.returncode:
             raise RuntimeError("FFmpeg konnte Audio nicht extrahieren: " + err.decode("utf-8", "replace")[-1200:])
         if not audio.is_file() or audio.stat().st_size > 256 * 1024**2:
@@ -178,13 +205,9 @@ async def transcribe_whisper_cpp(
             "-of", "default=noprint_wrappers=1:nokey=1", str(source),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
-        try:
-            probe_out, _ = await asyncio.wait_for(probe.communicate(), timeout=min(20.0, remaining_budget("ffprobe")))
-        except asyncio.CancelledError:
-            probe.kill(); await probe.wait(); raise
-        except asyncio.TimeoutError:
-            probe.kill(); await probe.wait()
-            raise RuntimeError("ffprobe-Dauerprüfung überschritt 20 Sekunden.")
+        probe_out, _ = await _communicate_with_limits(
+            probe, stage_timeout=20.0, deadline=deadline, stage="ffprobe"
+        )
         if probe.returncode:
             raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
         try:
@@ -211,13 +234,9 @@ async def transcribe_whisper_cpp(
                 "-ar", "16000", "-c:a", "pcm_s16le", str(window_audio),
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
-            try:
-                _, cut_err = await asyncio.wait_for(cut.communicate(), timeout=min(45.0, remaining_budget("Chunk-Erzeugung")))
-            except asyncio.CancelledError:
-                cut.kill(); await cut.wait(); raise
-            except asyncio.TimeoutError:
-                cut.kill(); await cut.wait()
-                raise RuntimeError("FFmpeg-Chunk-Erzeugung überschritt 45 Sekunden.")
+            _, cut_err = await _communicate_with_limits(
+                cut, stage_timeout=45.0, deadline=deadline, stage="Chunk-Erzeugung"
+            )
             if cut.returncode or not window_audio.is_file() or window_audio.stat().st_size > 64 * 1024**2:
                 raise RuntimeError("FFmpeg konnte einen Audio-Chunk nicht sicher erzeugen.")
             prefix = Path(temp) / f"chunk-{index:03d}"
@@ -226,14 +245,10 @@ async def transcribe_whisper_cpp(
                 "-t", str(cpu_threads), "-ojf", "-of", str(prefix), "-np",
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
-            try:
-                effective_timeout = min(float(timeout_seconds), remaining_budget("whisper.cpp-Inferenz"))
-                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=effective_timeout)
-            except asyncio.CancelledError:
-                proc.kill(); await proc.wait(); raise
-            except asyncio.TimeoutError:
-                proc.kill(); await proc.wait()
-                raise RuntimeError(f"whisper.cpp-Chunk nach {timeout_seconds}s beendet.")
+            _, stderr = await _communicate_with_limits(
+                proc, stage_timeout=float(timeout_seconds), deadline=deadline,
+                stage="whisper.cpp-Inferenz",
+            )
             if proc.returncode:
                 raise RuntimeError("whisper.cpp fehlgeschlagen: " + stderr.decode("utf-8", "replace")[-1200:])
             json_path = prefix.with_suffix(".json")
