@@ -157,7 +157,6 @@ MAX_TRACK_GAP_SECONDS = 120.0
 MAX_PREDICTION_SECONDS = 2.0
 MAX_TRACK_SPEED = 0.75  # normalized image widths/heights per second
 TRACK_MATCH_SCORE = 0.52
-CUT_MATCH_SCORE = 0.86
 MAX_TRACKING_COMPARISONS = MAX_FRAMES * MAX_DETECTIONS * MAX_TRACKS
 
 
@@ -182,8 +181,7 @@ def _predicted_box(track: dict[str, Any], timestamp: float) -> list[float]:
             center_x + width / 2, center_y + height / 2]
 
 
-def _track_score(previous: dict[str, Any], detection: dict[str, Any], *,
-                 across_cut: bool) -> float | None:
+def _track_score(previous: dict[str, Any], detection: dict[str, Any]) -> float | None:
     if previous["label"] != detection["label"]:
         return None
     old_box, new_box = previous["box"], detection["box"]
@@ -194,9 +192,6 @@ def _track_score(previous: dict[str, Any], detection: dict[str, Any], *,
         return None
     center_distance = math.hypot(old_x - new_x, old_y - new_y)
     area_ratio = min(old_area, new_area) / max(old_area, new_area)
-    if across_cut:
-        # Never infer identity across a hard cut: a new scene starts new tracks.
-        return None
     if overlap < 0.10 and (center_distance > 0.08 or area_ratio < 0.50):
         return None
     return (0.65 * overlap
@@ -278,7 +273,7 @@ def _track_detections(
                     "label": track["label"],
                     "box": _predicted_box(track, timestamp),
                 }
-                score = _track_score(predicted, detection, across_cut=False)
+                score = _track_score(predicted, detection)
                 if score is not None and score >= TRACK_MATCH_SCORE:
                     candidates.append((score, detection_index, track_index))
 
@@ -348,7 +343,8 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
     """Extract at most eight 320x320 RGB frames; raw output is capped below 2.5 MiB."""
     rate = MAX_FRAMES / duration
     command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(input_path),
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1",
+        "-filter_threads", "1", "-i", str(input_path),
         "-vf", f"fps={rate:.10f},scale={MODEL_INPUT}:{MODEL_INPUT}:force_original_aspect_ratio=decrease,"
                f"pad={MODEL_INPUT}:{MODEL_INPUT}:(ow-iw)/2:(oh-ih)/2,format=rgb24",
         "-an", "-sn", "-dn", "-frames:v", str(MAX_FRAMES),
