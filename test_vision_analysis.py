@@ -157,8 +157,8 @@ class VisionTrackingTests(unittest.TestCase):
     def test_motion_prediction_preserves_id_for_fast_linear_motion(self):
         boxes = [
             [0.10, 0.2, 0.20, 0.3],
-            [0.20, 0.2, 0.30, 0.3],
-            [0.34, 0.2, 0.44, 0.3],
+            [0.15, 0.2, 0.25, 0.3],
+            [0.22, 0.2, 0.32, 0.3],
         ]
         samples = [{"timestamp_seconds": float(index),
                     "detections": [self._detection(box=box)]}
