@@ -2,7 +2,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from engines.video_engine import render_video, probe_video, _run, _build_command
 
@@ -14,6 +14,12 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.source = Path(self.temp_dir.name) / "input.mp4"
         self.source.write_bytes(b"placeholder")
         self.output = Path(self.temp_dir.name) / "output.mp4"
+        self.decode_verification_patcher = patch(
+            "engines.video_engine._verify_render_decode",
+            new=AsyncMock(return_value=None),
+        )
+        self.decode_verification_patcher.start()
+        self.addCleanup(self.decode_verification_patcher.stop)
 
     async def test_probe_rejects_invalid_audio_sample_rate(self):
         async def fake_run(_command, timeout=1800):
@@ -134,6 +140,71 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(paths), 2)
         self.assertNotEqual(paths[0], paths[1])
         self.assertTrue(all(".processing.mp4" in path for path in paths))
+
+    async def test_render_decode_verification_checks_all_streams_with_ffmpeg(self):
+        self.decode_verification_patcher.stop()
+        calls = []
+
+        async def fake_run(command, timeout=1800):
+            calls.append((command, timeout))
+            return ""
+
+        from engines.video_engine import _verify_render_decode
+        with patch("engines.video_engine._run", side_effect=fake_run):
+            await _verify_render_decode(self.source)
+
+        self.assertEqual(len(calls), 1)
+        command, timeout = calls[0]
+        self.assertEqual(timeout, 1800)
+        self.assertIn("-xerror", command)
+        self.assertIn("-err_detect", command)
+        self.assertIn("explode", command)
+        self.assertIn("0:v:0", command)
+        self.assertIn("0:a?", command)
+        self.assertEqual(command[-2:], ["null", "-"])
+
+    async def test_render_decode_verification_rejects_symlink(self):
+        self.decode_verification_patcher.stop()
+        link = Path(self.temp_dir.name) / "decode-link.mp4"
+        try:
+            link.symlink_to(self.source)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+        from engines.video_engine import _verify_render_decode
+
+        with patch("engines.video_engine._run") as run:
+            with self.assertRaisesRegex(RuntimeError, "reguläre Videodatei"):
+                await _verify_render_decode(link)
+            run.assert_not_awaited()
+
+    async def test_render_decode_failure_prevents_atomic_publication(self):
+        async def fake_run(command, timeout=1800):
+            if command[-1] != "-":
+                Path(command[-1]).write_bytes(b"x" * 2048)
+            elif "-f" in command and "null" in command:
+                raise RuntimeError("decodierbarer Stream fehlt")
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        self.decode_verification_patcher.stop()
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "decodierbarer Stream fehlt"):
+                await render_video(self.source, self.output)
+
+        self.assertFalse(self.output.exists())
+        self.assertFalse(list(Path(self.temp_dir.name).glob("*.processing.mp4")))
 
     async def test_probe_rejects_malformed_ffprobe_json(self):
         for payload in ("not-json", "[]", '{"streams": null}', '{"streams": [], "format": null}', '{"streams": [null]}', '{"streams": ["video"]}', '{"streams": [{"codec_type": 7}]}'):

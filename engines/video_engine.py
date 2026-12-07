@@ -231,6 +231,31 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
 
 
 
+
+async def _verify_render_decode(path: str | Path) -> None:
+    """Decode every output stream before publishing the rendered artifact.
+
+    ffprobe validates container metadata, but it does not prove that every
+    encoded packet can be decoded. FFmpeg's error-exit flags make corrupt
+    frames/packets fail the render before the atomic publication step.
+    """
+    source = Path(path)
+    if source.is_symlink() or not source.is_file():
+        raise RuntimeError("Render-Ausgabe ist keine reguläre Videodatei")
+    await _run([
+        FFMPEG,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-xerror",
+        "-err_detect", "explode",
+        "-i", str(source),
+        "-map", "0:v:0",
+        "-map", "0:a?",
+        "-f", "null",
+        "-",
+    ], timeout=1800)
+
+
 def _build_command(
     source: Path,
     temporary: Path,
@@ -732,6 +757,9 @@ async def render_video(
                     or stream.get("height") != height
                 ):
                     raise RuntimeError("Falsche Ausgabeauflösung")
+
+                # Verify every encoded stream before atomic publication.
+                await _verify_render_decode(temporary)
 
                 os.replace(temporary, output)
 
