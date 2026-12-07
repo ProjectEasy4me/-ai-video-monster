@@ -83,6 +83,11 @@ class WordAlignmentTests(unittest.TestCase):
             with self.subTest(word=word.text), self.assertRaises(ValueError):
                 normalize_word_timestamps([word])
 
+    def test_normalization_rejects_extreme_integer_confidence_as_value_error(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        with self.assertRaisesRegex(ValueError, "Wortwahrscheinlichkeit"):
+            normalize_word_timestamps([RecognizedWord("word", 0.1, 0.2, 10 ** 1000)])
+
     def test_normalization_rejects_time_beyond_ffprobe_duration(self):
         from engines.speech_alignment import normalize_word_timestamps
         with self.assertRaisesRegex(ValueError, "Audiodauer"):

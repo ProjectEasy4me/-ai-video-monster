@@ -163,13 +163,15 @@ def normalize_word_timestamps(
         if duration_seconds is not None and end > float(duration_seconds) + 0.02:
             raise ValueError("Wortzeitmarke liegt außerhalb der Audiodauer.")
         probability = word.probability
-        if probability is not None and (
-            isinstance(probability, bool)
-            or not isinstance(probability, (int, float))
-            or not math.isfinite(probability)
-            or not 0 <= probability <= 1
-        ):
-            raise ValueError("Wortwahrscheinlichkeit ist ungültig.")
+        if probability is not None:
+            if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+                raise ValueError("Wortwahrscheinlichkeit ist ungültig.")
+            try:
+                probability = float(probability)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Wortwahrscheinlichkeit ist ungültig.") from exc
+            if not math.isfinite(probability) or not 0 <= probability <= 1:
+                raise ValueError("Wortwahrscheinlichkeit ist ungültig.")
         start = max(start, previous_end)
         if end <= start:
             continue
