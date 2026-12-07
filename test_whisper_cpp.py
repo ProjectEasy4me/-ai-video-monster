@@ -86,6 +86,30 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                         _validate_extracted_pcm(path)
 
 
+class ChunkPlannerRegressionTests(unittest.TestCase):
+    def test_planned_windows_cover_decoded_duration_without_gaps_or_oversized_tail(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        for duration in (0.01, 15, 119.9, 120.01, 121, 133, 134, 239, 241, 359, 600):
+            with self.subTest(duration=duration):
+                starts = _plan_chunk_starts(duration)
+                self.assertEqual(starts[0], 0.0)
+                self.assertEqual(starts, sorted(set(starts)))
+                self.assertTrue(all(0 <= start < duration for start in starts))
+                # Each 120-second window must touch/overlap the next one.
+                self.assertTrue(all(right <= left + 120.0
+                    for left, right in zip(starts, starts[1:])))
+                self.assertLessEqual(duration - starts[-1], 120.0)
+                self.assertGreaterEqual(duration - starts[-1], min(15.0, duration) - 1e-9)
+
+    def test_chunk_planner_rejects_nonfinite_and_invalid_overlap_parameters(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        for duration in (float("nan"), float("inf"), 0, -1):
+            with self.subTest(duration=duration), self.assertRaises(ValueError):
+                _plan_chunk_starts(duration)
+        with self.assertRaises(ValueError):
+            _plan_chunk_starts(30, window_seconds=10, overlap_seconds=10)
+
+
 class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
     def test_timestamp_string_formats_parse_as_seconds_and_reject_invalid_fields(self):
         from engines.whisper_cpp import _timestamp_seconds
