@@ -382,12 +382,23 @@ def _track_detections(
         checked_cuts.append(value)
         previous_cut = value
 
-    ordered = sorted(samples, key=lambda item: float(item.get("timestamp_seconds", -1)))
-    timestamps = [float(item.get("timestamp_seconds", -1)) for item in ordered]
-    if any(not math.isfinite(value) or value < 0 for value in timestamps):
-        raise ValueError("Ein Tracking-Zeitstempel ist ungültig.")
+    validated_samples: list[tuple[float, dict[str, Any]]] = []
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError("Ein Tracking-Sample muss ein Objekt sein.")
+        raw_timestamp = sample.get("timestamp_seconds")
+        if (isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float))
+                or not math.isfinite(raw_timestamp) or raw_timestamp < 0):
+            raise ValueError("Ein Tracking-Zeitstempel muss endlich und nichtnegativ sein.")
+        detections = sample.get("detections", [])
+        if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
+            raise ValueError("Die Tracking-Trefferliste ist ungültig.")
+        validated_samples.append((float(raw_timestamp), sample))
+    validated_samples.sort(key=lambda item: item[0])
+    timestamps = [item[0] for item in validated_samples]
     if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
-        raise ValueError("Tracking-Zeitstempel müssen eindeutig und aufsteigend sein.")
+        raise ValueError("Tracking-Zeitstempel müssen eindeutig sein.")
+    ordered = [item[1] for item in validated_samples]
     if checked_cuts and timestamps and checked_cuts[-1] > timestamps[-1]:
         raise ValueError("Ein Tracking-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
     gaps = [right - left for left, right in zip(timestamps, timestamps[1:])]

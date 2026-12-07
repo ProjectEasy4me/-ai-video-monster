@@ -134,6 +134,26 @@ class VisionTrackingTests(unittest.TestCase):
                          result[1]["detections"][0]["track_id"])
         self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
 
+    def test_tracker_rejects_malformed_sample_and_timestamp_types(self):
+        invalid_samples = [
+            None, [], {"detections": []},
+            {"timestamp_seconds": True, "detections": []},
+            {"timestamp_seconds": "0", "detections": []},
+            {"timestamp_seconds": float("nan"), "detections": []},
+            {"timestamp_seconds": float("inf"), "detections": []},
+            {"timestamp_seconds": -1, "detections": []},
+            {"timestamp_seconds": 0, "detections": {}},
+        ]
+        for sample in invalid_samples:
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                vision_analysis._track_detections([sample])
+
+    def test_tracker_rejects_duplicate_timestamps_without_type_errors(self):
+        samples = [{"timestamp_seconds": 1, "detections": []},
+                   {"timestamp_seconds": 1.0, "detections": []}]
+        with self.assertRaisesRegex(ValueError, "eindeutig"):
+            vision_analysis._track_detections(samples)
+
     def test_does_not_merge_different_classes_or_separated_objects(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection()]},
