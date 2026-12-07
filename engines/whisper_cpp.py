@@ -375,7 +375,7 @@ async def transcribe_whisper_cpp(
         merged: list[RecognizedWord] = []
         merged_window_indices: list[int] = []
         for index, window_start in enumerate(starts):
-            window_duration = min(window_seconds, source_duration - window_start)
+            window_duration = min(window_seconds, audio_duration - window_start)
             window_audio = Path(temp) / f"window-{index:03d}.wav"
             cut = await asyncio.create_subprocess_exec(
                 ffmpeg, "-nostdin", "-v", "error", "-y", "-ss", f"{window_start:.3f}",
@@ -442,8 +442,8 @@ async def transcribe_whisper_cpp(
         merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
         if not merged:
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
-        result = AlignmentResult(normalize_word_timestamps(merged, duration_seconds=source_duration), language, None, backend="whisper.cpp-local")
-        if any(word.end_seconds > source_duration + 0.05 for word in result.words):
+        result = AlignmentResult(normalize_word_timestamps(merged, duration_seconds=audio_duration), language, None, backend="whisper.cpp-local")
+        if any(word.end_seconds > audio_duration + 0.05 for word in result.words):
             raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")
         return result
 
