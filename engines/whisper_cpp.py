@@ -116,6 +116,15 @@ def _plan_chunk_starts(
 
 def _validate_extracted_pcm(path: str | Path) -> float:
     """Validate FFmpeg's intermediate PCM against the inference resource budget."""
+    # Check the on-disk bound before readframes(): a hostile or corrupt RIFF
+    # header must never make the decoder allocate an unbounded PCM payload.
+    pcm_size_limit = 600 * 16000 * 2 + 65536
+    try:
+        size = Path(path).stat().st_size
+    except OSError as exc:
+        raise ValueError("Extrahierte PCM-Datei ist nicht zugreifbar.") from exc
+    if size > pcm_size_limit:
+        raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
     try:
         with wave.open(str(path), "rb") as pcm:
             channels, sample_width, sample_rate = (
@@ -131,11 +140,6 @@ def _validate_extracted_pcm(path: str | Path) -> float:
     if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.0:
         raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
     # Mono s16le at 16 kHz: 19.2 MB maximum decoded payload + bounded RIFF header.
-    pcm_size_limit = 600 * 16000 * 2 + 65536
-    try:
-        size = Path(path).stat().st_size
-    except OSError as exc:
-        raise ValueError("Extrahierte PCM-Datei ist nicht zugreifbar.") from exc
     if frame_count > 600 * 16000 or size > pcm_size_limit:
         raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
     if len(payload) != frame_count * channels * sample_width:
@@ -148,6 +152,13 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
     """Reject truncated, malformed, or oversized per-window WAVs before inference."""
     if not math.isfinite(expected_seconds) or not 0 < expected_seconds <= 120.0:
         raise ValueError("Ungültige erwartete Chunk-Laufzeit.")
+    chunk_size_limit = 120 * 16000 * 2 + 65536
+    try:
+        size = Path(path).stat().st_size
+    except OSError as exc:
+        raise ValueError("FFmpeg-Chunk ist nicht zugreifbar.") from exc
+    if size > chunk_size_limit:
+        raise ValueError("FFmpeg-Chunk überschreitet das 120-s Ressourcenlimit.")
     try:
         with wave.open(str(path), "rb") as pcm:
             channels, width, rate = pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
@@ -164,7 +175,7 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
     # while the separate 120 s hard cap and final source-duration clamp remain strict.
     if frames <= 0 or not math.isfinite(actual) or actual < expected_seconds - 0.25 or actual > expected_seconds + 0.25:
         raise ValueError("FFmpeg-Chunk ist unerwartet abgeschnitten oder zu lang.")
-    if frames > 120 * 16000 or Path(path).stat().st_size > 120 * 16000 * 2 + 65536:
+    if frames > 120 * 16000 or size > chunk_size_limit:
         raise ValueError("FFmpeg-Chunk überschreitet das 120-s Ressourcenlimit.")
     return actual
 

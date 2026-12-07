@@ -70,6 +70,23 @@ class ExtractedPcmGuardTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Payload unvollständig"):
                 _validate_pcm_chunk(path, 1.0)
 
+    def test_oversized_pcm_files_are_rejected_before_wave_payload_read(self):
+        from engines.whisper_cpp import _validate_extracted_pcm, _validate_pcm_chunk
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "oversized.wav"
+            # Sparse files make the boundary regression cheap while exercising
+            # the real filesystem size check before the WAV parser is invoked.
+            path.open("wb").truncate(600 * 16000 * 2 + 65537)
+            with patch("engines.whisper_cpp.wave.open") as wav_open:
+                with self.assertRaisesRegex(ValueError, "600-s Ressourcenlimit"):
+                    _validate_extracted_pcm(path)
+                wav_open.assert_not_called()
+            path.open("wb").truncate(120 * 16000 * 2 + 65537)
+            with patch("engines.whisper_cpp.wave.open") as wav_open:
+                with self.assertRaisesRegex(ValueError, "120-s Ressourcenlimit"):
+                    _validate_pcm_chunk(path, 1.0)
+                wav_open.assert_not_called()
+
     def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
         from engines.whisper_cpp import _validate_extracted_pcm
         with tempfile.TemporaryDirectory() as temp:
