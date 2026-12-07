@@ -456,3 +456,70 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(result["mean_detection_confidence"], 0.775)
         self.assertEqual(result["high_confidence_detections"], 1)
         self.assertEqual(result["uncertain_detections"], 4)
+
+class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
+    def _sample(self, timestamp, box, track_id="track-a", label="car"):
+        return {"timestamp_seconds": timestamp, "detections": [
+            {"track_id": track_id, "label": label, "box": box}]}
+
+    def test_flags_impossible_same_scene_jump_but_not_smooth_motion(self):
+        smooth = [self._sample(0, [0.1, 0.2, 0.2, 0.3]),
+                  self._sample(1, [0.2, 0.2, 0.3, 0.3])]
+        self.assertEqual(vision_analysis._track_switch_diagnostics(smooth)["events"], [])
+        jumped = [self._sample(0, [0.1, 0.2, 0.2, 0.3]),
+                  self._sample(1, [0.8, 0.2, 0.9, 0.3])]
+        report = vision_analysis._track_switch_diagnostics(jumped)
+        self.assertEqual(report["suspected_switch_count"], 1)
+        self.assertEqual(report["events"][0]["reason"],
+                         "implausible_same_scene_displacement")
+        self.assertEqual(report["scope"], "heuristic_suspicion_only")
+
+    def test_flags_label_mutation_and_scene_cut_track_reuse(self):
+        label_change = [self._sample(0, [0.1, 0.1, 0.2, 0.2]),
+                        self._sample(1, [0.1, 0.1, 0.2, 0.2], label="person")]
+        self.assertEqual(vision_analysis._track_switch_diagnostics(label_change)["events"][0]["reason"],
+                         "label_changed_without_new_track_id")
+        reuse = [self._sample(1, [0.1, 0.1, 0.2, 0.2]),
+                 self._sample(2, [0.1, 0.1, 0.2, 0.2])]
+        report = vision_analysis._track_switch_diagnostics(reuse, [1.5])
+        self.assertEqual(report["events"][0]["reason"], "track_id_reused_across_scene_cut")
+
+    def test_rejects_duplicate_timestamps_and_malformed_boxes(self):
+        with self.assertRaisesRegex(ValueError, "eindeutig"):
+            vision_analysis._track_switch_diagnostics([
+                self._sample(1, [0.1, 0.1, 0.2, 0.2]),
+                self._sample(1, [0.1, 0.1, 0.2, 0.2])])
+        with self.assertRaisesRegex(ValueError, "Switch-Box"):
+            vision_analysis._track_switch_diagnostics([
+                self._sample(0, [0.3, 0.1, 0.2, 0.2])])
+
+    def test_ffmpeg_synthetic_teleport_regression(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("FFmpeg is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "within-scene-teleport.mp4"
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                   "-f", "lavfi", "-i", "color=c=black:s=320x320:r=4:d=2",
+                   "-vf", "drawbox=x=20:y=120:w=36:h=36:color=white:t=fill,"
+                         "drawbox=x=260:y=120:w=36:h=36:color=white:t=fill:enable='gte(t,1)'",
+                   "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)]
+            subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+            raw = asyncio.run(vision_analysis._extract_frames(video, 2.0, 30.0))
+            samples = []
+            for frame_index in range(vision_analysis.MAX_FRAMES):
+                frame = raw[frame_index * vision_analysis.FRAME_BYTES:
+                            (frame_index + 1) * vision_analysis.FRAME_BYTES]
+                xs, ys = [], []
+                for pixel in range(vision_analysis.MODEL_INPUT ** 2):
+                    off = pixel * 3
+                    if frame[off] > 160 and frame[off+1] > 160 and frame[off+2] > 160:
+                        xs.append(pixel % vision_analysis.MODEL_INPUT)
+                        ys.append(pixel // vision_analysis.MODEL_INPUT)
+                self.assertTrue(xs, f"synthetic object missing in frame {frame_index}")
+                box = [min(xs)/320, min(ys)/320, (max(xs)+1)/320, (max(ys)+1)/320]
+                samples.append(self._sample(frame_index * 0.25, box))
+            report = vision_analysis._track_switch_diagnostics(samples)
+            self.assertGreaterEqual(report["suspected_switch_count"], 1)
+            self.assertTrue(all(event["reason"] == "implausible_same_scene_displacement"
+                               for event in report["events"]))
+

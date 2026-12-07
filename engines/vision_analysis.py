@@ -725,3 +725,86 @@ async def analyze_local_objects(
             "tracking": "conservative_iou", "track_count": len(tracked_ids),
             "tracking_preview": preview,
             "scene_transition_candidates": _scene_transition_candidates(samples, scene_changes)}
+
+def _track_switch_diagnostics(
+    samples: list[dict[str, Any]],
+    scene_changes: list[float] | None = None,
+) -> dict[str, Any]:
+    """Flag suspicious within-scene track continuity; never assert real identity."""
+    if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
+        raise ValueError("Die Switch-Diagnose überschreitet das Frame-Limit.")
+    cuts = [] if scene_changes is None else scene_changes
+    if not isinstance(cuts, list) or len(cuts) > 100:
+        raise ValueError("Die Switch-Szenenwechsel sind ungültig.")
+    checked_cuts: list[float] = []
+    previous_cut = -1.0
+    for cut in cuts:
+        if (isinstance(cut, bool) or not isinstance(cut, (int, float))
+                or not math.isfinite(cut) or cut < 0 or cut <= previous_cut):
+            raise ValueError("Switch-Szenenwechsel müssen endlich und aufsteigend sein.")
+        checked_cuts.append(float(cut))
+        previous_cut = float(cut)
+    ordered: list[tuple[float, dict[str, Any]]] = []
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError("Switch-Samples müssen Objekte sein.")
+        timestamp = sample.get("timestamp_seconds")
+        detections = sample.get("detections", [])
+        if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
+                or not math.isfinite(timestamp) or timestamp < 0):
+            raise ValueError("Switch-Zeitstempel müssen endlich und nichtnegativ sein.")
+        if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
+            raise ValueError("Switch-Detections sind ungültig.")
+        ordered.append((float(timestamp), sample))
+    ordered.sort(key=lambda pair: pair[0])
+    times = [pair[0] for pair in ordered]
+    if any(right <= left for left, right in zip(times, times[1:])):
+        raise ValueError("Switch-Zeitstempel müssen eindeutig sein.")
+    events: list[dict[str, Any]] = []
+    history: dict[str, tuple[float, str, list[float], int]] = {}
+    for timestamp, sample in ordered:
+        scene = sum(cut <= timestamp for cut in checked_cuts)
+        for detection in sample.get("detections", []):
+            if not isinstance(detection, dict):
+                raise ValueError("Switch-Detection muss ein Objekt sein.")
+            track_id = detection.get("track_id")
+            if not isinstance(track_id, str) or not track_id or len(track_id) > 64:
+                continue
+            label = detection.get("label", "object")
+            if not isinstance(label, str) or not label or len(label) > 64:
+                raise ValueError("Switch-Label ist ungültig.")
+            box = detection.get("box")
+            if (not isinstance(box, list) or len(box) != 4
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                           or not math.isfinite(v) for v in box)
+                    or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)):
+                raise ValueError("Switch-Box muss gültig und normalisiert sein.")
+            prior = history.get(track_id)
+            if prior:
+                old_time, old_label, old_box, old_scene = prior
+                elapsed = timestamp - old_time
+                if old_scene != scene:
+                    events.append({"track_id": track_id, "timestamp_seconds": round(timestamp, 3),
+                                  "reason": "track_id_reused_across_scene_cut",
+                                  "severity": "high"})
+                elif label != old_label:
+                    events.append({"track_id": track_id, "timestamp_seconds": round(timestamp, 3),
+                                  "reason": "label_changed_without_new_track_id",
+                                  "severity": "high"})
+                else:
+                    old_cx, old_cy, *_ = _box_geometry(old_box)
+                    cx, cy, *_ = _box_geometry(box)
+                    distance = math.hypot(cx-old_cx, cy-old_cy)
+                    # Allow box-size variation and modest detector jitter; report only
+                    # gross teleport-like jumps inconsistent with bounded motion.
+                    limit = min(1.5, 0.15 + MAX_TRACK_SPEED * math.sqrt(2) * elapsed)
+                    if distance > limit:
+                        events.append({"track_id": track_id, "timestamp_seconds": round(timestamp, 3),
+                                      "reason": "implausible_same_scene_displacement",
+                                      "distance": round(distance, 4), "allowed": round(limit, 4),
+                                      "severity": "high"})
+            history[track_id] = (timestamp, label, [float(v) for v in box], scene)
+    return {"scope": "heuristic_suspicion_only",
+            "identity_warning": "Verdachtsmarker sind keine bestätigte Identitäts- oder Track-Switch-Erkennung.",
+            "suspected_switch_count": len(events), "events": events[:MAX_FRAMES * MAX_DETECTIONS]}
+
