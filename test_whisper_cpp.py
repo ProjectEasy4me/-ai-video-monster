@@ -9,7 +9,7 @@ from engines.speech_alignment import AlignmentResult, RecognizedWord
 from engines.whisper_cpp import parse_whisper_cpp_full_json
 
 
-class WhisperCppJsonTests(unittest.TestCase):
+class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
     def test_merges_bpe_tokens_into_words_using_millisecond_offsets(self):
         payload = """{
           "result":{"language":"de"},
