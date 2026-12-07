@@ -70,8 +70,8 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             "segments": [{
                 "id": 0, "start": 0.1, "end": 1.1, "text": " Hello, world!",
                 "words": [
-                    {"text": " Hello,", "start": 0.1, "end": 0.48, "probability": 0.97},
-                    {"text": " world!", "start": 0.52, "end": 1.1, "probability": 0.93},
+                    {"word": " Hello,", "start": 0.1, "end": 0.48, "probability": 0.97},
+                    {"word": " world!", "start": 0.52, "end": 1.1, "probability": 0.93},
                 ],
             }],
         }
