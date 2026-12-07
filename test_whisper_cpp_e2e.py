@@ -77,6 +77,33 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
         self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
 
+    async def test_adjacent_repeated_words_survive_chunk_overlap_deduplication(self):
+        long_video = self.root / "repeated-125s.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=125",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=125",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(long_video)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "t=[{'text':' go','offsets':{'from':1000,'to':1200}},{'text':' go','offsets':{'from':1300,'to':1500}}]\\n"
+            "if d>100:t.append({'text':' seam','offsets':{'from':119500,'to':119800}})\\n"
+            "else:t.append({'text':' seam','offsets':{'from':1500,'to':1800}})\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':t}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            long_video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        self.assertEqual([word.text for word in result.words], ["go", "go", "seam"])
+        self.assertAlmostEqual(result.words[-1].start_seconds, 119.5, delta=0.15)
+
     async def test_local_word_alignment_flows_into_real_tiktok_karaoke_render(self):
         # End-to-end seam: FFmpeg source -> whisper.cpp-compatible local CLI
         # JSON -> word-level WebVTT -> actual TikTok renderer + FFprobe.
