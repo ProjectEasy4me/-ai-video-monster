@@ -217,6 +217,8 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     BPE tokens are joined until whitespace starts the next word. Punctuation
     stays attached to the preceding token. Special/control tokens are ignored.
     """
+    if not isinstance(payload, str):
+        raise ValueError("whisper.cpp JSON-Ausgabe muss Text sein.")
     try:
         payload_size = len(payload.encode("utf-8", errors="strict"))
     except UnicodeEncodeError as exc:

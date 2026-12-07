@@ -178,6 +178,12 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         result = parse_whisper_cpp_full_json(payload, "en")
         self.assertEqual([w.text for w in result.words], ["international"])
 
+    def test_rejects_non_string_json_payload_with_controlled_error(self):
+        for payload in (None, b"{}", 123, [], {}):
+            with self.subTest(payload=type(payload).__name__):
+                with self.assertRaisesRegex(ValueError, "muss Text sein"):
+                    parse_whisper_cpp_full_json(payload, "en")
+
     def test_rejects_missing_or_invalid_token_timestamps(self):
         with self.assertRaisesRegex(ValueError, "Zeitmarken"):
             parse_whisper_cpp_full_json('{"transcription":[{"tokens":[{"text":" hi"}]}]}', "en")
