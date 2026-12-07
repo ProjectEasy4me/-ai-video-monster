@@ -160,6 +160,11 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "vision_analysis": "disabled",
                 "vision_tracking": "disabled",
                 "vision_track_count": 0,
+                "tracking_preview": {
+                    "scope": "temporary_within_scene_only",
+                    "identity_warning": "Keine bestätigte Objekt- oder Personenidentität.",
+                    "frame_count": 0, "track_count": 0, "frames": [], "tracks": [],
+                },
                 "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
             })
             command = run.await_args.args[0]

@@ -139,12 +139,20 @@ def _scene_vision_scores(
                 item = tracks.setdefault(track_id, {
                     "track_id": track_id, "label": detection["label"],
                     "category": detection["category"], "sample_count": 0,
+                    "speed_total": 0.0,
                 })
                 item["sample_count"] += 1
+                speed = detection.get("speed", 0.0)
+                if (not isinstance(speed, bool) and isinstance(speed, (int, float))
+                        and math.isfinite(speed) and speed >= 0):
+                    item["speed_total"] += min(float(speed), MAX_TRACK_SPEED * math.sqrt(2))
+        for item in tracks.values():
+            item["average_speed"] = round(item["speed_total"] / item["sample_count"], 4)
+            del item["speed_total"]
         track_items = sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS]
         speeds = [float(item.get("average_speed", 0.0)) for item in track_items]
         persistence = min(1.0, sum(item["sample_count"] for item in track_items)
-                          / max(1, len(matching) * MAX_DETECTIONS))
+                          / max(1, len(matching)))
         motion_score = min(1.0, (sum(speeds) / len(speeds)) / 0.35) if speeds else 0.0
         result[int(segment["index"])] = {
             "score": round(sum(scores) / len(scores), 3),
