@@ -104,7 +104,11 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
             })
             command = run.await_args.args[0]
             self.assertTrue(any("blackdetect=d=0.12:pix_th=0.10" in item for item in command))
-            self.assertIn("select='gt(scene,0.400)',showinfo", command)
+            filter_arg = command[command.index("-vf") + 1]
+            self.assertEqual(
+                filter_arg,
+                "blackdetect=d=0.12:pix_th=0.10,select='gt(scene,0.400)',showinfo",
+            )
             self.assertIn("100", command)
 
     async def test_rejects_multiple_active_video_streams_before_ffmpeg(self):
