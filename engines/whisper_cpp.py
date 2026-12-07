@@ -278,11 +278,18 @@ async def transcribe_whisper_cpp(
 
         window_seconds, overlap_seconds = 120.0, 2.0
         stride = window_seconds - overlap_seconds
-        starts: list[float] = []
-        cursor = 0.0
-        while cursor < source_duration:
-            starts.append(cursor)
-            cursor += stride
+        # Avoid feeding whisper.cpp a tiny terminal fragment: shift the final
+        # window backwards to retain at least 15 seconds of acoustic context.
+        minimum_final_window = 15.0
+        starts: list[float] = [0.0]
+        while starts[-1] + window_seconds < source_duration:
+            next_start = starts[-1] + stride
+            remaining = source_duration - next_start
+            if remaining < minimum_final_window:
+                next_start = max(starts[-1] + 1.0, source_duration - minimum_final_window)
+            if next_start <= starts[-1] or next_start >= source_duration:
+                break
+            starts.append(next_start)
         merged: list[RecognizedWord] = []
         merged_window_indices: list[int] = []
         for index, window_start in enumerate(starts):
@@ -318,12 +325,16 @@ async def transcribe_whisper_cpp(
             for word in local.words:
                 shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
                 normalized = "".join(ch.casefold() for ch in shifted.text if ch.isalnum())
+                actual_overlap_end = min(
+                    starts[index - 1] + window_seconds,
+                    window_start + window_duration,
+                ) if index > 0 else window_start
                 duplicate_idx = next((i for i, old in enumerate(merged)
                     if index > 0 and merged_window_indices[i] == index - 1
                     and normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
-                    and window_start - 0.7 <= old.start_seconds <= window_start + overlap_seconds + 0.7
-                    and window_start - 0.7 <= shifted.start_seconds <= window_start + overlap_seconds + 0.7
-                    and abs(old.start_seconds - shifted.start_seconds) <= overlap_seconds + 0.7), None)
+                    and window_start - 0.7 <= old.start_seconds <= actual_overlap_end + 0.7
+                    and window_start - 0.7 <= shifted.start_seconds <= actual_overlap_end + 0.7
+                    and abs(old.start_seconds - shifted.start_seconds) <= 2.5), None)
                 if duplicate_idx is None:
                     merged.append(shifted)
                     merged_window_indices.append(index)
