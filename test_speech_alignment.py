@@ -107,7 +107,7 @@ class WordAlignmentTests(unittest.TestCase):
             target = Path(directory) / "escaped.vtt"
             write_word_vtt([RecognizedWord("<b>&hello</b>", 0.1, 0.4)], target)
             content = target.read_text(encoding="utf-8")
-            self.assertIn("&lt;b&gt;&amp;amp;hello&lt;/b&gt;", content)
+            self.assertIn("&lt;b&gt;&amp;hello&lt;/b&gt;", content)
             self.assertNotIn("<b>", content)
 
 
