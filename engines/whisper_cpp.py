@@ -79,7 +79,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             if not isinstance(token, dict):
                 continue
             token_text = token.get("text")
-            if not isinstance(token_text, str) or not token_text or token_text.startswith("[_"):
+            if not isinstance(token_text, str) or not token_text or token_text.strip().startswith("[_"):
                 continue
             # Whisper token strings preserve leading spaces as word boundaries.
             boundary = token_text[:1].isspace()
