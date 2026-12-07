@@ -34,7 +34,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "args=sys.argv; wav=args[args.index('-f')+1]\n"
             "prefix=pathlib.Path(args[args.index('-of')+1])\n"
             "dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
-            "tokens=([{'text':' seam','offsets':{'from':117200,'to':118500}}] if dur>100 else ([{'text':' seam','offsets':{'from':200,'to':500}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}]))\n"
+            "tokens=([{'text':' seam','offsets':{'from':117200,'to':118500}}] if dur>100 else ([{'text':' seam','offsets':{'from':9500,'to':9800}}] if dur>3 else [{'text':' Hello','offsets':{'from':100,'to':350}},{'text':' world!','offsets':{'from':400,'to':800}}]))\n"
             "prefix.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':tokens}]}))\n"
         )
         self.cli.chmod(0o755)
