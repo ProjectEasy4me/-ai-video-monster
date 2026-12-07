@@ -359,7 +359,8 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                 "vision_samples": [{
                     "timestamp_seconds": 1.0, "composition_score": 0.8,
                     "detections": [
-                        {"track_id": "obj-001", "box": [0.1, 0.2, 0.4, 0.6]},
+                        {"track_id": "obj-001", "label": "car", "category": "vehicle",
+                         "confidence": 0.9, "box": [0.1, 0.2, 0.4, 0.6]},
                         {"track_id": "bad-id", "box": [0.2, 0.2, 0.4, 0.4]},
                     ],
                 }],
