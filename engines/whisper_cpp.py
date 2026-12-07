@@ -54,10 +54,22 @@ def _timestamp_seconds(value: Any) -> float:
         result = float(value) / 1000.0
     elif isinstance(value, str):
         parts = value.split(":")
+        if not 1 <= len(parts) <= 3 or any(not part for part in parts):
+            raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
         try:
-            result = sum(float(part) * factor for part, factor in zip(parts, (3600, 60, 1)))
+            numbers = [float(part) for part in parts]
         except (ValueError, OverflowError) as exc:
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.") from exc
+        if any(not math.isfinite(part) or part < 0 for part in numbers):
+            raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
+        if len(numbers) >= 2 and numbers[-2] >= 60:
+            raise ValueError("whisper.cpp Zeitmarke hat ungültige Minuten.")
+        if len(numbers) == 3 and numbers[-1] >= 60:
+            raise ValueError("whisper.cpp Zeitmarke hat ungültige Sekunden.")
+        result = numbers[0] if len(numbers) == 1 else (
+            numbers[0] * 60 + numbers[1] if len(numbers) == 2
+            else numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        )
     else:
         raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
     if not math.isfinite(result) or result < 0:
