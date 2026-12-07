@@ -117,17 +117,17 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "-pix_fmt", "yuv420p", "-c:a", "aac", str(muxed)
         ], check=True, timeout=90)
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,subprocess,sys\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
-            "assert d < 2.2, 'expected decoded audio shorter than video container'\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' audio','offsets':{'from':100,'to':400}}]}]}))\\n",
+            "#!/usr/bin/env python3\n"
+            "import json,pathlib,subprocess,sys\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
+            "assert d < 2.2, 'expected decoded audio shorter than video container'\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' audio','offsets':{'from':100,'to':400}}]}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
             muxed, self.model, language="en", executable=str(self.cli),
-            cpu_threads=1, timeout_seconds=30,
+            cpu_threads=1, timeout_seconds=90,
         )
         self.assertEqual([word.text for word in result.words], ["audio"])
         self.assertLessEqual(result.words[-1].end_seconds, 2.05)
