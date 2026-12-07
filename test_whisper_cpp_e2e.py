@@ -79,7 +79,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
 
     async def test_short_final_chunk_is_processed_and_global_times_are_shifted(self):
-        # 121.5 s yields windows [0,120] and [118,121.5] (3.5 s tail).
+        # 121.5 s shifts the terminal chunk to 106.5 s, retaining 15 s context.
         short_tail = self.root / "short-tail-1215.mp4"
         subprocess.run([
             shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
@@ -93,7 +93,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "import json,pathlib,subprocess,sys\n"
             "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
             "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
-            "tok=({'text':' tail','offsets':{'from':1000,'to':1300}} if d<10 else {'text':' start','offsets':{'from':1000,'to':1300}})\n"
+            "tok=({'text':' tail','offsets':{'from':1000,'to':1300}} if d<20 else {'text':' start','offsets':{'from':1000,'to':1300}})\n"
             "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[tok]}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
@@ -102,7 +102,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             cpu_threads=1, timeout_seconds=90,
         )
         self.assertEqual([w.text for w in result.words], ["start", "tail"])
-        self.assertAlmostEqual(result.words[-1].start_seconds, 119.0, delta=0.25)
+        self.assertAlmostEqual(result.words[-1].start_seconds, 107.5, delta=0.25)
         self.assertLessEqual(result.words[-1].end_seconds, 121.52)
 
     async def test_cancel_during_inference_reaps_cli_and_removes_temp_workspace(self):
