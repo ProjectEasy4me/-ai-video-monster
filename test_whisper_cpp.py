@@ -40,6 +40,21 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             parse_whisper_cpp_full_json("{oops", "en")
 
 
+    async def test_missing_ffprobe_fails_closed_before_subprocess_launch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            video = Path(temp) / "video.mp4"
+            video.write_bytes(b"fixture")
+            model = Path(temp) / "model.ggml"
+            model.write_bytes(b"fixture")
+            def which(name):
+                return {"whisper-cli": "/bin/whisper-cli", "ffmpeg": "/bin/ffmpeg"}.get(name)
+            with patch("engines.whisper_cpp.shutil.which", side_effect=which), patch(
+                "engines.whisper_cpp.asyncio.create_subprocess_exec"
+            ) as launch:
+                with self.assertRaisesRegex(RuntimeError, "ffprobe"):
+                    await transcribe_whisper_cpp(video, model, language="en")
+                launch.assert_not_called()
+
     async def test_missing_cpp_cli_falls_back_to_configured_local_faster_model(self):
         with tempfile.TemporaryDirectory() as temp:
             video = Path(temp) / "video.mp4"
