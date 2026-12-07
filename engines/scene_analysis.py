@@ -150,8 +150,7 @@ async def analyze_scenes(
     command = [
         FFMPEG, "-hide_banner", "-loglevel", "info",
         "-i", str(source),
-        "-vf", f"blackdetect=d=0.12:pix_th=0.10,"
-        f"select='gt(scene,{threshold_value})',showinfo",
+        "-vf", ff"blackdetect=d=0.12:pix_th=0.10,select='gt(scene,{threshold_value})',showinfo",
         "-an", "-sn", "-dn",
         "-frames:v", str(max_scenes),
         "-fps_mode", "vfr",
