@@ -55,7 +55,10 @@ def _timestamp_seconds(value: Any) -> float:
     if isinstance(value, bool):
         raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
     elif isinstance(value, (int, float)):
-        result = float(value) / 1000.0
+        try:
+            result = float(value) / 1000.0
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.") from exc
     elif isinstance(value, str):
         parts = value.split(":")
         if not 1 <= len(parts) <= 3 or any(not part for part in parts):
