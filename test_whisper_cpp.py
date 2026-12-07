@@ -28,6 +28,23 @@ class ExtractedPcmGuardTests(unittest.TestCase):
             with patch("engines.whisper_cpp.wave.open", return_value=self._fake_wave()):
                 self.assertEqual(_validate_extracted_pcm(path), 1.0)
 
+    def test_chunk_guard_rejects_truncated_overlong_and_wrong_format_windows(self):
+        from engines.whisper_cpp import _validate_pcm_chunk
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "chunk.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            valid = self._fake_wave(frames=2 * 16000)
+            with patch("engines.whisper_cpp.wave.open", return_value=valid):
+                self.assertEqual(_validate_pcm_chunk(path, 2.0), 2.0)
+            for fake, expected in (
+                (self._fake_wave(frames=16000), "abgeschnitten"),
+                (self._fake_wave(frames=3 * 16000), "zu lang"),
+                (self._fake_wave(channels=2, frames=2 * 16000), "mono"),
+            ):
+                with patch("engines.whisper_cpp.wave.open", return_value=fake):
+                    with self.assertRaisesRegex(ValueError, expected):
+                        _validate_pcm_chunk(path, 2.0)
+
     def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
         from engines.whisper_cpp import _validate_extracted_pcm
         with tempfile.TemporaryDirectory() as temp:
