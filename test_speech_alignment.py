@@ -33,6 +33,26 @@ class WordAlignmentTests(unittest.TestCase):
             align_transcript_words("color", spoken, minimum_similarity=1.0), ()
         )
 
+    def test_rejects_malformed_recognizer_records_with_controlled_errors(self):
+        for spoken in (
+            [None],
+            [object()],
+            [RecognizedWord("", 0.1, 0.2)],
+            [RecognizedWord("bad", True, 0.2)],
+            [RecognizedWord("bad", 0.1, float("nan"))],
+            [RecognizedWord("bad", 0.2, 0.1)],
+            [RecognizedWord("later", 1.0, 1.2), RecognizedWord("earlier", 0.5, 0.8)],
+            [RecognizedWord("bad", 0.1, 0.2, float("inf"))],
+            [RecognizedWord("bad", 0.1, 0.2, 1.1)],
+        ):
+            with self.subTest(spoken=spoken), self.assertRaises(ValueError):
+                align_transcript_words("bad", spoken)
+
+    def test_valid_recognizer_probability_and_timing_are_preserved(self):
+        spoken = [RecognizedWord("hello", 0.25, 0.5, 0.91)]
+        aligned = align_transcript_words("hello", spoken)
+        self.assertEqual(aligned, tuple(spoken))
+
     def test_rejects_invalid_similarity_and_word_overflow(self):
         with self.assertRaises(ValueError):
             align_transcript_words("hello", [], minimum_similarity=2)

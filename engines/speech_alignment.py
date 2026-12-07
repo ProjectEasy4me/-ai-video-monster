@@ -56,6 +56,26 @@ def align_transcript_words(
     spoken = list(recognized_words)
     if len(caption_words) > MAX_ALIGNMENT_WORDS or len(spoken) > MAX_ALIGNMENT_WORDS:
         raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
+    # Validate the recognizer boundary explicitly: malformed plugin/model output
+    # should become a deterministic ValueError, not AttributeError or bad cues.
+    previous_start = -1.0
+    for item in spoken:
+        if not isinstance(item, RecognizedWord) or not isinstance(item.text, str) or not item.text.strip():
+            raise ValueError("Die Erkennung lieferte einen ungültigen Wortdatensatz.")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(value) for value in (item.start_seconds, item.end_seconds)):
+            raise ValueError("Erkannte Wortzeitmarken müssen endliche Zahlen sein.")
+        start, end = float(item.start_seconds), float(item.end_seconds)
+        if start < 0 or end <= start or start < previous_start:
+            raise ValueError("Erkannte Wortzeitmarken sind ungültig oder nicht chronologisch.")
+        if item.probability is not None and (
+            isinstance(item.probability, bool)
+            or not isinstance(item.probability, (int, float))
+            or not math.isfinite(item.probability)
+            or not 0 <= item.probability <= 1
+        ):
+            raise ValueError("Die erkannte Wortwahrscheinlichkeit ist ungültig.")
+        previous_start = start
     if isinstance(minimum_similarity, bool) or not isinstance(minimum_similarity, (int, float)) or not 0 <= minimum_similarity <= 1:
         raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
     if not caption_words or not spoken:
