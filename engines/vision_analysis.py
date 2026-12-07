@@ -145,6 +145,7 @@ def _scene_vision_scores(
                     or not isinstance(confidence, (int, float))
                     or not math.isfinite(confidence)
                     or confidence < 0.55
+                    or confidence > 1.0
                 )
                 if uncertain:
                     uncertain_count += 1
