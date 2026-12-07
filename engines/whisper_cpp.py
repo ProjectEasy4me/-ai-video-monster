@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, write_word_vtt
+from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, normalize_word_timestamps, write_word_vtt
 
 MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
@@ -329,7 +329,7 @@ async def transcribe_whisper_cpp(
         merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
         if not merged:
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
-        result = AlignmentResult(tuple(merged), language, None, backend="whisper.cpp-local")
+        result = AlignmentResult(normalize_word_timestamps(merged, duration_seconds=source_duration), language, None, backend="whisper.cpp-local")
         if any(word.end_seconds > source_duration + 0.05 for word in result.words):
             raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")
         return result
