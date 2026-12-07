@@ -69,7 +69,8 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                 _validate_extracted_pcm(path)
             with self.assertRaisesRegex(ValueError, "Payload unvollständig"):
                 _validate_pcm_chunk(path, 1.0)
-\n    def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
+
+    def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
         from engines.whisper_cpp import _validate_extracted_pcm
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "audio.wav"
