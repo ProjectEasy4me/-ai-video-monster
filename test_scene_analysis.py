@@ -101,7 +101,7 @@ lavfi.signalstats.YDIF=12
             {"timestamp_seconds": 0.5, "composition_score": 0.1, "detections": []},
             {"timestamp_seconds": 3.5, "composition_score": 0.1, "detections": [
                 {"category": "vehicle", "label": "car", "track_id": "obj-001",
-                 "box": [0.2, 0.2, 0.4, 0.4], "speed": 0.3}]},
+                 "box": [0.2, 0.2, 0.4, 0.4], "speed": 0.3,\n                 "tracking_status": "matched", "confidence": 0.95}]},
             {"timestamp_seconds": 6.5, "composition_score": 0.1, "detections": []},
         ]
         plan = scene_analysis.build_tiktok_cut_plan(segments, vision_samples=vision)
