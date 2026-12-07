@@ -307,6 +307,11 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "Server"):
                 parse_whisper_cpp_full_json(json.dumps(payload), "en")
 
+    def test_rejects_lone_surrogate_unicode_with_controlled_error(self):
+        payload = '{"transcription":[{"tokens":[{"text":"\\ud800","offsets":{"from":1,"to":2}}]}]}'
+        with self.assertRaisesRegex(ValueError, "ungültiges Unicode"):
+            parse_whisper_cpp_full_json(payload, "en")
+
     def test_rejects_oversized_json_and_no_words(self):
         with self.assertRaisesRegex(ValueError, "16 MiB"):
             parse_whisper_cpp_full_json(" " * (16 * 1024 * 1024 + 1), "en")
