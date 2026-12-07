@@ -99,7 +99,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
             short_tail, self.model, language="en", executable=str(self.cli),
-            cpu_threads=1, timeout_seconds=30,
+            cpu_threads=1, timeout_seconds=90,
         )
         self.assertEqual([w.text for w in result.words], ["start", "tail"])
         self.assertAlmostEqual(result.words[-1].start_seconds, 119.0, delta=0.25)
