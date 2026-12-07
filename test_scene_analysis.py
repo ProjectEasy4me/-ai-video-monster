@@ -361,7 +361,8 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                     "detections": [
                         {"track_id": "obj-001", "label": "car", "category": "vehicle",
                          "confidence": 0.9, "box": [0.1, 0.2, 0.4, 0.6]},
-                        {"track_id": "bad-id", "box": [0.2, 0.2, 0.4, 0.4]},
+                        {"track_id": "bad-id", "label": "car", "category": "vehicle",
+                         "confidence": 0.8, "box": [0.2, 0.2, 0.4, 0.4]},
                     ],
                 }],
             }
