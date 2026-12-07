@@ -22,6 +22,8 @@ _BLACK_INTERVAL = re.compile(
     r"black_end:([-+]?[0-9]+(?:\.[0-9]+)?)\s+"
     r"black_duration:([-+]?[0-9]+(?:\.[0-9]+)?)"
 )
+_VISUAL_FRAME = re.compile(r"frame:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([-+0-9.eE]+)")
+_VISUAL_VALUE = re.compile(r"lavfi\.signalstats\.(YAVG|SATAVG|YDIF)=([-+0-9.eE]+)")
 
 
 def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float]:
@@ -71,6 +73,71 @@ def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float 
             merged.append([start, end])
     return [{"start_seconds": round(start, 3), "end_seconds": round(end, 3)}
             for start, end in merged]
+
+
+def _parse_visual_samples(log: str, duration: float, limit: int = 600) -> list[dict[str, float]]:
+    """Parse low-resolution FFmpeg brightness, saturation, and frame-difference samples."""
+    if not math.isfinite(duration) or duration <= 0 or type(limit) is not int or not 1 <= limit <= 600:
+        raise ValueError("Ungültige Grenzen für die visuelle Szenenbewertung.")
+    samples: list[dict[str, float]] = []
+    current_time: float | None = None
+    current: dict[str, float] = {}
+
+    def append_current() -> None:
+        if current_time is not None and {"YAVG", "SATAVG", "YDIF"}.issubset(current) and len(samples) < limit:
+            samples.append({"timestamp_seconds": round(current_time, 3), "brightness": current["YAVG"],
+                            "saturation": current["SATAVG"], "motion": current["YDIF"]})
+
+    for line in log.splitlines():
+        frame = _VISUAL_FRAME.search(line)
+        if frame:
+            append_current()
+            current = {}
+            try:
+                timestamp = float(frame.group(1))
+            except (TypeError, ValueError, OverflowError):
+                current_time = None
+                continue
+            current_time = timestamp if math.isfinite(timestamp) and 0 <= timestamp < duration else None
+            continue
+        value = _VISUAL_VALUE.search(line)
+        if value and current_time is not None:
+            try:
+                number = float(value.group(2))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(number) and 0 <= number <= 255:
+                current[value.group(1)] = number
+    append_current()
+    return samples
+
+
+def _visual_segment_scores(segments: list[dict[str, float | int]],
+                           samples: list[dict[str, float]]) -> dict[int, float]:
+    """Average bounded exposure, color, and motion proxies for each source scene."""
+    scores: dict[int, float] = {}
+    for segment in segments:
+        start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
+        matching = [sample for sample in samples if start <= sample["timestamp_seconds"] < end]
+        if not matching:
+            continue
+        values = []
+        for sample in matching:
+            exposure = max(0.0, 1.0 - abs(sample["brightness"] - 112.0) / 112.0)
+            color = min(1.0, sample["saturation"] / 80.0)
+            motion = min(1.0, sample["motion"] / 24.0)
+            values.append(0.35 * exposure + 0.20 * color + 0.45 * motion)
+        scores[int(segment["index"])] = round(sum(values) / len(values), 3)
+    return scores
+
+
+async def _run_visual_metrics(input_path: Path, duration: float, timeout: float) -> list[dict[str, float]]:
+    """Collect one tiny local frame sample per second; no network or model required."""
+    command = [FFMPEG, "-hide_banner", "-loglevel", "info", "-i", str(input_path),
+               "-vf", "fps=1,scale=64:36:flags=area,signalstats,metadata=print",
+               "-an", "-sn", "-dn", "-t", f"{duration:.3f}", "-f", "null", "-"]
+    log = await _run_scene_detection(command, timeout)
+    return _parse_visual_samples(log, duration)
 
 
 async def _run_scene_detection(command: list[str], timeout: float) -> str:
@@ -159,13 +226,21 @@ async def analyze_scenes(
     timeout = min(1800.0, max(60.0, duration * 3.0 + 30.0))
     log = await _run_scene_detection(command, timeout)
     scenes = _parse_scene_timestamps(log, duration, max_scenes)
+    try:
+        visual_samples = await _run_visual_metrics(source, duration, timeout)
+        visual_analysis = "ffmpeg_signalstats"
+    except (OSError, RuntimeError):
+        visual_samples = []
+        visual_analysis = "unavailable"
     return {
         "duration_seconds": round(duration, 3),
         "threshold": float(threshold),
         "scene_count": len(scenes),
         "scene_changes_seconds": scenes,
         "black_intervals": _parse_black_intervals(log, duration),
-        "analysis": "ffmpeg_scene_score_and_blackdetect",
+        "visual_samples": visual_samples,
+        "visual_analysis": visual_analysis,
+        "analysis": "ffmpeg_scene_score_blackdetect_and_signalstats",
     }
 
 
@@ -261,6 +336,7 @@ def build_tiktok_cut_plan(
     resolution: str = "auto",
     available_bytes: int | None = None,
     black_intervals: list[dict[str, float]] | None = None,
+    visual_samples: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     """Build a bounded short-form edit with a transparent heuristic hook."""
     if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_TIKTOK_PLAN_SCENES:
@@ -326,11 +402,30 @@ def build_tiktok_cut_plan(
 
     # Prefer an early, concise, self-contained shot as hook. The heuristic
     # rewards a 1.5–3.5s source scene and breaks ties by source order.
+    if visual_samples is None:
+        visual_samples = []
+    if not isinstance(visual_samples, list) or len(visual_samples) > 600:
+        raise ValueError("Die visuellen Messwerte sind ungültig.")
+    checked_samples = []
+    for sample in visual_samples:
+        if not isinstance(sample, dict):
+            raise ValueError("Ein visueller Messwert ist ungültig.")
+        values = (sample.get("timestamp_seconds"), sample.get("brightness"),
+                  sample.get("saturation"), sample.get("motion"))
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            raise ValueError("Ein visueller Messwert enthält ungültige Zahlen.")
+        timestamp, brightness, saturation, motion = map(float, values)
+        if timestamp < 0 or any(v < 0 or v > 255 for v in (brightness, saturation, motion)):
+            raise ValueError("Ein visueller Messwert liegt außerhalb des gültigen Bereichs.")
+        checked_samples.append({"timestamp_seconds": timestamp, "brightness": brightness,
+                                 "saturation": saturation, "motion": motion})
+    visual_scores = _visual_segment_scores(usable, checked_samples)
     hook_pool = list(enumerate(usable[:min(len(usable), max_scenes * 2)]))
     hook_position, hook_segment = min(
         hook_pool,
         key=lambda pair: (
-            abs(float(pair[1]["duration_seconds"]) - 2.5),
+            -(0.7 * visual_scores.get(int(pair[1]["index"]), 0.0)
+              + 0.3 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
             pair[0],
         ),
     )
@@ -370,6 +465,7 @@ def build_tiktok_cut_plan(
                 * (1.0 - 0.15 * hook_position / max(1, len(hook_pool))),
                 3,
             ) if not selections else 0.0,
+            "visual_score": visual_scores.get(int(segment["index"]), 0.0),
         })
         elapsed += clip_duration
     if selections:
@@ -386,13 +482,14 @@ def build_tiktok_cut_plan(
         "max_scenes": max_scenes,
         "hook_scene": int(hook_segment["index"]),
         "excluded_black_scenes": excluded_black_scenes,
-        "hook_method": "frühe Szene mit Dauer nahe 2,5 Sekunden",
+        "hook_method": "lokale Bild-/Bewegungswerte plus Szenendauer; Fallback auf Dauerheuristik",
         "transition_seconds": 0.18,
         "selections": selections,
         "note": (
-            "Hook-Auswahl ist eine nachvollziehbare Dauer-/Reihenfolge-Heuristik, "
-            "keine semantische oder emotionale KI-Bewertung des Bildinhalts. "
-            "Überwiegend schwarze Szenen werden anhand lokaler FFmpeg-Messwerte gemieden."
+            "Hook-Auswahl kombiniert lokale Helligkeits-, Farbsättigungs- und "
+            "Bewegungsproxies mit der Szenendauer. Das ist keine semantische "
+            "KI-Bildverständnisbewertung. Fehlen Messwerte, gilt die "
+            "Dauer-/Reihenfolge-Heuristik. Überwiegend schwarze Szenen werden gemieden."
         ),
     }
 
@@ -482,6 +579,7 @@ async def create_scene_previews(
         resolution=resolution,
         available_bytes=available_bytes,
         black_intervals=report.get("black_intervals", []),
+        visual_samples=report.get("visual_samples", []),
     )
     return {
         "segments": segments,

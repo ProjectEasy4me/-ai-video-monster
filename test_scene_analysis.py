@@ -51,6 +51,40 @@ class BlackIntervalTests(unittest.TestCase):
                 scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[interval])
 
 
+class VisualSceneMetricTests(unittest.TestCase):
+    def test_parses_brightness_saturation_and_motion_samples(self):
+        log = """frame:0 pts:0 pts_time:0.000
+lavfi.signalstats.YAVG=112
+lavfi.signalstats.SATAVG=80
+lavfi.signalstats.YDIF=24
+frame:1 pts:25 pts_time:1.000
+lavfi.signalstats.YAVG=224
+lavfi.signalstats.SATAVG=40
+lavfi.signalstats.YDIF=12
+"""
+        self.assertEqual(scene_analysis._parse_visual_samples(log, 3.0), [
+            {"timestamp_seconds": 0.0, "brightness": 112.0, "saturation": 80.0, "motion": 24.0},
+            {"timestamp_seconds": 1.0, "brightness": 224.0, "saturation": 40.0, "motion": 12.0},
+        ])
+
+    def test_visual_motion_and_content_can_change_hook_choice(self):
+        segments = scene_analysis.build_scene_segments(9.0, [3.0, 6.0])
+        samples = [
+            {"timestamp_seconds": 0.5, "brightness": 110, "saturation": 80, "motion": 1},
+            {"timestamp_seconds": 3.5, "brightness": 110, "saturation": 80, "motion": 24},
+            {"timestamp_seconds": 6.5, "brightness": 20, "saturation": 0, "motion": 0},
+        ]
+        plan = scene_analysis.build_tiktok_cut_plan(segments, visual_samples=samples)
+        self.assertEqual(plan["hook_scene"], 2)
+        self.assertGreater(plan["selections"][0]["visual_score"], 0.9)
+
+    def test_rejects_invalid_visual_samples(self):
+        segments = scene_analysis.build_scene_segments(6.0, [3.0])
+        invalid = {"timestamp_seconds": True, "brightness": 20, "saturation": 20, "motion": 20}
+        with self.assertRaises(ValueError):
+            scene_analysis.build_tiktok_cut_plan(segments, visual_samples=[invalid])
+
+
 class SceneTimestampTests(unittest.TestCase):
     def test_extracts_unique_increasing_in_range_timestamps(self):
         log = """
@@ -92,7 +126,11 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 scene_analysis,
                 "_run_scene_detection",
                 new=AsyncMock(return_value="pts_time:2.000\npts_time:7.250"),
-            ) as run:
+            ) as run, patch.object(
+                scene_analysis, "_run_visual_metrics",
+                new=AsyncMock(return_value=[{"timestamp_seconds": 1.0, "brightness": 110.0,
+                                             "saturation": 50.0, "motion": 10.0}]),
+            ) as visual:
                 result = await scene_analysis.analyze_scenes(source, threshold=0.4)
             self.assertEqual(result, {
                 "duration_seconds": 12.5,
@@ -100,7 +138,10 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "scene_count": 2,
                 "scene_changes_seconds": [2.0, 7.25],
                 "black_intervals": [],
-                "analysis": "ffmpeg_scene_score_and_blackdetect",
+                "visual_samples": [{"timestamp_seconds": 1.0, "brightness": 110.0,
+                                    "saturation": 50.0, "motion": 10.0}],
+                "visual_analysis": "ffmpeg_signalstats",
+                "analysis": "ffmpeg_scene_score_blackdetect_and_signalstats",
             })
             command = run.await_args.args[0]
             self.assertTrue(any("blackdetect=d=0.12:pix_th=0.10" in item for item in command))
@@ -110,6 +151,20 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "blackdetect=d=0.12:pix_th=0.10,select='gt(scene,0.400)',showinfo",
             )
             self.assertIn("100", command)
+            visual.assert_awaited_once()
+
+    async def test_visual_metrics_failure_keeps_scene_detection_available(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp4"
+            source.write_bytes(b"fixture")
+            metadata = {"streams": [{"codec_type": "video"}], "format": {"duration": "8"}}
+            with patch.object(scene_analysis, "probe_video", new=AsyncMock(return_value=metadata)), \
+                 patch.object(scene_analysis, "_run_scene_detection", new=AsyncMock(return_value="pts_time:2.000")), \
+                 patch.object(scene_analysis, "_run_visual_metrics", new=AsyncMock(side_effect=RuntimeError("filter unavailable"))):
+                report = await scene_analysis.analyze_scenes(source)
+            self.assertEqual(report["scene_changes_seconds"], [2.0])
+            self.assertEqual(report["visual_samples"], [])
+            self.assertEqual(report["visual_analysis"], "unavailable")
 
     async def test_rejects_multiple_active_video_streams_before_ffmpeg(self):
         with tempfile.TemporaryDirectory() as directory:
