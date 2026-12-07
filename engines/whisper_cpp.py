@@ -326,16 +326,17 @@ async def transcribe_whisper_cpp(
                 )
                 frame_count = pcm.getnframes()
                 audio_duration = frame_count / sample_rate if sample_rate else 0.0
-        except (wave.Error, EOFError) as exc:
+        except (wave.Error, EOFError, OSError) as exc:
             raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
         if channels != 1 or sample_width != 2 or sample_rate != 16000:
             raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
-        if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.5:
+        if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.0:
             raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
-        # 16 kHz * 2 bytes * mono; allow only a small RIFF/header margin.
-        pcm_size_limit = int(audio_duration * 32000) + 65536
-        if audio.stat().st_size > pcm_size_limit:
-            raise ValueError("Extrahiertes PCM überschreitet das erwartete Größenbudget.")
+        # FFmpeg is invoked with -t 600 and mono s16le at 16 kHz: the hard
+        # decoded payload ceiling is therefore 19.2 MB, plus a bounded RIFF header.
+        pcm_size_limit = 600 * 16000 * 2 + 65536
+        if frame_count > 600 * 16000 or audio.stat().st_size > pcm_size_limit:
+            raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
 
         window_seconds, overlap_seconds = 120.0, 2.0
         starts = _plan_chunk_starts(audio_duration, window_seconds=window_seconds,
