@@ -247,7 +247,7 @@ async def analyze_scenes(
         "visual_samples": visual_samples,
         "visual_analysis": visual_analysis,
         "vision_samples": vision_report.get("samples", []),
-        "vision_tracking": vision_report.get("tracking", "unavailable"),
+        "vision_tracking": vision_report.get("tracking", vision_report.get("status", "unavailable")),
         "vision_track_count": vision_report.get("track_count", 0),
         "vision_analysis": vision_report.get("status", "unavailable"),
         "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",

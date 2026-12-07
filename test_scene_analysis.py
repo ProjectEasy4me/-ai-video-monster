@@ -143,6 +143,8 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "visual_analysis": "ffmpeg_signalstats",
                 "vision_samples": [],
                 "vision_analysis": "disabled",
+                "vision_tracking": "disabled",
+                "vision_track_count": 0,
                 "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
             })
             command = run.await_args.args[0]
