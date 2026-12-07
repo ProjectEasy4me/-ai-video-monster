@@ -115,11 +115,11 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLessEqual(right, left + 120.0)
             self.assertGreaterEqual(duration - starts[-1], 15.0 - 1e-9)
             self.assertLessEqual(duration - starts[-1], 120.0)
-        # Regression: naïve tail shifting at 254 s started at 239 s,
-        # leaving one second uncovered after the preceding [118, 238] window.
+        # Verify the 254 s edge case keeps a deliberate overlap and 18 s tail.
         starts = _plan_chunk_starts(254.0)
         self.assertLessEqual(starts[-1], starts[-2] + 120.0)
-        self.assertAlmostEqual(starts[-1], 238.0)
+        self.assertAlmostEqual(starts[-1], 236.0)
+        self.assertAlmostEqual(254.0 - starts[-1], 18.0)
 
     async def test_cancel_during_inference_reaps_cli_and_removes_temp_workspace(self):
         import os
