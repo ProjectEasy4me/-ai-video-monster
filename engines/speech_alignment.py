@@ -295,12 +295,12 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
     temporary_name = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="\\n",
+            mode="w", encoding="utf-8", newline="\n",
             prefix=f".{target.name}.", suffix=".tmp",
             dir=str(target.parent), delete=False,
         ) as handle:
             temporary_name = handle.name
-            handle.write("\\n".join(rows))
+            handle.write("\n".join(rows))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_name, target)
