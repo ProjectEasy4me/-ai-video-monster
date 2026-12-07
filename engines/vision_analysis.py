@@ -386,6 +386,42 @@ def _track_score(previous: dict[str, Any], detection: dict[str, Any]) -> float |
             + 0.10 * area_ratio)
 
 
+def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: list[float] | None = None) -> list[dict[str, Any]]:
+    """Return visual reappearance candidates, never identity links."""
+    cuts=[] if scene_changes is None else scene_changes
+    if not isinstance(samples,list) or len(samples)>MAX_FRAMES or not isinstance(cuts,list) or len(cuts)>100: raise ValueError('Szenenübergangsanalyse überschreitet das Limit.')
+    previous=-1.0
+    for cut in cuts:
+        if isinstance(cut,bool) or not isinstance(cut,(int,float)) or not math.isfinite(cut) or cut<0 or cut<=previous: raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
+        previous=float(cut)
+    ordered=sorted(samples,key=lambda x:x.get("timestamp_seconds",-1))
+    times=[x.get("timestamp_seconds") for x in ordered]
+    if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) or t<0 for t in times) or any(y<=x for x,y in zip(times,times[1:])): raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
+    reports=[]
+    for cut in cuts:
+        ls=[s for s in ordered if s["timestamp_seconds"]<cut]; rs=[s for s in ordered if s["timestamp_seconds"]>=cut]; suggestions=[]
+        if ls and rs:
+            left=ls[-1].get("detections",[])[:MAX_DETECTIONS]; right=rs[0].get("detections",[])[:MAX_DETECTIONS]; pairs=[]
+            for i,old in enumerate(left):
+                for j,new in enumerate(right):
+                    if old.get("label")!=new.get("label") or not isinstance(old.get("track_id"),str) or not isinstance(new.get("track_id"),str): continue
+                    ab,bb=old.get("box"),new.get("box")
+                    if not isinstance(ab,list) or not isinstance(bb,list) or len(ab)!=4 or len(bb)!=4: continue
+                    if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in ab+bb): continue
+                    if not (0<=ab[0]<ab[2]<=1 and 0<=ab[1]<ab[3]<=1 and 0<=bb[0]<bb[2]<=1 and 0<=bb[1]<bb[3]<=1): continue
+                    ax,ay,aw,ah,aa=_box_geometry(ab); bx,by,bw,bh,ba=_box_geometry(bb)
+                    dist=math.hypot(ax-bx,ay-by); ratio=min(aa,ba)/max(aa,ba) if aa>0 and ba>0 else 0
+                    score=0.45*_iou({"box":ab},{"box":bb})+0.35*max(0,1-dist/math.sqrt(2))+0.20*ratio
+                    if dist<=0.22 and ratio>=0.35 and score>=0.55: pairs.append((score,i,j,old,new))
+            pairs.sort(key=lambda p:p[0],reverse=True); used_i=set(); used_j=set()
+            for score,i,j,old,new in pairs:
+                si=[p[0] for p in pairs if p[1]==i]; sj=[p[0] for p in pairs if p[2]==j]
+                if i in used_i or j in used_j or (len(si)>1 and si[0]-si[1]<0.08) or (len(sj)>1 and sj[0]-sj[1]<0.08): continue
+                used_i.add(i); used_j.add(j)
+                suggestions.append({"previous_track_id":old["track_id"],"next_track_id":new["track_id"],"label":str(old["label"])[:32],"visual_similarity":round(score,3),"decision":"candidate_only_not_identity"})
+        reports.append({"cut_seconds":round(float(cut),3),"candidate_count":len(suggestions),"candidates":suggestions[:MAX_DETECTIONS],"warning":"Visuelle Ähnlichkeit beweist keine Identität."})
+    return reports
+
 def _track_detections(
     samples: list[dict[str, Any]],
     scene_changes: list[float] | None = None,
@@ -687,4 +723,5 @@ async def analyze_local_objects(
     preview = _tracking_preview(samples, scene_changes)
     return {"status": "onnx_yolov8_coco", "samples": samples,
             "tracking": "conservative_iou", "track_count": len(tracked_ids),
-            "tracking_preview": preview}
+            "tracking_preview": preview,
+            "scene_transition_candidates": _scene_transition_candidates(samples, scene_changes)}

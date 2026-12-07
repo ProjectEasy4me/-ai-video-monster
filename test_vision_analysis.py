@@ -317,6 +317,23 @@ class VisionTrackingTests(unittest.TestCase):
 
 
 
+    def test_scene_transition_visual_candidate_does_not_link_identity(self):
+        samples=[{"timestamp_seconds":1.5,"detections":[{"track_id":"obj-001","label":"car","box":[0.10,0.2,0.25,0.4]}]},{"timestamp_seconds":2.0,"detections":[{"track_id":"obj-002","label":"car","box":[0.11,0.2,0.26,0.4]}]}]
+        report=vision_analysis._scene_transition_candidates(samples,[2.0])[0]
+        self.assertEqual(report["candidate_count"],1)
+        self.assertEqual(report["candidates"][0]["decision"],"candidate_only_not_identity")
+
+    def test_scene_transition_ambiguous_multiple_objects_is_not_linked(self):
+        left=[{"track_id":"old-a","label":"car","box":[0.1,0.1,0.3,0.3]},{"track_id":"old-b","label":"car","box":[0.1,0.1,0.3,0.3]}]
+        right=[{"track_id":"new-a","label":"car","box":[0.1,0.1,0.3,0.3]}]
+        report=vision_analysis._scene_transition_candidates([{"timestamp_seconds":1.0,"detections":left},{"timestamp_seconds":2.0,"detections":right}],[2.0])[0]
+        self.assertEqual(report["candidate_count"],0)
+
+    def test_scene_transition_rejects_duplicate_timestamps(self):
+        with self.assertRaisesRegex(ValueError,"eindeutig"):
+            vision_analysis._scene_transition_candidates([{"timestamp_seconds":1.0,"detections":[]},{"timestamp_seconds":1.0,"detections":[]}],[0.5])
+
+
 class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_ffmpeg_synthetic_box_frames_keep_one_track(self):
         if not shutil.which("ffmpeg"):
