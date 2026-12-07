@@ -64,6 +64,21 @@ class WordAlignmentTests(unittest.TestCase):
                 )
             self.assertFalse(target.exists())
 
+    def test_vtt_write_is_atomic_and_rejects_invalid_confidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "atomic.vtt"
+            target.write_text("previous-valid-track", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Wortwahrscheinlichkeit"):
+                write_word_vtt(
+                    [RecognizedWord("bad", 0.1, 0.2, float("nan"))], target
+                )
+            self.assertEqual(target.read_text(encoding="utf-8"), "previous-valid-track")
+            write_word_vtt(
+                [RecognizedWord("hello", 0.1, 0.2, 0.99)], target
+            )
+            self.assertTrue(target.read_text(encoding="utf-8").startswith("WEBVTT\\n"))
+            self.assertEqual(list(Path(directory).glob(".atomic.vtt.*.tmp")), [])
+
     def test_rejects_non_vtt_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "captions.srt"
