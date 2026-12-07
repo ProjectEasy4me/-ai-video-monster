@@ -336,6 +336,7 @@ def _track_detections(
         active = [track for track in active
                   if timestamp - track["last_timestamp"] <= max_gap]
         candidates: list[tuple[float, int, int]] = []
+        potential_matches: dict[int, set[int]] = {}
         for detection_index, detection in enumerate(detections):
             if (not isinstance(detection, dict)
                     or not isinstance(detection.get("label"), str)
@@ -360,6 +361,8 @@ def _track_detections(
                     "box": _predicted_box(track, timestamp),
                 }
                 score = _track_score(predicted, detection)
+                if score is not None and score >= 0.35:
+                    potential_matches.setdefault(detection_index, set()).add(track_index)
                 if score is not None and score >= TRACK_MATCH_SCORE:
                     candidates.append((score, detection_index, track_index))
 
@@ -416,8 +419,9 @@ def _track_detections(
                 item["association_score"] = round(assignment_scores[detection_index], 3)
                 track.update(box=list(detection["box"]), last_timestamp=timestamp,
                              observations=track["observations"] + 1)
-            elif detection_index in ranked_by_detection:
-                # Do not mint a fresh-looking ID for a rejected ambiguous association.
+            elif (detection_index in ranked_by_detection
+                  or len(potential_matches.get(detection_index, set())) >= 2):
+                # Multiple plausible contenders or a rejected match must remain unassigned.
                 item["track_id"] = None
                 item["velocity"] = [0.0, 0.0]
                 item["speed"] = 0.0
