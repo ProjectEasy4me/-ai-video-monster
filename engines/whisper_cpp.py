@@ -247,16 +247,24 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("whisper.cpp Server-Worteintrag enthält keinen gültigen Text.")
                 if (isinstance(start, bool) or isinstance(end, bool)
-                    or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
-                    or not math.isfinite(float(start)) or not math.isfinite(float(end))
-                    or float(start) < 0 or float(end) <= float(start)):
+                    or not isinstance(start, (int, float)) or not isinstance(end, (int, float))):
                     raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
-                if probability is not None and (isinstance(probability, bool)
-                    or not isinstance(probability, (int, float))
-                    or not math.isfinite(float(probability)) or not 0 <= float(probability) <= 1):
-                    probability = None
-                server_words.append(RecognizedWord(text.strip(), float(start), float(end),
-                    float(probability) if probability is not None else None))
+                try:
+                    start_seconds, end_seconds = float(start), float(end)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.") from exc
+                if (not math.isfinite(start_seconds) or not math.isfinite(end_seconds)
+                    or start_seconds < 0 or end_seconds <= start_seconds):
+                    raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
+                confidence = None
+                if probability is not None and not isinstance(probability, bool) and isinstance(probability, (int, float)):
+                    try:
+                        candidate = float(probability)
+                    except (OverflowError, TypeError, ValueError):
+                        candidate = math.nan
+                    if math.isfinite(candidate) and 0 <= candidate <= 1:
+                        confidence = candidate
+                server_words.append(RecognizedWord(text.strip(), start_seconds, end_seconds, confidence))
                 if len(server_words) > 500:
                     raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
         if not server_words:

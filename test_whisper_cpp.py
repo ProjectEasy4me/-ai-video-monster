@@ -274,6 +274,19 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(start=start, end=end), self.assertRaisesRegex(ValueError, "Zeitmarken"):
                 parse_whisper_cpp_full_json(json.dumps(payload), "en")
 
+    def test_server_json_extreme_numeric_values_fail_closed_without_overflow(self):
+        for start, end in ((10 ** 1000, 10 ** 1001), (0, 10 ** 1000)):
+            payload = {"segments": [{"words": [
+                {"word": "extreme", "start": start, "end": end}
+            ]}]}
+            with self.subTest(start=str(start)[:20]), self.assertRaisesRegex(ValueError, "Sekunden-Zeitmarken"):
+                parse_whisper_cpp_full_json(json.dumps(payload), "en")
+        payload = {"segments": [{"words": [
+            {"word": "safe", "start": 0.1, "end": 0.2, "probability": 10 ** 1000}
+        ]}]}
+        result = parse_whisper_cpp_full_json(json.dumps(payload), "en")
+        self.assertIsNone(result.words[0].probability)
+
     def test_server_verbose_json_rejects_nonmonotonic_word_sequence(self):
         payload = {"language": "english", "segments": [{"words": [
             {"word": "first", "start": 0.2, "end": 0.6, "probability": 0.9},
