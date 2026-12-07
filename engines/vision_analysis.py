@@ -151,17 +151,35 @@ def _scene_vision_scores(
     return result
 
 
-# Tracking is deliberately conservative: IDs are temporary within one video only.
+# Tracking is deliberately conservative: IDs are temporary within one scene/video.
 MAX_TRACKS = 40
 MAX_TRACK_GAP_SECONDS = 120.0
+MAX_PREDICTION_SECONDS = 2.0
+MAX_TRACK_SPEED = 0.75  # normalized image widths/heights per second
 TRACK_MATCH_SCORE = 0.52
 CUT_MATCH_SCORE = 0.86
+MAX_TRACKING_COMPARISONS = MAX_FRAMES * MAX_DETECTIONS * MAX_TRACKS
 
 
-def _box_geometry(box: list[float]) -> tuple[float, float, float]:
+def _box_geometry(box: list[float]) -> tuple[float, float, float, float, float]:
     width = max(0.0, box[2] - box[0])
     height = max(0.0, box[3] - box[1])
-    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, width * height)
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2,
+            width, height, width * height)
+
+
+def _predicted_box(track: dict[str, Any], timestamp: float) -> list[float]:
+    """Constant-velocity center prediction with a strict horizon and displacement cap."""
+    elapsed = min(MAX_PREDICTION_SECONDS,
+                  max(0.0, timestamp - track["last_timestamp"]))
+    center_x, center_y, width, height, _area = _box_geometry(track["box"])
+    velocity_x, velocity_y = track.get("velocity", (0.0, 0.0))
+    shift_x = max(-0.25, min(0.25, velocity_x * elapsed))
+    shift_y = max(-0.25, min(0.25, velocity_y * elapsed))
+    center_x = max(width / 2, min(1.0 - width / 2, center_x + shift_x))
+    center_y = max(height / 2, min(1.0 - height / 2, center_y + shift_y))
+    return [center_x - width / 2, center_y - height / 2,
+            center_x + width / 2, center_y + height / 2]
 
 
 def _track_score(previous: dict[str, Any], detection: dict[str, Any], *,
@@ -170,27 +188,27 @@ def _track_score(previous: dict[str, Any], detection: dict[str, Any], *,
         return None
     old_box, new_box = previous["box"], detection["box"]
     overlap = _iou({"box": old_box}, {"box": new_box})
-    old_x, old_y, old_area = _box_geometry(old_box)
-    new_x, new_y, new_area = _box_geometry(new_box)
+    old_x, old_y, _old_w, _old_h, old_area = _box_geometry(old_box)
+    new_x, new_y, _new_w, _new_h, new_area = _box_geometry(new_box)
     if old_area <= 0 or new_area <= 0:
         return None
     center_distance = math.hypot(old_x - new_x, old_y - new_y)
     area_ratio = min(old_area, new_area) / max(old_area, new_area)
     if across_cut:
-        # A cut changes viewpoint; only near-identical geometry is safe enough.
-        if overlap < 0.55 or center_distance > 0.06 or area_ratio < 0.70:
-            return None
-        return 0.70 * overlap + 0.20 * (1.0 - center_distance / 0.06) + 0.10 * area_ratio
+        # Never infer identity across a hard cut: a new scene starts new tracks.
+        return None
     if overlap < 0.10 and (center_distance > 0.08 or area_ratio < 0.50):
         return None
-    return 0.65 * overlap + 0.25 * max(0.0, 1.0 - center_distance / 0.16) + 0.10 * area_ratio
+    return (0.65 * overlap
+            + 0.25 * max(0.0, 1.0 - center_distance / 0.16)
+            + 0.10 * area_ratio)
 
 
 def _track_detections(
     samples: list[dict[str, Any]],
     scene_changes: list[float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Attach bounded per-video temporary IDs; ambiguous matches start a new track."""
+    """Attach bounded per-video IDs; reset at cuts and reject ambiguous assignments."""
     if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
         raise ValueError("Die Tracking-Bildmenge überschreitet das Limit.")
     cuts = [] if scene_changes is None else scene_changes
@@ -213,6 +231,8 @@ def _track_detections(
         raise ValueError("Ein Tracking-Zeitstempel ist ungültig.")
     if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
         raise ValueError("Tracking-Zeitstempel müssen eindeutig und aufsteigend sein.")
+    if checked_cuts and timestamps and checked_cuts[-1] > timestamps[-1]:
+        raise ValueError("Ein Tracking-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
     gaps = [right - left for left, right in zip(timestamps, timestamps[1:])]
     sample_gap = sorted(gaps)[len(gaps) // 2] if gaps else 1.0
     max_gap = min(MAX_TRACK_GAP_SECONDS, max(2.0, sample_gap * 1.75))
@@ -220,9 +240,15 @@ def _track_detections(
     active: list[dict[str, Any]] = []
     next_id = 1
     output: list[dict[str, Any]] = []
+    previous_scene = 0
+    comparisons = 0
     for sample in ordered:
         timestamp = float(sample["timestamp_seconds"])
         scene_number = sum(1 for cut in checked_cuts if cut <= timestamp)
+        if scene_number != previous_scene:
+            # Hard cuts invalidate motion vectors and camera-space geometry.
+            active.clear()
+            previous_scene = scene_number
         detections = sample.get("detections", [])
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Trefferliste ist ungültig.")
@@ -242,16 +268,21 @@ def _track_detections(
             if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
                 raise ValueError("Eine Tracking-Box liegt außerhalb des Bildes.")
             for track_index, track in enumerate(active):
+                comparisons += 1
+                if comparisons > MAX_TRACKING_COMPARISONS:
+                    raise RuntimeError("Das Tracking-Vergleichslimit wurde überschritten.")
                 gap = timestamp - track["last_timestamp"]
                 if gap < 0 or gap > max_gap:
                     continue
-                across_cut = scene_number != track["scene_number"]
-                score = _track_score(track, detection, across_cut=across_cut)
-                threshold = CUT_MATCH_SCORE if across_cut else TRACK_MATCH_SCORE
-                if score is not None and score >= threshold:
+                predicted = {
+                    "label": track["label"],
+                    "box": _predicted_box(track, timestamp),
+                }
+                score = _track_score(predicted, detection, across_cut=False)
+                if score is not None and score >= TRACK_MATCH_SCORE:
                     candidates.append((score, detection_index, track_index))
 
-        # Reject near-ties for either side instead of guessing an identity.
+        # Require a clear winner for both sides; overlaps/occlusions remain unassigned.
         ranked_by_detection: dict[int, list[tuple[float, int]]] = {}
         ranked_by_track: dict[int, list[tuple[float, int]]] = {}
         for score, detection_index, track_index in candidates:
@@ -279,9 +310,23 @@ def _track_detections(
             item = dict(detection)
             if detection_index in assignments:
                 track = active[assignments[detection_index]]
+                old_x, old_y, _w, _h, _area = _box_geometry(track["box"])
+                new_x, new_y, _w, _h, _area = _box_geometry(detection["box"])
+                elapsed = timestamp - track["last_timestamp"]
+                if elapsed > 0:
+                    measured_x = max(-MAX_TRACK_SPEED, min(
+                        MAX_TRACK_SPEED, (new_x - old_x) / elapsed))
+                    measured_y = max(-MAX_TRACK_SPEED, min(
+                        MAX_TRACK_SPEED, (new_y - old_y) / elapsed))
+                    old_vx, old_vy = track.get("velocity", (0.0, 0.0))
+                    track["velocity"] = (
+                        max(-MAX_TRACK_SPEED, min(MAX_TRACK_SPEED,
+                            0.5 * old_vx + 0.5 * measured_x)),
+                        max(-MAX_TRACK_SPEED, min(MAX_TRACK_SPEED,
+                            0.5 * old_vy + 0.5 * measured_y)),
+                    )
                 item["track_id"] = track["track_id"]
                 track.update(box=list(detection["box"]), last_timestamp=timestamp,
-                             scene_number=scene_number,
                              observations=track["observations"] + 1)
             elif len(active) < MAX_TRACKS:
                 track_id = f"obj-{next_id:03d}"
@@ -290,7 +335,7 @@ def _track_detections(
                 active.append({
                     "track_id": track_id, "label": detection["label"],
                     "box": list(detection["box"]), "last_timestamp": timestamp,
-                    "scene_number": scene_number, "observations": 1,
+                    "velocity": (0.0, 0.0), "observations": 1,
                 })
             else:
                 item["track_id"] = None

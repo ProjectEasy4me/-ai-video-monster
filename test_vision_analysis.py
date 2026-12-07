@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -142,23 +144,45 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertNotEqual(result[0]["detections"][0]["track_id"],
                             result[1]["detections"][0]["track_id"])
 
-    def test_cross_scene_matching_requires_near_identical_geometry(self):
+    def test_hard_scene_cut_always_starts_fresh_track_ids(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection()]},
             {"timestamp_seconds": 1.0, "detections": [
                 self._detection(box=[0.205, 0.2, 0.405, 0.5])]},
         ]
         result = vision_analysis._track_detections(samples, [0.5])
-        self.assertEqual(result[0]["detections"][0]["track_id"],
-                         result[1]["detections"][0]["track_id"])
-        changed_view = [
-            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
-            {"timestamp_seconds": 1.0, "detections": [
-                self._detection(box=[0.55, 0.2, 0.75, 0.5])]},
+        self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(result[1]["detections"][0]["track_id"], "obj-002")
+
+    def test_motion_prediction_preserves_id_for_fast_linear_motion(self):
+        boxes = [
+            [0.10, 0.2, 0.20, 0.3],
+            [0.20, 0.2, 0.30, 0.3],
+            [0.34, 0.2, 0.44, 0.3],
         ]
-        result = vision_analysis._track_detections(changed_view, [0.5])
-        self.assertNotEqual(result[0]["detections"][0]["track_id"],
-                            result[1]["detections"][0]["track_id"])
+        samples = [{"timestamp_seconds": float(index),
+                    "detections": [self._detection(box=box)]}
+                   for index, box in enumerate(boxes)]
+        result = vision_analysis._track_detections(samples)
+        ids = [sample["detections"][0]["track_id"] for sample in result]
+        self.assertEqual(ids, ["obj-001", "obj-001", "obj-001"])
+
+    def test_ambiguous_overlapping_objects_are_not_swapped(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [
+                self._detection(box=[0.10, 0.2, 0.30, 0.5]),
+                self._detection(box=[0.70, 0.2, 0.90, 0.5])]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection(box=[0.30, 0.2, 0.50, 0.5]),
+                self._detection(box=[0.50, 0.2, 0.70, 0.5])]},
+            {"timestamp_seconds": 2.0, "detections": [
+                self._detection(box=[0.40, 0.2, 0.60, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        first_ids = {d["track_id"] for d in result[0]["detections"]}
+        self.assertEqual(len(first_ids), 2)
+        # One merged/occluded detection must not be assigned to either contender.
+        self.assertNotIn(result[2]["detections"][0]["track_id"], first_ids)
 
     def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
         first = {"timestamp_seconds": 0.0,
@@ -186,6 +210,47 @@ class VisionTrackingTests(unittest.TestCase):
     def test_rejects_non_monotonic_scene_cuts(self):
         with self.assertRaisesRegex(ValueError, "aufsteigend"):
             vision_analysis._track_detections([], [2.0, 1.0])
+
+
+
+class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_ffmpeg_moving_box_frames_keep_one_track(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("FFmpeg is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "moving-box.mp4"
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=black:s=320x320:r=8:d=4",
+                "-vf", "drawbox=x='20+35*t':y=120:w=32:h=32:color=white:t=fill",
+                "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+            ]
+            subprocess.run(command, check=True, capture_output=True, timeout=30)
+            raw = await vision_analysis._extract_frames(video, 4.0, 30.0)
+            self.assertEqual(len(raw), vision_analysis.FRAME_BYTES * vision_analysis.MAX_FRAMES)
+            samples = []
+            for frame_index in range(vision_analysis.MAX_FRAMES):
+                frame = raw[frame_index * vision_analysis.FRAME_BYTES:
+                            (frame_index + 1) * vision_analysis.FRAME_BYTES]
+                xs, ys = [], []
+                for pixel in range(vision_analysis.MODEL_INPUT ** 2):
+                    offset = pixel * 3
+                    if frame[offset] > 220 and frame[offset + 1] > 220 and frame[offset + 2] > 220:
+                        ys.append(pixel // vision_analysis.MODEL_INPUT)
+                        xs.append(pixel % vision_analysis.MODEL_INPUT)
+                self.assertTrue(xs, f"Kein synthetisches Objekt in Frame {frame_index}")
+                box = [min(xs) / 320, min(ys) / 320,
+                       (max(xs) + 1) / 320, (max(ys) + 1) / 320]
+                samples.append({
+                    "timestamp_seconds": frame_index * 0.5,
+                    "detections": [{
+                        "label": "car", "category": "vehicle", "box": box,
+                        "confidence": 0.99, "composition_score": 0.9,
+                    }],
+                })
+            tracked = vision_analysis._track_detections(samples)
+            ids = [sample["detections"][0]["track_id"] for sample in tracked]
+            self.assertEqual(len(set(ids)), 1, ids)
 
 
 class VisionSceneAggregationTests(unittest.TestCase):
