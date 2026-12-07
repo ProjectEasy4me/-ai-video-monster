@@ -149,6 +149,10 @@ async def transcribe_whisper_cpp(
         )
         try:
             _, err = await asyncio.wait_for(extract.communicate(), timeout=90)
+        except asyncio.CancelledError:
+            extract.kill()
+            await extract.wait()
+            raise
         except asyncio.TimeoutError:
             extract.kill()
             await extract.wait()
