@@ -1,4 +1,5 @@
 import unittest
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -57,6 +58,27 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
                         video, Path(temp) / "missing.ggml", language="en"
                     )
             self.assertIs(result, expected)
+
+    def test_parses_upstream_verbose_json_segment_and_word_timestamps_fixture(self):
+        # Shape from whisper.cpp server.cpp response construction: verbose_json
+        # contains segments and word arrays; deliberately not CLI -ojf tokens.
+        payload = {
+            "task": "transcribe",
+            "language": "english",
+            "duration": 1.24,
+            "text": " Hello, world!",
+            "segments": [{
+                "id": 0, "start": 0.1, "end": 1.1, "text": " Hello, world!",
+                "words": [
+                    {"text": " Hello,", "start": 0.1, "end": 0.48, "probability": 0.97},
+                    {"text": " world!", "start": 0.52, "end": 1.1, "probability": 0.93},
+                ],
+            }],
+        }
+        result = parse_whisper_cpp_full_json(json.dumps(payload), "en")
+        self.assertEqual([w.text for w in result.words], ["Hello,", "world!"])
+        self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
+        self.assertAlmostEqual(result.words[1].end_seconds, 1.1)
 
     def test_rejects_oversized_json_and_no_words(self):
         with self.assertRaisesRegex(ValueError, "16 MiB"):
