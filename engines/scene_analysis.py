@@ -434,6 +434,17 @@ def build_tiktok_cut_plan(
             raise ValueError("Ein Schwarzbildintervall enthält ungültige Zeitwerte.")
         checked_black.append((float(start), float(end)))
 
+    # Caller-supplied intervals may overlap (unlike our parser's merged output).
+    # Union them before measuring coverage so duplicate detections cannot inflate
+    # black-frame ratios and wrongly discard otherwise usable scenes.
+    merged_black: list[list[float]] = []
+    for start, end in sorted(checked_black):
+        if merged_black and start <= merged_black[-1][1]:
+            merged_black[-1][1] = max(merged_black[-1][1], end)
+        else:
+            merged_black.append([start, end])
+    checked_black = [(start, end) for start, end in merged_black]
+
     def black_ratio(segment: dict[str, float | int]) -> float:
         start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
         overlap = sum(max(0.0, min(end, black_end) - max(start, black_start))

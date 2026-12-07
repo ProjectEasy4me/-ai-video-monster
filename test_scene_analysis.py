@@ -33,6 +33,16 @@ class BlackIntervalTests(unittest.TestCase):
         self.assertEqual(plan["excluded_black_scenes"], 1)
         self.assertNotIn(1, [item["scene"] for item in plan["selections"]])
 
+    def test_overlapping_black_intervals_are_unioned_before_scene_coverage(self):
+        segments = scene_analysis.build_scene_segments(6.0, [3.0])
+        plan = scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[
+            {"start_seconds": 0.0, "end_seconds": 1.2},
+            {"start_seconds": 0.8, "end_seconds": 1.6},
+        ])
+        # True coverage is 1.6/3 ~= 53%; summing overlaps would falsely yield 67%.
+        self.assertEqual(plan["excluded_black_scenes"], 0)
+        self.assertIn(1, [item["scene"] for item in plan["selections"]])
+
     def test_all_black_scenes_fall_back_to_original_order(self):
         segments = scene_analysis.build_scene_segments(6.0, [2.0, 4.0])
         plan = scene_analysis.build_tiktok_cut_plan(segments, black_intervals=[
