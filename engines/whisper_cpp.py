@@ -50,7 +50,9 @@ async def _communicate_with_limits(
 
 
 def _timestamp_seconds(value: Any) -> float:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, bool):
+        raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
+    elif isinstance(value, (int, float)):
         result = float(value) / 1000.0
     elif isinstance(value, str):
         parts = value.split(":")
