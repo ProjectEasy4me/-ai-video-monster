@@ -89,12 +89,12 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "-c:a", "aac", str(short_tail)
         ], check=True, timeout=100)
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,subprocess,sys\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
-            "tok=({'text':' tail','offsets':{'from':1000,'to':1300}} if d<10 else {'text':' start','offsets':{'from':1000,'to':1300}})\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[tok]}]}))\\n",
+            "#!/usr/bin/env python3\n"
+            "import json,pathlib,subprocess,sys\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
+            "tok=({'text':' tail','offsets':{'from':1000,'to':1300}} if d<10 else {'text':' start','offsets':{'from':1000,'to':1300}})\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[tok]}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
@@ -109,10 +109,10 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         import os
         marker = self.root / "inference-started"
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import os,pathlib,time\\n"
-            "pathlib.Path(os.environ['WHISPER_CANCEL_MARKER']).write_text('started')\\n"
-            "time.sleep(60)\\n",
+            "#!/usr/bin/env python3\n"
+            "import os,pathlib,time\n"
+            "pathlib.Path(os.environ['WHISPER_CANCEL_MARKER']).write_text('started')\n"
+            "time.sleep(60)\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         before = set(Path(tempfile.gettempdir()).glob("monster-whisper-cpp-*"))
