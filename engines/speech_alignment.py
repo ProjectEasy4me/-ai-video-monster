@@ -125,29 +125,39 @@ def normalize_word_timestamps(
     max_overlap_seconds: float = 0.08,
 ) -> tuple[RecognizedWord, ...]:
     """Normalize tiny boundary jitter; fail closed on invalid/regressing times."""
-    if (
-        isinstance(max_overlap_seconds, bool)
-        or not isinstance(max_overlap_seconds, (int, float))
-        or not math.isfinite(max_overlap_seconds)
-        or not 0 <= max_overlap_seconds <= 0.25
-    ):
+    # Convert only after type checks and catch float overflow from arbitrary-size
+    # Python integers; public validation must never leak OverflowError.
+    if isinstance(max_overlap_seconds, bool) or not isinstance(max_overlap_seconds, (int, float)):
         raise ValueError("Die erlaubte Zeitüberlappung muss 0 bis 250 ms betragen.")
-    if duration_seconds is not None and (
-        isinstance(duration_seconds, bool)
-        or not isinstance(duration_seconds, (int, float))
-        or not math.isfinite(duration_seconds)
-        or duration_seconds <= 0
-    ):
-        raise ValueError("Die Audiodauer muss positiv und endlich sein.")
+    try:
+        max_overlap_seconds = float(max_overlap_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die erlaubte Zeitüberlappung muss 0 bis 250 ms betragen.") from exc
+    if not math.isfinite(max_overlap_seconds) or not 0 <= max_overlap_seconds <= 0.25:
+        raise ValueError("Die erlaubte Zeitüberlappung muss 0 bis 250 ms betragen.")
+    if duration_seconds is not None:
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float)):
+            raise ValueError("Die Audiodauer muss positiv und endlich sein.")
+        try:
+            duration_seconds = float(duration_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Die Audiodauer muss positiv und endlich sein.") from exc
+        if not math.isfinite(duration_seconds) or duration_seconds <= 0:
+            raise ValueError("Die Audiodauer muss positiv und endlich sein.")
     normalized: list[RecognizedWord] = []
     previous_end = 0.0
     for word in words:
         if not isinstance(word.text, str) or not word.text.strip():
             raise ValueError("Worttext darf nicht leer sein.")
         values = (word.start_seconds, word.end_seconds)
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
             raise ValueError("Wortzeitmarken müssen endliche Zahlen sein.")
-        start, end = float(word.start_seconds), float(word.end_seconds)
+        try:
+            start, end = float(word.start_seconds), float(word.end_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Wortzeitmarken müssen endliche Zahlen sein.") from exc
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError("Wortzeitmarken müssen endliche Zahlen sein.")
         if start < 0 or end <= start or start < previous_end - float(max_overlap_seconds):
             raise ValueError("Wortzeitmarken sind nicht monoton oder überlappen zu stark.")
         if duration_seconds is not None and end > float(duration_seconds) + 0.02:

@@ -72,6 +72,17 @@ class WordAlignmentTests(unittest.TestCase):
                 RecognizedWord("bad", 1.2, 1.4),
             ])
 
+    def test_normalization_converts_extreme_numeric_inputs_to_value_error(self):
+        from engines.speech_alignment import normalize_word_timestamps
+        huge = 10 ** 1000
+        for kwargs in ({"duration_seconds": huge}, {"max_overlap_seconds": huge}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                normalize_word_timestamps([RecognizedWord("word", 0.1, 0.2)], **kwargs)
+        for word in (RecognizedWord("huge-start", huge, huge + 1),
+                     RecognizedWord("huge-end", 0.1, huge)):
+            with self.subTest(word=word.text), self.assertRaises(ValueError):
+                normalize_word_timestamps([word])
+
     def test_normalization_rejects_time_beyond_ffprobe_duration(self):
         from engines.speech_alignment import normalize_word_timestamps
         with self.assertRaisesRegex(ValueError, "Audiodauer"):
