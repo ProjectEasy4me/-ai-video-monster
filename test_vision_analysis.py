@@ -154,6 +154,11 @@ class VisionTrackingTests(unittest.TestCase):
             with self.subTest(sample=sample), self.assertRaises(ValueError):
                 vision_analysis._track_detections([sample])
 
+    def test_tracker_rejects_overflowing_scene_cut_timestamp(self):
+        samples = [{"timestamp_seconds": 0.0, "detections": []}]
+        with self.assertRaisesRegex(ValueError, "Szenenwechsel"):
+            vision_analysis._track_detections(samples, [10 ** 1000])
+
     def test_tracker_rejects_duplicate_timestamps_without_type_errors(self):
         samples = [{"timestamp_seconds": 1, "detections": []},
                    {"timestamp_seconds": 1.0, "detections": []}]
