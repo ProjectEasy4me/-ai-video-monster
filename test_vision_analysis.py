@@ -335,6 +335,27 @@ class VisionTrackingTests(unittest.TestCase):
 
 
 class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ffmpeg_synthetic_cut_keeps_ids_separate_and_reports_candidate(self):
+        if not shutil.which('ffmpeg'): self.skipTest('FFmpeg is not installed')
+        with tempfile.TemporaryDirectory() as directory:
+            video=Path(directory)/'two-scenes.mp4'
+            cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=black:s=320x320:r=4:d=2','-f','lavfi','-i','color=c=black:s=320x320:r=4:d=2','-filter_complex','[0:v]drawbox=x=20:y=120:w=36:h=36:color=white:t=fill[a];[1:v]drawbox=x=24:y=120:w=36:h=36:color=white:t=fill[b];[a][b]concat=n=2:v=1:a=0,format=yuv420p[v]','-map','[v]','-an','-c:v','libx264','-pix_fmt','yuv420p',str(video)]
+            subprocess.run(cmd,check=True,capture_output=True,timeout=30)
+            raw=await vision_analysis._extract_frames(video,4.0,30.0); samples=[]
+            for idx in range(vision_analysis.MAX_FRAMES):
+                frame=raw[idx*vision_analysis.FRAME_BYTES:(idx+1)*vision_analysis.FRAME_BYTES]; xs=[]; ys=[]
+                for pixel in range(vision_analysis.MODEL_INPUT**2):
+                    off=pixel*3
+                    if frame[off]>160 and frame[off+1]>160 and frame[off+2]>160: xs.append(pixel%320); ys.append(pixel//320)
+                self.assertTrue(xs)
+                box=[min(xs)/320,min(ys)/320,(max(xs)+1)/320,(max(ys)+1)/320]
+                samples.append({'timestamp_seconds':idx*0.5,'detections':[{'label':'car','category':'vehicle','box':box,'confidence':0.99}]})
+            tracked=vision_analysis._track_detections(samples,[2.0])
+            self.assertNotEqual(tracked[3]['detections'][0]['track_id'],tracked[4]['detections'][0]['track_id'])
+            report=vision_analysis._scene_transition_candidates(tracked,[2.0])[0]
+            self.assertEqual(report['candidate_count'],1)
+            self.assertEqual(report['candidates'][0]['decision'],'candidate_only_not_identity')
+
     async def test_real_ffmpeg_synthetic_box_frames_keep_one_track(self):
         if not shutil.which("ffmpeg"):
             self.skipTest("FFmpeg is not installed")
