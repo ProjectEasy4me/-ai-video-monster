@@ -681,7 +681,7 @@ async def render_tracking_timeline_preview(
             uncertain = (track_id is None or status in ("ambiguous", "capacity")
                          or confidence < 0.55)
             if not uncertain and isinstance(track_id, str):
-                histories.setdefault(track_id, []).append(float(speed))
+                histories.setdefault(track_id, []).append(round(float(speed), 4))
             safe_detections.append({
                 "box": [float(v) for v in box], "track_id": track_id,
                 "label": str(detection.get("label", "object"))[:24],
