@@ -198,6 +198,25 @@ class WordAlignmentTests(unittest.TestCase):
                     write_word_vtt([word], target)
             self.assertFalse(target.exists())
 
+    def test_vtt_caps_raw_input_even_when_overlapping_cues_are_clipped(self):
+        from engines.speech_alignment import write_word_vtt
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "bounded.vtt"
+            words = [RecognizedWord("anchor", 0.0, 1.0)]
+            words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(500))
+            with self.assertRaisesRegex(ValueError, "500 Wörter"):
+                write_word_vtt(words, target)
+            self.assertFalse(target.exists())
+
+    def test_vtt_rejects_non_word_record_with_value_error(self):
+        from engines.speech_alignment import write_word_vtt
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "bad.vtt"
+            for invalid in (None, object(), {"text": "word"}):
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Wortdatensatz"):
+                    write_word_vtt([invalid], target)
+            self.assertFalse(target.exists())
+
     def test_rejects_non_vtt_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "captions.srt"
