@@ -286,6 +286,25 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
         self.assertAlmostEqual(result.words[1].end_seconds, 1.1)
 
+    def test_server_verbose_json_rejects_words_outside_enclosing_segment_bounds(self):
+        payloads = (
+            {"segments": [{"start": 1.0, "end": 2.0, "words": [
+                {"word": "early", "start": 0.4, "end": 0.8}
+            ]}]},
+            {"segments": [{"start": 1.0, "end": 2.0, "words": [
+                {"word": "late", "start": 1.8, "end": 2.4}
+            ]}]},
+            {"segments": [{"start": 2.0, "end": 1.0, "words": [
+                {"word": "bad", "start": 1.0, "end": 1.2}
+            ]}]},
+            {"segments": [{"start": 0.0, "words": [
+                {"word": "missing-end", "start": 0.1, "end": 0.2}
+            ]}]},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "Segment"):
+                parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
     def test_server_verbose_json_rejects_reversed_and_nonfinite_word_times(self):
         for start, end in ((0.8, 0.2), (float("nan"), 1.0), (0.0, float("inf"))):
             payload = {"language": "english", "segments": [{"words": [

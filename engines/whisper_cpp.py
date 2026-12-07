@@ -250,6 +250,20 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         for segment in server_segments:
             if not isinstance(segment, dict):
                 raise ValueError("whisper.cpp Server-Segment ist ungültig.")
+            segment_start, segment_end = segment.get("start"), segment.get("end")
+            has_segment_bounds = segment_start is not None or segment_end is not None
+            if has_segment_bounds:
+                if (isinstance(segment_start, bool) or isinstance(segment_end, bool)
+                    or not isinstance(segment_start, (int, float))
+                    or not isinstance(segment_end, (int, float))):
+                    raise ValueError("whisper.cpp Server-Segmentgrenzen sind ungültig.")
+                try:
+                    segment_start, segment_end = float(segment_start), float(segment_end)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise ValueError("whisper.cpp Server-Segmentgrenzen sind ungültig.") from exc
+                if (not math.isfinite(segment_start) or not math.isfinite(segment_end)
+                    or segment_start < 0 or segment_end <= segment_start):
+                    raise ValueError("whisper.cpp Server-Segmentgrenzen sind ungültig.")
             entries = segment.get("words", [])
             if not isinstance(entries, list):
                 raise ValueError("whisper.cpp Server-Wortliste ist ungültig.")
@@ -271,6 +285,12 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 if (not math.isfinite(start_seconds) or not math.isfinite(end_seconds)
                     or start_seconds < 0 or end_seconds <= start_seconds):
                     raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
+                # Validate each word against its enclosing server segment when
+                # bounds are provided; tolerate small timestamp rounding drift.
+                if has_segment_bounds and (
+                    start_seconds < segment_start - 0.25 or end_seconds > segment_end + 0.25
+                ):
+                    raise ValueError("whisper.cpp Server-Wortzeit liegt außerhalb des Segments.")
                 confidence = None
                 if probability is not None and not isinstance(probability, bool) and isinstance(probability, (int, float)):
                     try:
