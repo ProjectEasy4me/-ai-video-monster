@@ -210,7 +210,7 @@ class VisionTrackingTests(unittest.TestCase):
     def test_tracking_preview_contains_boxes_trajectory_and_motion(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection(box=[0.1, 0.2, 0.2, 0.3])]},
-            {"timestamp_seconds": 1.0, "detections": [self._detection(box=[0.2, 0.2, 0.3, 0.3])]},
+            {"timestamp_seconds": 1.0, "detections": [self._detection(box=[0.12, 0.2, 0.22, 0.3])]},
         ]
         preview = vision_analysis._tracking_preview(vision_analysis._track_detections(samples))
         self.assertEqual(preview["scope"], "temporary_within_scene_only")
@@ -219,7 +219,7 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(preview["track_count"], 1)
         self.assertEqual(len(preview["tracks"][0]["trajectory"]), 2)
         self.assertGreater(preview["tracks"][0]["trajectory"][1]["speed"], 0)
-        self.assertEqual(preview["frames"][1]["detections"][0]["box"], [0.2, 0.2, 0.3, 0.3])
+        self.assertEqual(preview["frames"][1]["detections"][0]["box"], [0.12, 0.2, 0.22, 0.3])
 
     def test_rejects_non_monotonic_scene_cuts(self):
         with self.assertRaisesRegex(ValueError, "aufsteigend"):
