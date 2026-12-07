@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from engines.whisper_cpp import transcribe_whisper_cpp_with_fallback
+from engines.whisper_cpp import transcribe_whisper_cpp, transcribe_whisper_cpp_with_fallback
 from engines.speech_alignment import AlignmentResult, RecognizedWord
 
 from engines.whisper_cpp import parse_whisper_cpp_full_json
