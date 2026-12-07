@@ -621,16 +621,62 @@ async def create_scene_previews(
         )
 
     previews: list[str] = []
+    vision_samples = report.get("vision_samples", [])
+    if not isinstance(vision_samples, list) or len(vision_samples) > 8:
+        raise ValueError("Die Tracking-Vorschau enthält zu viele Frames.")
     for segment in segments:
-        midpoint = (
-            float(segment["start_seconds"]) + float(segment["end_seconds"])
-        ) / 2.0
+        start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
+        midpoint = (start + end) / 2.0
+        matching_samples = [
+            sample for sample in vision_samples
+            if isinstance(sample, dict)
+            and isinstance(sample.get("timestamp_seconds"), (int, float))
+            and not isinstance(sample.get("timestamp_seconds"), bool)
+            and start <= float(sample["timestamp_seconds"]) < end
+        ]
+        selected_sample = min(
+            matching_samples,
+            key=lambda sample: abs(float(sample["timestamp_seconds"]) - midpoint),
+            default=None,
+        )
+        preview_time = float(selected_sample["timestamp_seconds"]) if selected_sample else midpoint
+        filters = [
+            "scale=480:480:force_original_aspect_ratio=decrease",
+            "pad=480:480:(ow-iw)/2:(oh-ih)/2",
+        ]
+        if selected_sample is not None:
+            detections = selected_sample.get("detections", [])
+            if not isinstance(detections, list) or len(detections) > 20:
+                raise ValueError("Die Tracking-Vorschau enthält zu viele Objekte.")
+            for detection in detections:
+                if not isinstance(detection, dict):
+                    continue
+                track_id, box = detection.get("track_id"), detection.get("box")
+                if (not isinstance(track_id, str)
+                        or not re.fullmatch(r"obj-[0-9]{3}", track_id)
+                        or not isinstance(box, list) or len(box) != 4
+                        or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                               or not math.isfinite(value) for value in box)
+                        or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)):
+                    continue
+                left, top, right, bottom = map(float, box)
+                filters.append(
+                    f"drawbox=x={left:.4f}*iw:y={top:.4f}*ih:"
+                    f"w={right-left:.4f}*iw:h={bottom-top:.4f}*ih:"
+                    "color=lime@0.95:t=2"
+                )
+                filters.append(
+                    f"drawtext=text='{track_id}':x={left:.4f}*w:"
+                    f"y=max(0\,{top:.4f}*h-22):fontsize=16:"
+                    "fontcolor=white:box=1:boxcolor=black@0.7"
+                )
         thumbnail = output / f"scene_{int(segment['index']):03d}.jpg"
         command = [
             FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", f"{midpoint:.3f}", "-i", str(source),
+            "-threads", "1", "-filter_threads", "1",
+            "-ss", f"{preview_time:.3f}", "-i", str(source),
             "-frames:v", "1", "-an", "-sn", "-dn",
-            "-vf", "scale=480:-2",
+            "-vf", ",".join(filters),
             "-q:v", "4", "-update", "1", str(thumbnail),
         ]
         await _run_scene_detection(command, timeout=45.0)

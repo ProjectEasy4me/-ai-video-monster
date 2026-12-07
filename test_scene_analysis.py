@@ -344,6 +344,36 @@ class ScenePreviewTests(unittest.IsolatedAsyncioTestCase):
                              ["1.000", "4.500", "8.500"])
             self.assertEqual(result["tiktok_plan"]["scene_count"], 3)
 
+    async def test_tracking_preview_adds_only_valid_bounded_overlay_filters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            source.write_bytes(b"fixture")
+
+            async def fake_ffmpeg(command, timeout):
+                Path(command[-1]).write_bytes(b"jpeg")
+                return ""
+
+            report = {
+                "duration_seconds": 4.0, "scene_changes_seconds": [],
+                "vision_samples": [{
+                    "timestamp_seconds": 1.0, "composition_score": 0.8,
+                    "detections": [
+                        {"track_id": "obj-001", "box": [0.1, 0.2, 0.4, 0.6]},
+                        {"track_id": "bad-id", "box": [0.2, 0.2, 0.4, 0.4]},
+                    ],
+                }],
+            }
+            with patch.object(scene_analysis, "_run_scene_detection", side_effect=fake_ffmpeg) as run:
+                await scene_analysis.create_scene_previews(source, report, root / "previews")
+            command = run.await_args.args[0]
+            filters = command[command.index("-vf") + 1]
+            self.assertIn("drawbox=", filters)
+            self.assertIn("drawtext=text='obj-001'", filters)
+            self.assertNotIn("bad-id", filters)
+            self.assertIn("-threads", command)
+            self.assertEqual(command[command.index("-ss") + 1], "1.000")
+
     async def test_rejects_more_than_twenty_preview_segments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -761,6 +791,27 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result_720["width"], 720)
             self.assertEqual(result_720["height"], 1280)
             self.assertTrue(output_720.is_file())
+
+            tracking_previews = await scene_analysis.create_scene_previews(
+                source,
+                {
+                    "duration_seconds": 3.0,
+                    "scene_changes_seconds": [1.5],
+                    "vision_samples": [{
+                        "timestamp_seconds": 1.0,
+                        "composition_score": 0.9,
+                        "detections": [{
+                            "track_id": "obj-001", "label": "car",
+                            "category": "vehicle", "confidence": 0.99,
+                            "box": [0.2, 0.2, 0.5, 0.6],
+                        }],
+                    }],
+                },
+                root / "tracking-previews",
+            )
+            self.assertTrue(Path(tracking_previews["previews"][0]).is_file())
+            self.assertTrue(Path(tracking_previews["previews"][0]).read_bytes().startswith(bytes.fromhex("ffd8")))
+            self.assertTrue(Path(tracking_previews["previews"][1]).is_file())
 
             visual_preview = root / "subtitle-preview.jpg"
             preview_result = await scene_analysis.render_subtitle_preview(
