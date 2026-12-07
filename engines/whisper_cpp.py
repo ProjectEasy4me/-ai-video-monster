@@ -80,6 +80,38 @@ def _timestamp_seconds(value: Any) -> float:
     return result
 
 
+def _plan_chunk_starts(
+    duration: float, *, window_seconds: float = 120.0,
+    overlap_seconds: float = 2.0, minimum_final_window: float = 15.0,
+) -> list[float]:
+    """Plan bounded inference windows while preserving continuous source coverage."""
+    values = (duration, window_seconds, overlap_seconds, minimum_final_window)
+    if any(not math.isfinite(value) for value in values):
+        raise ValueError("Chunkplanung benötigt endliche Zeitwerte.")
+    if duration <= 0 or window_seconds <= 0 or overlap_seconds < 0:
+        raise ValueError("Ungültige Chunk-Zeitparameter.")
+    if overlap_seconds >= window_seconds or not 0 < minimum_final_window <= window_seconds:
+        raise ValueError("Ungültige Überlappung oder Mindestfenstergröße.")
+    stride = window_seconds - overlap_seconds
+    starts = [0.0]
+    while starts[-1] + window_seconds < duration:
+        next_start = starts[-1] + stride
+        remaining = duration - next_start
+        if remaining < minimum_final_window:
+            next_start = max(starts[-1] + 1.0, duration - minimum_final_window)
+        if next_start <= starts[-1] or next_start >= duration:
+            break
+        starts.append(next_start)
+    # The preceding window must reach the next window start; shift the tail
+    # backward if minimum-tail policy would otherwise create an uncovered gap.
+    if len(starts) > 1:
+        last = starts[-1]
+        previous_end = starts[-2] + window_seconds
+        if last > previous_end:
+            starts[-1] = max(starts[-2] + 1.0, previous_end)
+    return starts
+
+
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
@@ -284,19 +316,8 @@ async def transcribe_whisper_cpp(
             raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
 
         window_seconds, overlap_seconds = 120.0, 2.0
-        stride = window_seconds - overlap_seconds
-        # Avoid feeding whisper.cpp a tiny terminal fragment: shift the final
-        # window backwards to retain at least 15 seconds of acoustic context.
-        minimum_final_window = 15.0
-        starts: list[float] = [0.0]
-        while starts[-1] + window_seconds < source_duration:
-            next_start = starts[-1] + stride
-            remaining = source_duration - next_start
-            if remaining < minimum_final_window:
-                next_start = max(starts[-1] + 1.0, source_duration - minimum_final_window)
-            if next_start <= starts[-1] or next_start >= source_duration:
-                break
-            starts.append(next_start)
+        starts = _plan_chunk_starts(source_duration, window_seconds=window_seconds,
+            overlap_seconds=overlap_seconds, minimum_final_window=15.0)
         merged: list[RecognizedWord] = []
         merged_window_indices: list[int] = []
         for index, window_start in enumerate(starts):
