@@ -98,6 +98,56 @@ def align_transcript_words(
     return tuple(aligned)
 
 
+def normalize_word_timestamps(
+    words: Iterable[RecognizedWord],
+    *,
+    duration_seconds: float | None = None,
+    max_overlap_seconds: float = 0.08,
+) -> tuple[RecognizedWord, ...]:
+    """Normalize tiny boundary jitter; fail closed on invalid/regressing times."""
+    if (
+        isinstance(max_overlap_seconds, bool)
+        or not isinstance(max_overlap_seconds, (int, float))
+        or not math.isfinite(max_overlap_seconds)
+        or not 0 <= max_overlap_seconds <= 0.25
+    ):
+        raise ValueError("Die erlaubte Zeitüberlappung muss 0 bis 250 ms betragen.")
+    if duration_seconds is not None and (
+        isinstance(duration_seconds, bool)
+        or not isinstance(duration_seconds, (int, float))
+        or not math.isfinite(duration_seconds)
+        or duration_seconds <= 0
+    ):
+        raise ValueError("Die Audiodauer muss positiv und endlich sein.")
+    normalized: list[RecognizedWord] = []
+    previous_end = 0.0
+    for word in words:
+        if not isinstance(word.text, str) or not word.text.strip():
+            raise ValueError("Worttext darf nicht leer sein.")
+        values = (word.start_seconds, word.end_seconds)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            raise ValueError("Wortzeitmarken müssen endliche Zahlen sein.")
+        start, end = float(word.start_seconds), float(word.end_seconds)
+        if start < 0 or end <= start or start < previous_end - float(max_overlap_seconds):
+            raise ValueError("Wortzeitmarken sind nicht monoton oder überlappen zu stark.")
+        if duration_seconds is not None and end > float(duration_seconds) + 0.02:
+            raise ValueError("Wortzeitmarke liegt außerhalb der Audiodauer.")
+        probability = word.probability
+        if probability is not None and (
+            isinstance(probability, bool)
+            or not isinstance(probability, (int, float))
+            or not math.isfinite(probability)
+            or not 0 <= probability <= 1
+        ):
+            raise ValueError("Wortwahrscheinlichkeit ist ungültig.")
+        start = max(start, previous_end)
+        if end <= start:
+            continue
+        normalized.append(RecognizedWord(word.text.strip(), start, end, probability))
+        previous_end = end
+    return tuple(normalized)
+
+
 def _validate_video(path: str | Path) -> Path:
     source = Path(path)
     if source.is_symlink() or not source.is_file():
