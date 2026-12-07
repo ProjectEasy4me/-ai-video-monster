@@ -223,18 +223,18 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         server_words: list[RecognizedWord] = []
         for segment in server_segments:
             if not isinstance(segment, dict):
-                continue
+                raise ValueError("whisper.cpp Server-Segment ist ungültig.")
             entries = segment.get("words", [])
             if not isinstance(entries, list):
                 raise ValueError("whisper.cpp Server-Wortliste ist ungültig.")
             for entry in entries:
                 if not isinstance(entry, dict):
-                    continue
+                    raise ValueError("whisper.cpp Server-Worteintrag ist ungültig.")
                 text = entry.get("word")
                 start, end = entry.get("start"), entry.get("end")
                 probability = entry.get("probability")
                 if not isinstance(text, str) or not text.strip():
-                    continue
+                    raise ValueError("whisper.cpp Server-Worteintrag enthält keinen gültigen Text.")
                 if (isinstance(start, bool) or isinstance(end, bool)
                     or not isinstance(start, (int, float)) or not isinstance(end, (int, float))
                     or not math.isfinite(float(start)) or not math.isfinite(float(end))

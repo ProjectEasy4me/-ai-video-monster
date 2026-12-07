@@ -256,6 +256,18 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "chronologisch"):
             parse_whisper_cpp_full_json(json.dumps(payload), "en")
 
+    def test_server_verbose_json_rejects_malformed_segments_and_word_entries(self):
+        malformed_payloads = (
+            {"language": "english", "segments": [None]},
+            {"language": "english", "segments": [{"words": [None]}]},
+            {"language": "english", "segments": [{"words": [
+                {"word": " ", "start": 0.1, "end": 0.2}
+            ]}]},
+        )
+        for payload in malformed_payloads:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "Server"):
+                parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
     def test_rejects_oversized_json_and_no_words(self):
         with self.assertRaisesRegex(ValueError, "16 MiB"):
             parse_whisper_cpp_full_json(" " * (16 * 1024 * 1024 + 1), "en")
