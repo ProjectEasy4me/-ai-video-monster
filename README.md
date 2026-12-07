@@ -32,7 +32,18 @@ report = await analyze_scenes("videos/input.mp4")
 print(report["scene_changes_seconds"])
 ```
 
-Das Ergebnis enthält Videodauer, Schwellenwert, erkannte Schnittzeitpunkte, Szenen-Intervalle und Vorschaubilder. Der TikTok-Plan wählt einen frühen, etwa 2,5 Sekunden langen Hook anhand einer transparenten Dauer-/Reihenfolge-Heuristik, danach weitere Szenen. Übergänge verwenden Video-Fades und Audio-Crossfades; das Ende erhält einen kurzen Fade-out. Die Hook-Heuristik versteht den Bildinhalt nicht semantisch. Es handelt sich um eine lokale technische Schnittanalyse, nicht um semantisches KI-Verständnis des Bildinhalts. Für die Telegram-Vorschauen werden maximal 20 Szenen erzeugt; der TikTok-Schnittplan wählt bis zu zehn davon aus.
+Das Ergebnis enthält Videodauer, Schnittzeitpunkte, Bild-/Bewegungs-Messwerte und optional erkannte Objekte. Der TikTok-Plan kombiniert technische FFmpeg-Bildwerte mit einer optionalen lokalen Objekterkennung und der Szenendauer. Ohne lokales Modell bleibt die nachvollziehbare Dauer-/Reihenfolge-Heuristik aktiv. Die Analyse ist keine allgemeine semantische Bildverständnis-KI. Für Vorschauen werden maximal 20 Szenen erzeugt; der Schnittplan wählt bis zu zehn davon aus.
+
+#### Optionale lokale Objekterkennung
+
+Für Personen, Fahrzeuge und weitere COCO-Objektklassen kann ein bereits vorhandenes YOLOv8-COCO-80-Modell im ONNX-Format verwendet werden. Es wird nichts heruntergeladen. Installiere ONNX Runtime und NumPy separat (`python -m pip install onnxruntime numpy`) und setze lokal in `.env`:
+
+```dotenv
+MONSTER_VISION_MODEL=/absoluter/pfad/zum/yolov8n-320.onnx
+MONSTER_VISION_CPU_THREADS=1
+```
+
+Erwartet wird ein einzelner RGB-Eingang mit 320x320 Pixeln und ein YOLOv8-COCO-80-Ausgang (84 Werte pro Kandidat). Die Inferenz läuft ausschließlich über den CPU-Provider. Zum Schutz des Geräts gelten maximal 2 CPU-Threads, 8 analysierte Frames, 320x320 Pixel pro Frame, 20 Treffer pro Frame und 512 MiB Modellgröße. ONNX Runtime deaktiviert zusätzlich Speicher-Arena und Speicher-Pattern. Fehlen Modell, Runtime oder passende Modellstruktur, wird die Objekterkennung als nicht verfügbar markiert; die FFmpeg-Szenenanalyse und deren Offline-Fallback bleiben erhalten. Die Erkennung ist eine technische Objektdetektion, keine Identifizierung realer Personen und keine Garantie für Objektkonsistenz zwischen Szenen.
 
 ## TikTok-Untertitel
 
