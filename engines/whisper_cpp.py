@@ -343,7 +343,7 @@ async def transcribe_whisper_cpp(
                 else:
                     old = merged[duplicate_idx]
                     # Prefer the recognition farther from a chunk edge, where context is fuller.
-                    old_offset = max((s for s in starts if s <= old.start_seconds), default=0.0)
+                    old_offset = starts[merged_window_indices[duplicate_idx]]
                     old_margin = min(old.start_seconds - old_offset, old_offset + window_seconds - old.end_seconds)
                     new_margin = min(word.start_seconds, window_duration - word.end_seconds)
                     if new_margin > old_margin:
