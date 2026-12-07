@@ -156,7 +156,9 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             long_video, self.model, language="en", executable=str(self.cli),
             cpu_threads=1, timeout_seconds=30,
         )
-        self.assertEqual([word.text for word in result.words], ["go", "go", "café", "seam"])\n        self.assertEqual(sum(word.text.casefold() == "café" for word in result.words), 1)\n        self.assertAlmostEqual(result.words[2].start_seconds, 111.5, delta=0.15)
+        self.assertEqual([word.text for word in result.words], ["go", "go", "café", "seam"])
+        self.assertEqual(sum(word.text.casefold() == "café" for word in result.words), 1)
+        self.assertAlmostEqual(result.words[2].start_seconds, 111.5, delta=0.15)
         self.assertAlmostEqual(result.words[-1].start_seconds, 119.5, delta=0.15)
 
     async def test_local_word_alignment_flows_into_real_tiktok_karaoke_render(self):
