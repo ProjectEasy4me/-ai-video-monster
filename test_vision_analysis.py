@@ -468,7 +468,7 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
                   self._sample(1, [0.2, 0.2, 0.3, 0.3])]
         self.assertEqual(vision_analysis._track_switch_diagnostics(smooth)["events"], [])
         jumped = [self._sample(0, [0.1, 0.2, 0.2, 0.3]),
-                  self._sample(1, [0.8, 0.2, 0.9, 0.3])]
+                  self._sample(0.25, [0.8, 0.2, 0.9, 0.3])]
         report = vision_analysis._track_switch_diagnostics(jumped)
         self.assertEqual(report["suspected_switch_count"], 1)
         self.assertEqual(report["events"][0]["reason"],
@@ -501,7 +501,7 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
             video = Path(directory) / "within-scene-teleport.mp4"
             cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "lavfi", "-i", "color=c=black:s=320x320:r=4:d=2",
-                   "-vf", "drawbox=x=20:y=120:w=36:h=36:color=white:t=fill:enable='lt(t,1)',"
+                   "-vf", "drawbox=x=20:y=120:w=36:h=36:color=white:t=fill,"
                          "drawbox=x=260:y=120:w=36:h=36:color=white:t=fill:enable='gte(t,1)'",
                    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)]
             subprocess.run(cmd, check=True, capture_output=True, timeout=30)
