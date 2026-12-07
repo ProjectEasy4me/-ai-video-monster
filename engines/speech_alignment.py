@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import re
+import tempfile
 import threading
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -253,6 +255,14 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
     count = 0
     previous_end = 0.0
     for word in words:
+        if not isinstance(word.text, str):
+            raise ValueError("Der erkannte Worttext muss eine Zeichenkette sein.")
+        if word.probability is not None and (
+            isinstance(word.probability, bool)
+            or not math.isfinite(word.probability)
+            or not 0.0 <= word.probability <= 1.0
+        ):
+            raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
         if count >= MAX_ALIGNMENT_WORDS:
             raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
         if (
@@ -282,5 +292,23 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
         count += 1
     if not count:
         raise ValueError("Es gibt keine Wortzeitmarken zum Exportieren.")
-    target.write_text("\n".join(rows), encoding="utf-8")
+    temporary_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\\n",
+            prefix=f".{target.name}.", suffix=".tmp",
+            dir=str(target.parent), delete=False,
+        ) as handle:
+            temporary_name = handle.name
+            handle.write("\\n".join(rows))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, target)
+        temporary_name = None
+    finally:
+        if temporary_name is not None:
+            try:
+                os.unlink(temporary_name)
+            except FileNotFoundError:
+                pass
     return target
