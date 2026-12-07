@@ -445,7 +445,10 @@ def _track_detections(
     for value in cuts:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError("Ein Tracking-Szenenwechsel ist ungültig.")
-        value = float(value)
+        try:
+            value = float(value)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.") from exc
         if not math.isfinite(value) or value < 0 or value <= previous_cut:
             raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
         checked_cuts.append(value)
