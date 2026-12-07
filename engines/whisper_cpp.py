@@ -140,6 +140,27 @@ def _validate_extracted_pcm(path: str | Path) -> float:
     return audio_duration
 
 
+
+def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
+    """Reject truncated, malformed, or oversized per-window WAVs before inference."""
+    if not math.isfinite(expected_seconds) or not 0 < expected_seconds <= 120.0:
+        raise ValueError("Ungültige erwartete Chunk-Laufzeit.")
+    try:
+        with wave.open(str(path), "rb") as pcm:
+            channels, width, rate = pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
+            frames = pcm.getnframes()
+    except (wave.Error, EOFError, OSError) as exc:
+        raise ValueError("FFmpeg-Chunk ist keine vollständige PCM-WAV-Datei.") from exc
+    if (channels, width, rate) != (1, 2, 16000):
+        raise ValueError("FFmpeg-Chunk muss mono, 16-bit und 16 kHz sein.")
+    actual = frames / rate if rate else 0.0
+    if frames <= 0 or not math.isfinite(actual) or actual < expected_seconds - 0.15 or actual > expected_seconds + 0.08:
+        raise ValueError("FFmpeg-Chunk ist unerwartet abgeschnitten oder zu lang.")
+    if frames > 120 * 16000 or Path(path).stat().st_size > 120 * 16000 * 2 + 65536:
+        raise ValueError("FFmpeg-Chunk überschreitet das 120-s Ressourcenlimit.")
+    return actual
+
+
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
@@ -365,8 +386,12 @@ async def transcribe_whisper_cpp(
             _, cut_err = await _communicate_with_limits(
                 cut, stage_timeout=45.0, deadline=deadline, stage="Chunk-Erzeugung"
             )
-            if cut.returncode or not window_audio.is_file() or window_audio.stat().st_size > 64 * 1024**2:
+            if cut.returncode or not window_audio.is_file():
                 raise RuntimeError("FFmpeg konnte einen Audio-Chunk nicht sicher erzeugen.")
+            try:
+                _validate_pcm_chunk(window_audio, window_duration)
+            except ValueError as exc:
+                raise RuntimeError(f"FFmpeg erzeugte einen ungültigen Whisper-Chunk: {exc}") from exc
             prefix = Path(temp) / f"chunk-{index:03d}"
             proc = await asyncio.create_subprocess_exec(
                 resolved, "-m", str(model.resolve()), "-f", str(window_audio), "-l", language,
