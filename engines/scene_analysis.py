@@ -234,7 +234,7 @@ async def analyze_scenes(
         visual_analysis = "unavailable"
     from engines.vision_analysis import analyze_local_objects
     try:
-        vision_report = await analyze_local_objects(source, duration)
+        vision_report = await analyze_local_objects(source, duration, scenes)
     except (ImportError, OSError, RuntimeError, ValueError):
         # An absent optional runtime/model never blocks the established FFmpeg path.
         vision_report = {"status": "unavailable", "samples": []}
@@ -247,6 +247,8 @@ async def analyze_scenes(
         "visual_samples": visual_samples,
         "visual_analysis": visual_analysis,
         "vision_samples": vision_report.get("samples", []),
+        "vision_tracking": vision_report.get("tracking", "unavailable"),
+        "vision_track_count": vision_report.get("track_count", 0),
         "vision_analysis": vision_report.get("status", "unavailable"),
         "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
     }
@@ -450,7 +452,10 @@ def build_tiktok_cut_plan(
             if (not isinstance(detection, dict)
                     or detection.get("category") not in ("person", "vehicle", "object")
                     or not isinstance(detection.get("label"), str)
-                    or len(detection["label"]) > 32):
+                    or len(detection["label"]) > 32
+                    or detection.get("track_id") is not None
+                    and (not isinstance(detection.get("track_id"), str)
+                         or len(detection["track_id"]) > 16)):
                 raise ValueError("Ein erkanntes Objekt enthält ungültige Angaben.")
     vision_scores = _scene_vision_scores(usable, vision_samples)
     visual_scores = _visual_segment_scores(usable, checked_samples)
@@ -504,6 +509,7 @@ def build_tiktok_cut_plan(
             "vision_score": vision_scores.get(int(segment["index"]), {}).get("score", 0.0),
             "detected_categories": vision_scores.get(int(segment["index"]), {}).get("categories", {}),
             "detected_objects": vision_scores.get(int(segment["index"]), {}).get("labels", []),
+            "detected_tracks": vision_scores.get(int(segment["index"]), {}).get("tracks", []),
         })
         elapsed += clip_duration
     if selections:

@@ -130,13 +130,173 @@ def _scene_vision_scores(
                 category = detection["category"]
                 categories[category] += 1
                 labels.add(detection["label"])
+        tracks: dict[str, dict[str, Any]] = {}
+        for sample in matching:
+            for detection in sample["detections"]:
+                track_id = detection.get("track_id")
+                if not isinstance(track_id, str):
+                    continue
+                item = tracks.setdefault(track_id, {
+                    "track_id": track_id, "label": detection["label"],
+                    "category": detection["category"], "sample_count": 0,
+                })
+                item["sample_count"] += 1
         result[int(segment["index"])] = {
             "score": round(sum(scores) / len(scores), 3),
             "categories": categories,
             "labels": sorted(labels)[:12],
             "sample_count": len(matching),
+            "tracks": sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS],
         }
     return result
+
+
+# Tracking is deliberately conservative: IDs are temporary within one video only.
+MAX_TRACKS = 40
+MAX_TRACK_GAP_SECONDS = 120.0
+TRACK_MATCH_SCORE = 0.52
+CUT_MATCH_SCORE = 0.86
+
+
+def _box_geometry(box: list[float]) -> tuple[float, float, float]:
+    width = max(0.0, box[2] - box[0])
+    height = max(0.0, box[3] - box[1])
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, width * height)
+
+
+def _track_score(previous: dict[str, Any], detection: dict[str, Any], *,
+                 across_cut: bool) -> float | None:
+    if previous["label"] != detection["label"]:
+        return None
+    old_box, new_box = previous["box"], detection["box"]
+    overlap = _iou({"box": old_box}, {"box": new_box})
+    old_x, old_y, old_area = _box_geometry(old_box)
+    new_x, new_y, new_area = _box_geometry(new_box)
+    if old_area <= 0 or new_area <= 0:
+        return None
+    center_distance = math.hypot(old_x - new_x, old_y - new_y)
+    area_ratio = min(old_area, new_area) / max(old_area, new_area)
+    if across_cut:
+        # A cut changes viewpoint; only near-identical geometry is safe enough.
+        if overlap < 0.55 or center_distance > 0.06 or area_ratio < 0.70:
+            return None
+        return 0.70 * overlap + 0.20 * (1.0 - center_distance / 0.06) + 0.10 * area_ratio
+    if overlap < 0.10 and (center_distance > 0.08 or area_ratio < 0.50):
+        return None
+    return 0.65 * overlap + 0.25 * max(0.0, 1.0 - center_distance / 0.16) + 0.10 * area_ratio
+
+
+def _track_detections(
+    samples: list[dict[str, Any]],
+    scene_changes: list[float] | None = None,
+) -> list[dict[str, Any]]:
+    """Attach bounded per-video temporary IDs; ambiguous matches start a new track."""
+    if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
+        raise ValueError("Die Tracking-Bildmenge überschreitet das Limit.")
+    cuts = [] if scene_changes is None else scene_changes
+    if not isinstance(cuts, list) or len(cuts) > 100:
+        raise ValueError("Die Tracking-Szenenwechsel sind ungültig.")
+    checked_cuts: list[float] = []
+    previous_cut = -1.0
+    for value in cuts:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Ein Tracking-Szenenwechsel ist ungültig.")
+        value = float(value)
+        if not math.isfinite(value) or value <= previous_cut:
+            raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
+        checked_cuts.append(value)
+        previous_cut = value
+
+    ordered = sorted(samples, key=lambda item: float(item.get("timestamp_seconds", -1)))
+    timestamps = [float(item.get("timestamp_seconds", -1)) for item in ordered]
+    if any(not math.isfinite(value) or value < 0 for value in timestamps):
+        raise ValueError("Ein Tracking-Zeitstempel ist ungültig.")
+    if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
+        raise ValueError("Tracking-Zeitstempel müssen eindeutig und aufsteigend sein.")
+    gaps = [right - left for left, right in zip(timestamps, timestamps[1:])]
+    sample_gap = sorted(gaps)[len(gaps) // 2] if gaps else 1.0
+    max_gap = min(MAX_TRACK_GAP_SECONDS, max(2.0, sample_gap * 1.75))
+
+    active: list[dict[str, Any]] = []
+    next_id = 1
+    output: list[dict[str, Any]] = []
+    for sample in ordered:
+        timestamp = float(sample["timestamp_seconds"])
+        scene_number = sum(1 for cut in checked_cuts if cut <= timestamp)
+        detections = sample.get("detections", [])
+        if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
+            raise ValueError("Die Tracking-Trefferliste ist ungültig.")
+        active = [track for track in active
+                  if timestamp - track["last_timestamp"] <= max_gap]
+        candidates: list[tuple[float, int, int]] = []
+        for detection_index, detection in enumerate(detections):
+            if (not isinstance(detection, dict)
+                    or not isinstance(detection.get("label"), str)
+                    or not isinstance(detection.get("box"), list)
+                    or len(detection["box"]) != 4):
+                raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
+            box = detection["box"]
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(v) for v in box):
+                raise ValueError("Eine Tracking-Box enthält ungültige Koordinaten.")
+            if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+                raise ValueError("Eine Tracking-Box liegt außerhalb des Bildes.")
+            for track_index, track in enumerate(active):
+                gap = timestamp - track["last_timestamp"]
+                if gap < 0 or gap > max_gap:
+                    continue
+                across_cut = scene_number != track["scene_number"]
+                score = _track_score(track, detection, across_cut=across_cut)
+                threshold = CUT_MATCH_SCORE if across_cut else TRACK_MATCH_SCORE
+                if score is not None and score >= threshold:
+                    candidates.append((score, detection_index, track_index))
+
+        # Reject near-ties for either side instead of guessing an identity.
+        ranked_by_detection: dict[int, list[tuple[float, int]]] = {}
+        ranked_by_track: dict[int, list[tuple[float, int]]] = {}
+        for score, detection_index, track_index in candidates:
+            ranked_by_detection.setdefault(detection_index, []).append((score, track_index))
+            ranked_by_track.setdefault(track_index, []).append((score, detection_index))
+        safe_pairs: list[tuple[float, int, int]] = []
+        for score, detection_index, track_index in candidates:
+            det_rank = sorted(ranked_by_detection[detection_index], reverse=True)
+            track_rank = sorted(ranked_by_track[track_index], reverse=True)
+            det_clear = len(det_rank) == 1 or det_rank[0][0] - det_rank[1][0] >= 0.08
+            track_clear = len(track_rank) == 1 or track_rank[0][0] - track_rank[1][0] >= 0.08
+            if det_clear and track_clear:
+                safe_pairs.append((score, detection_index, track_index))
+        used_detections: set[int] = set()
+        used_tracks: set[int] = set()
+        assignments: dict[int, int] = {}
+        for _score, detection_index, track_index in sorted(safe_pairs, reverse=True):
+            if detection_index not in used_detections and track_index not in used_tracks:
+                assignments[detection_index] = track_index
+                used_detections.add(detection_index)
+                used_tracks.add(track_index)
+
+        tracked_detections: list[dict[str, Any]] = []
+        for detection_index, detection in enumerate(detections):
+            item = dict(detection)
+            if detection_index in assignments:
+                track = active[assignments[detection_index]]
+                item["track_id"] = track["track_id"]
+                track.update(box=list(detection["box"]), last_timestamp=timestamp,
+                             scene_number=scene_number,
+                             observations=track["observations"] + 1)
+            elif len(active) < MAX_TRACKS:
+                track_id = f"obj-{next_id:03d}"
+                next_id += 1
+                item["track_id"] = track_id
+                active.append({
+                    "track_id": track_id, "label": detection["label"],
+                    "box": list(detection["box"]), "last_timestamp": timestamp,
+                    "scene_number": scene_number, "observations": 1,
+                })
+            else:
+                item["track_id"] = None
+            tracked_detections.append(item)
+        output.append({**sample, "detections": tracked_detections})
+    return output
 
 
 async def _extract_frames(input_path: Path, duration: float, timeout: float) -> bytes:
@@ -201,7 +361,8 @@ def _load_session(model_path: Path, cpu_threads: int):
 
 
 def _infer_frames(raw_frames: bytes, duration: float, session: Any,
-                  input_name: str, output_name: str) -> list[dict[str, Any]]:
+                  input_name: str, output_name: str,
+                  scene_changes: list[float] | None = None) -> list[dict[str, Any]]:
     try:
         import numpy as np
     except ImportError as exc:
@@ -221,11 +382,12 @@ def _infer_frames(raw_frames: bytes, duration: float, session: Any,
             "detections": detections,
             "composition_score": composition,
         })
-    return samples
+    return _track_detections(samples, scene_changes)
 
 
 async def analyze_local_objects(
     input_path: str | Path, duration: float,
+    scene_changes: list[float] | None = None,
 ) -> dict[str, Any]:
     """Run optional local YOLOv8-COCO ONNX inference, or return an explicit fallback status."""
     configured = os.environ.get("MONSTER_VISION_MODEL", "").strip()
@@ -252,5 +414,10 @@ async def analyze_local_objects(
     session, input_name, output_name = _load_session(model, int(raw_threads))
     samples = await asyncio.to_thread(
         _infer_frames, frames, float(duration), session, input_name, output_name,
+        scene_changes,
     )
-    return {"status": "onnx_yolov8_coco", "samples": samples}
+    tracked_ids = {detection["track_id"] for sample in samples
+                   for detection in sample["detections"]
+                   if isinstance(detection.get("track_id"), str)}
+    return {"status": "onnx_yolov8_coco", "samples": samples,
+            "tracking": "conservative_iou", "track_count": len(tracked_ids)}

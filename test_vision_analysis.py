@@ -115,6 +115,75 @@ class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
                     await vision_analysis.analyze_local_objects("unused.mp4", 10.0)
 
 
+class VisionTrackingTests(unittest.TestCase):
+    def _detection(self, label="car", box=None):
+        return {"label": label, "category": "vehicle" if label == "car" else "object",
+                "confidence": 0.9, "box": box or [0.2, 0.2, 0.4, 0.5],
+                "composition_score": 0.8}
+
+    def test_keeps_temporary_id_for_same_object_between_samples(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection(box=[0.21, 0.2, 0.41, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        self.assertEqual(result[0]["detections"][0]["track_id"],
+                         result[1]["detections"][0]["track_id"])
+        self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
+
+    def test_does_not_merge_different_classes_or_separated_objects(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection("truck", [0.2, 0.2, 0.4, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        self.assertNotEqual(result[0]["detections"][0]["track_id"],
+                            result[1]["detections"][0]["track_id"])
+
+    def test_cross_scene_matching_requires_near_identical_geometry(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection(box=[0.205, 0.2, 0.405, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples, [0.5])
+        self.assertEqual(result[0]["detections"][0]["track_id"],
+                         result[1]["detections"][0]["track_id"])
+        changed_view = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection(box=[0.55, 0.2, 0.75, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(changed_view, [0.5])
+        self.assertNotEqual(result[0]["detections"][0]["track_id"],
+                            result[1]["detections"][0]["track_id"])
+
+    def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
+        first = {"timestamp_seconds": 0.0,
+                 "detections": [self._detection()]}
+        later = {"timestamp_seconds": 10.0,
+                 "detections": [self._detection()]}
+        result = vision_analysis._track_detections([first, later])
+        self.assertNotEqual(result[0]["detections"][0]["track_id"],
+                            result[1]["detections"][0]["track_id"])
+        many = {"timestamp_seconds": 0.0, "detections": [
+            self._detection(box=[i / 100, 0.2, i / 100 + 0.005, 0.21])
+            for i in range(20)
+        ]}
+        capped = vision_analysis._track_detections([many, {
+            "timestamp_seconds": 1.0,
+            "detections": [self._detection(box=[0.8, 0.8, 0.9, 0.9]) for _ in range(20)]
+        }])
+        ids = [d["track_id"] for d in capped[0]["detections"]]
+        self.assertLessEqual(len([value for value in ids if value]), vision_analysis.MAX_TRACKS)
+
+    def test_rejects_non_monotonic_scene_cuts(self):
+        with self.assertRaisesRegex(ValueError, "aufsteigend"):
+            vision_analysis._track_detections([], [2.0, 1.0])
+
+
 class VisionSceneAggregationTests(unittest.TestCase):
     def test_aggregates_object_categories_and_composition_per_scene(self):
         segments = [
