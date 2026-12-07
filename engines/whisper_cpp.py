@@ -270,6 +270,7 @@ async def transcribe_whisper_cpp(
             starts.append(cursor)
             cursor += stride
         merged: list[RecognizedWord] = []
+        merged_window_indices: list[int] = []
         for index, window_start in enumerate(starts):
             window_duration = min(window_seconds, source_duration - window_start)
             window_audio = Path(temp) / f"window-{index:03d}.wav"
@@ -304,10 +305,14 @@ async def transcribe_whisper_cpp(
                 shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
                 normalized = "".join(ch.casefold() for ch in shifted.text if ch.isalnum())
                 duplicate_idx = next((i for i, old in enumerate(merged)
-                    if normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
+                    if index > 0 and merged_window_indices[i] == index - 1
+                    and normalized and normalized == "".join(ch.casefold() for ch in old.text if ch.isalnum())
+                    and window_start - 0.7 <= old.start_seconds <= window_start + overlap_seconds + 0.7
+                    and window_start - 0.7 <= shifted.start_seconds <= window_start + overlap_seconds + 0.7
                     and abs(old.start_seconds - shifted.start_seconds) <= overlap_seconds + 0.7), None)
                 if duplicate_idx is None:
                     merged.append(shifted)
+                    merged_window_indices.append(index)
                 else:
                     old = merged[duplicate_idx]
                     # Prefer the recognition farther from a chunk edge, where context is fuller.
@@ -316,6 +321,7 @@ async def transcribe_whisper_cpp(
                     new_margin = min(word.start_seconds, window_duration - word.end_seconds)
                     if new_margin > old_margin:
                         merged[duplicate_idx] = shifted
+                        merged_window_indices[duplicate_idx] = index
             window_audio.unlink(missing_ok=True)
             json_path.unlink(missing_ok=True)
             if len(merged) > 500:
