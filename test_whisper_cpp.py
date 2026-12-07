@@ -18,6 +18,7 @@ class ExtractedPcmGuardTests(unittest.TestCase):
         pcm.__enter__.return_value.getsampwidth.return_value = width
         pcm.__enter__.return_value.getframerate.return_value = rate
         pcm.__enter__.return_value.getnframes.return_value = frames
+        pcm.__enter__.return_value.readframes.side_effect = lambda count: b'\\0' * (min(count, frames) * channels * width)
         return pcm
 
     def test_accepts_expected_mono_s16le_16khz_pcm_and_returns_duration(self):
@@ -51,7 +52,24 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, expected):
                         _validate_pcm_chunk(path, 2.0)
 
-    def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
+
+    def test_real_wav_truncated_payload_is_rejected_even_when_header_declares_full_frames(self):
+        import wave
+        from engines.whisper_cpp import _validate_extracted_pcm, _validate_pcm_chunk
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "truncated.wav"
+            with wave.open(str(path), "wb") as writer:
+                writer.setnchannels(1)
+                writer.setsampwidth(2)
+                writer.setframerate(16000)
+                writer.writeframes(b"\\0" * (16000 * 2))
+            # Keep the RIFF/data size fields intact; remove actual sample bytes.
+            path.write_bytes(path.read_bytes()[:-200])
+            with self.assertRaisesRegex(ValueError, "Payload unvollständig"):
+                _validate_extracted_pcm(path)
+            with self.assertRaisesRegex(ValueError, "Payload unvollständig"):
+                _validate_pcm_chunk(path, 1.0)
+\n    def test_rejects_wrong_pcm_layout_and_absolute_duration_overrun(self):
         from engines.whisper_cpp import _validate_extracted_pcm
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "audio.wav"

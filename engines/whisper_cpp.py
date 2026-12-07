@@ -137,6 +137,12 @@ def _validate_extracted_pcm(path: str | Path) -> float:
         raise ValueError("Extrahierte PCM-Datei ist nicht zugreifbar.") from exc
     if frame_count > 600 * 16000 or size > pcm_size_limit:
         raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
+    try:
+        payload = pcm.readframes(frame_count)
+    except (wave.Error, EOFError, OSError) as exc:
+        raise ValueError("PCM-WAV-Daten sind abgeschnitten oder beschädigt.") from exc
+    if len(payload) != frame_count * channels * sample_width:
+        raise ValueError("PCM-WAV-Daten sind abgeschnitten (Frame-Payload unvollständig).")
     return audio_duration
 
 
@@ -160,6 +166,12 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
         raise ValueError("FFmpeg-Chunk ist unerwartet abgeschnitten oder zu lang.")
     if frames > 120 * 16000 or Path(path).stat().st_size > 120 * 16000 * 2 + 65536:
         raise ValueError("FFmpeg-Chunk überschreitet das 120-s Ressourcenlimit.")
+    try:
+        payload = pcm.readframes(frames)
+    except (wave.Error, EOFError, OSError) as exc:
+        raise ValueError("PCM-Chunk-Daten sind abgeschnitten oder beschädigt.") from exc
+    if len(payload) != frames * channels * width:
+        raise ValueError("PCM-Chunk-Daten sind abgeschnitten (Frame-Payload unvollständig).")
     return actual
 
 
