@@ -232,12 +232,6 @@ async def analyze_scenes(
     except (OSError, RuntimeError):
         visual_samples = []
         visual_analysis = "unavailable"
-    from engines.vision_analysis import analyze_local_objects
-    try:
-        vision_report = await analyze_local_objects(source, duration)
-    except (ImportError, OSError, RuntimeError, ValueError):
-        # An absent optional runtime/model never blocks the established FFmpeg path.
-        vision_report = {"status": "unavailable", "samples": []}
     return {
         "duration_seconds": round(duration, 3),
         "threshold": float(threshold),
@@ -246,9 +240,7 @@ async def analyze_scenes(
         "black_intervals": _parse_black_intervals(log, duration),
         "visual_samples": visual_samples,
         "visual_analysis": visual_analysis,
-        "vision_samples": vision_report.get("samples", []),
-        "vision_analysis": vision_report.get("status", "unavailable"),
-        "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
+        "analysis": "ffmpeg_scene_score_blackdetect_and_signalstats",
     }
 
 
@@ -345,7 +337,6 @@ def build_tiktok_cut_plan(
     available_bytes: int | None = None,
     black_intervals: list[dict[str, float]] | None = None,
     visual_samples: list[dict[str, float]] | None = None,
-    vision_samples: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a bounded short-form edit with a transparent heuristic hook."""
     if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_TIKTOK_PLAN_SCENES:
@@ -428,39 +419,13 @@ def build_tiktok_cut_plan(
             raise ValueError("Ein visueller Messwert liegt außerhalb des gültigen Bereichs.")
         checked_samples.append({"timestamp_seconds": timestamp, "brightness": brightness,
                                  "saturation": saturation, "motion": motion})
-    from engines.vision_analysis import _scene_vision_scores
-    if vision_samples is None:
-        vision_samples = []
-    if not isinstance(vision_samples, list) or len(vision_samples) > 8:
-        raise ValueError("Die Objekt-Erkennungsergebnisse sind ungültig.")
-    for sample in vision_samples:
-        if (not isinstance(sample, dict)
-                or isinstance(sample.get("timestamp_seconds"), bool)
-                or not isinstance(sample.get("timestamp_seconds"), (int, float))
-                or not math.isfinite(sample["timestamp_seconds"])
-                or sample["timestamp_seconds"] < 0
-                or not isinstance(sample.get("composition_score"), (int, float))
-                or isinstance(sample.get("composition_score"), bool)
-                or not math.isfinite(sample["composition_score"])
-                or not 0 <= sample["composition_score"] <= 1
-                or not isinstance(sample.get("detections"), list)
-                or len(sample["detections"]) > 20):
-            raise ValueError("Ein Ergebnis der lokalen Objekterkennung ist ungültig.")
-        for detection in sample["detections"]:
-            if (not isinstance(detection, dict)
-                    or detection.get("category") not in ("person", "vehicle", "object")
-                    or not isinstance(detection.get("label"), str)
-                    or len(detection["label"]) > 32):
-                raise ValueError("Ein erkanntes Objekt enthält ungültige Angaben.")
-    vision_scores = _scene_vision_scores(usable, vision_samples)
     visual_scores = _visual_segment_scores(usable, checked_samples)
     hook_pool = list(enumerate(usable[:min(len(usable), max_scenes * 2)]))
     hook_position, hook_segment = min(
         hook_pool,
         key=lambda pair: (
-            -(0.55 * visual_scores.get(int(pair[1]["index"]), 0.0)
-              + 0.25 * vision_scores.get(int(pair[1]["index"]), {}).get("score", 0.0)
-              + 0.20 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
+            -(0.7 * visual_scores.get(int(pair[1]["index"]), 0.0)
+              + 0.3 * max(0.0, 1.0 - abs(float(pair[1]["duration_seconds"]) - 2.5) / 5.0)),
             pair[0],
         ),
     )
@@ -501,9 +466,6 @@ def build_tiktok_cut_plan(
                 3,
             ) if not selections else 0.0,
             "visual_score": visual_scores.get(int(segment["index"]), 0.0),
-            "vision_score": vision_scores.get(int(segment["index"]), {}).get("score", 0.0),
-            "detected_categories": vision_scores.get(int(segment["index"]), {}).get("categories", {}),
-            "detected_objects": vision_scores.get(int(segment["index"]), {}).get("labels", []),
         })
         elapsed += clip_duration
     if selections:
@@ -520,7 +482,7 @@ def build_tiktok_cut_plan(
         "max_scenes": max_scenes,
         "hook_scene": int(hook_segment["index"]),
         "excluded_black_scenes": excluded_black_scenes,
-        "hook_method": "FFmpeg-Bild-/Bewegungswerte, optional lokale Objekterkennung und Szenendauer",
+        "hook_method": "lokale Bild-/Bewegungswerte plus Szenendauer; Fallback auf Dauerheuristik",
         "transition_seconds": 0.18,
         "selections": selections,
         "note": (
@@ -618,7 +580,6 @@ async def create_scene_previews(
         available_bytes=available_bytes,
         black_intervals=report.get("black_intervals", []),
         visual_samples=report.get("visual_samples", []),
-        vision_samples=report.get("vision_samples", []),
     )
     return {
         "segments": segments,

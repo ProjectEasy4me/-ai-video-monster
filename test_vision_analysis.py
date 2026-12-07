@@ -6,14 +6,44 @@ from unittest.mock import AsyncMock, patch
 from engines import vision_analysis
 
 
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+        self.shape = (len(rows), len(rows[0]) if rows else 84)
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class _Plane:
+    def __init__(self, rows):
+        self.rows = rows
+        self.shape = (84, len(rows))
+
+    @property
+    def T(self):
+        return _Rows([[row[column] for row in self.rows] for column in range(84)])
+
+
+class _FakeTensor:
+    def __init__(self, rows, feature_count=84):
+        self.rows = rows
+        self.shape = (1, feature_count, len(rows))
+
+    def __getitem__(self, index):
+        if index != 0:
+            raise IndexError(index)
+        return _Plane(self.rows)
+
+
 class VisionDecoderTests(unittest.TestCase):
     def _output(self, rows):
-        import numpy as np
-        output = np.zeros((1, 84, len(rows)), dtype=np.float32)
-        for index, (class_id, confidence, x, y, width, height) in enumerate(rows):
-            output[0, :4, index] = [x, y, width, height]
-            output[0, 4 + class_id, index] = confidence
-        return output
+        values = []
+        for class_id, confidence, x, y, width, height in rows:
+            row = [x, y, width, height] + [0.0] * 80
+            row[4 + class_id] = confidence
+            values.append(row)
+        return _FakeTensor(values)
 
     def test_decodes_people_vehicles_and_other_objects(self):
         output = self._output([
@@ -29,9 +59,8 @@ class VisionDecoderTests(unittest.TestCase):
         self.assertTrue(all(0 <= item["composition_score"] <= 1 for item in result))
 
     def test_rejects_unsupported_model_output_shape(self):
-        import numpy as np
         with self.assertRaisesRegex(ValueError, "YOLOv8-COCO-80"):
-            vision_analysis._decode_yolov8(np.zeros((1, 85, 10), dtype=np.float32))
+            vision_analysis._decode_yolov8(_FakeTensor([], feature_count=85))
 
     def test_suppresses_duplicate_overlapping_boxes(self):
         result = vision_analysis._decode_yolov8(self._output([

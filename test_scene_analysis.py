@@ -141,7 +141,9 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "visual_samples": [{"timestamp_seconds": 1.0, "brightness": 110.0,
                                     "saturation": 50.0, "motion": 10.0}],
                 "visual_analysis": "ffmpeg_signalstats",
-                "analysis": "ffmpeg_scene_score_blackdetect_and_signalstats",
+                "vision_samples": [],
+                "vision_analysis": "disabled",
+                "analysis": "ffmpeg_scene_score_blackdetect_signalstats_optional_onnx_vision",
             })
             command = run.await_args.args[0]
             self.assertTrue(any("blackdetect=d=0.12:pix_th=0.10" in item for item in command))
