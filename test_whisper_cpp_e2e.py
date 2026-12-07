@@ -105,6 +105,33 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[-1].start_seconds, 107.5, delta=0.25)
         self.assertLessEqual(result.words[-1].end_seconds, 121.52)
 
+    async def test_chunking_uses_decoded_audio_duration_not_container_tail(self):
+        # A 3 s video with only 2 s of audio must not schedule an empty tail
+        # chunk based on container duration or emit timestamps past audio.
+        muxed = self.root / "video-longer-than-audio.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=10:d=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=2",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", str(muxed)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "assert d < 2.2, 'expected decoded audio shorter than video container'\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' audio','offsets':{'from':100,'to':400}}]}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            muxed, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        self.assertEqual([word.text for word in result.words], ["audio"])
+        self.assertLessEqual(result.words[-1].end_seconds, 2.05)
+
     async def test_chunk_planner_guarantees_contiguous_coverage_and_context(self):
         from engines.whisper_cpp import _plan_chunk_starts
         for duration in (121.5, 250.0, 254.0, 257.0, 600.0):
