@@ -42,6 +42,9 @@ def _category(class_id: int) -> str:
 
 def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> list[dict[str, Any]]:
     """Decode a single-image YOLOv8 COCO-80 output tensor (no objectness column)."""
+    if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+            or not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0):
+        raise ValueError("Die Detektions-Konfidenz muss endlich zwischen 0 und 1 liegen.")
     try:
         shape = tuple(int(value) for value in output.shape)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:

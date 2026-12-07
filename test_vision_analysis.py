@@ -72,6 +72,11 @@ class VisionDecoderTests(unittest.TestCase):
         ]))
         self.assertEqual(len(result), 1)
 
+    def test_decoder_rejects_invalid_confidence_threshold(self):
+        for threshold in (True, -0.01, 1.01, float("nan"), float("inf"), "0.5", None):
+            with self.subTest(threshold=threshold), self.assertRaisesRegex(ValueError, "Konfidenz"):
+                vision_analysis._decode_yolov8(self._output([]), confidence=threshold)
+
     def test_caps_detections_and_ignores_invalid_confidence(self):
         rows = [(0, 0.9, 160, 160, 20, 20) for _ in range(25)]
         rows.append((1, float("nan"), 100, 100, 30, 30))
