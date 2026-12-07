@@ -161,6 +161,19 @@ class WordAlignmentTests(unittest.TestCase):
                     write_word_vtt([word], target)
             self.assertFalse(target.exists())
 
+    def test_vtt_extreme_integer_timestamps_and_confidence_fail_as_value_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "huge.vtt"
+            huge = 10 ** 1000
+            for word in (
+                RecognizedWord("huge-start", huge, huge + 1),
+                RecognizedWord("huge-end", 0.1, huge),
+                RecognizedWord("huge-confidence", 0.1, 0.2, huge),
+            ):
+                with self.subTest(word=word.text), self.assertRaises(ValueError):
+                    write_word_vtt([word], target)
+            self.assertFalse(target.exists())
+
     def test_rejects_non_vtt_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "captions.srt"

@@ -338,24 +338,27 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
         if not isinstance(word.text, str):
             raise ValueError("Der erkannte Worttext muss eine Zeichenkette sein.")
         numeric_values = (word.start_seconds, word.end_seconds)
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            for value in numeric_values
-        ):
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               for value in numeric_values):
             raise ValueError("Die Wortzeitmarken müssen endliche Zahlen sein.")
-        if word.probability is not None and (
-            isinstance(word.probability, bool)
-            or not isinstance(word.probability, (int, float))
-            or not math.isfinite(word.probability)
-            or not 0.0 <= word.probability <= 1.0
-        ):
-            raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
+        try:
+            start_seconds, end_seconds = (float(value) for value in numeric_values)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Die Wortzeitmarken müssen endliche Zahlen sein.") from exc
+        if not math.isfinite(start_seconds) or not math.isfinite(end_seconds):
+            raise ValueError("Die Wortzeitmarken müssen endliche Zahlen sein.")
+        if word.probability is not None:
+            probability = word.probability
+            if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+                raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
+            try:
+                probability = float(probability)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.") from exc
+            if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
+                raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
         if count >= MAX_ALIGNMENT_WORDS:
             raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
-        start_seconds = float(word.start_seconds)
-        end_seconds = float(word.end_seconds)
         if (
             start_seconds < 0
             or end_seconds <= start_seconds
