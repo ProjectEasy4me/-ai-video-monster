@@ -724,7 +724,8 @@ async def analyze_local_objects(
     return {"status": "onnx_yolov8_coco", "samples": samples,
             "tracking": "conservative_iou", "track_count": len(tracked_ids),
             "tracking_preview": preview,
-            "scene_transition_candidates": _scene_transition_candidates(samples, scene_changes)}
+            "scene_transition_candidates": _scene_transition_candidates(samples, scene_changes),
+            "track_switch_diagnostics": _track_switch_diagnostics(samples, scene_changes)}
 
 def _track_switch_diagnostics(
     samples: list[dict[str, Any]],
