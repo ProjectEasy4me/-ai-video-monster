@@ -276,14 +276,18 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         current_text, current_start, current_end = "", None, 0.0
 
     for segment in segments:
-        tokens = segment.get("tokens", []) if isinstance(segment, dict) else []
+        if not isinstance(segment, dict):
+            raise ValueError("whisper.cpp Segment ist ungültig.")
+        tokens = segment.get("tokens", [])
         if not isinstance(tokens, list):
             raise ValueError("whisper.cpp Tokenliste ist ungültig.")
         for token in tokens:
             if not isinstance(token, dict):
-                continue
+                raise ValueError("whisper.cpp Token-Eintrag ist ungültig.")
             token_text = token.get("text")
-            if not isinstance(token_text, str) or not token_text or token_text.strip().startswith("[_"):
+            if not isinstance(token_text, str):
+                raise ValueError("whisper.cpp Token enthält keinen gültigen Text.")
+            if not token_text or token_text.strip().startswith("[_"):
                 continue
             # Whisper token strings preserve leading spaces as word boundaries.
             boundary = token_text[:1].isspace()

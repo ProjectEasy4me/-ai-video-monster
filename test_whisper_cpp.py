@@ -168,6 +168,16 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "JSON"):
             parse_whisper_cpp_full_json("{oops", "en")
 
+    def test_cli_json_rejects_malformed_segments_and_token_entries(self):
+        malformed_payloads = (
+            {"transcription": [None]},
+            {"transcription": [{"tokens": [None]}]},
+            {"transcription": [{"tokens": [{"text": None}]}]},
+        )
+        for payload in malformed_payloads:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "whisper.cpp"):
+                parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
 
     async def test_cancellation_kills_and_reaps_running_child(self):
         process = await asyncio.create_subprocess_exec(
