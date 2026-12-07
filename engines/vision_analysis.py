@@ -231,22 +231,51 @@ def _tracking_preview(
             raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
         checked_cuts.append(float(cut))
         previous_cut = float(cut)
+    checked_samples = []
+    seen_timestamps = set()
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError("Tracking-Samples müssen Objekte sein.")
+        raw_timestamp = sample.get("timestamp_seconds")
+        if (isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float))
+                or not math.isfinite(raw_timestamp) or raw_timestamp < 0):
+            raise ValueError("Tracking-Zeitstempel müssen endlich und nichtnegativ sein.")
+        timestamp = float(raw_timestamp)
+        if timestamp in seen_timestamps:
+            raise ValueError("Tracking-Zeitstempel dürfen nicht doppelt vorkommen.")
+        seen_timestamps.add(timestamp)
+        checked_samples.append((timestamp, sample))
     frames, tracks = [], {}
     previous_timestamp = -1.0
-    for sample in sorted(samples, key=lambda item: float(item["timestamp_seconds"])):
-        timestamp = float(sample["timestamp_seconds"])
+    for timestamp, sample in sorted(checked_samples, key=lambda item: item[0]):
         detections = sample.get("detections", [])
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Vorschau enthält zu viele Treffer.")
         frame_items = []
         for detection in detections:
+            if not isinstance(detection, dict):
+                raise ValueError("Tracking-Detections müssen Objekte sein.")
             track_id, box = detection.get("track_id"), detection.get("box")
             if not isinstance(track_id, str) or not isinstance(box, list) or len(box) != 4:
                 continue
+            if any(isinstance(value, bool) or not isinstance(value, (int, float))
+                   or not math.isfinite(value) for value in box):
+                raise ValueError("Tracking-Box muss aus endlichen Zahlen bestehen.")
+            if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+                raise ValueError("Tracking-Box muss gültig im normalisierten Bild liegen.")
             velocity = detection.get("velocity", [0.0, 0.0])
-            speed = float(detection.get("speed", 0.0))
-            if len(velocity) != 2 or not all(math.isfinite(float(x)) for x in (*box, *velocity, speed)):
-                continue
+            raw_speed = detection.get("speed", 0.0)
+            if (not isinstance(velocity, list) or len(velocity) != 2
+                    or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                           or not math.isfinite(value) for value in velocity)
+                    or isinstance(raw_speed, bool) or not isinstance(raw_speed, (int, float))
+                    or not math.isfinite(raw_speed) or raw_speed < 0):
+                raise ValueError("Tracking-Bewegungswerte müssen endlich und gültig sein.")
+            speed = float(raw_speed)
+            raw_confidence = detection.get("confidence", 0.0)
+            if (isinstance(raw_confidence, bool) or not isinstance(raw_confidence, (int, float))
+                    or not math.isfinite(raw_confidence) or not 0 <= raw_confidence <= 1):
+                raise ValueError("Tracking-Konfidenz muss zwischen 0 und 1 liegen.")
             center = [(float(box[0]) + float(box[2])) / 2,
                       (float(box[1]) + float(box[3])) / 2]
             point = {"timestamp_seconds": round(timestamp, 3),

@@ -230,6 +230,36 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(preview["frames"][1]["detections"][0]["speed"],
                          preview["tracks"][0]["trajectory"][1]["speed"])
 
+    def test_tracking_preview_rejects_invalid_timestamps_and_duplicates(self):
+        for timestamp in (True, -0.1, float("nan"), float("inf"), "1"):
+            with self.subTest(timestamp=timestamp), self.assertRaisesRegex(ValueError, "Zeitstempel"):
+                vision_analysis._tracking_preview([{"timestamp_seconds": timestamp, "detections": []}])
+        samples = [{"timestamp_seconds": 1.0, "detections": []},
+                   {"timestamp_seconds": 1.0, "detections": []}]
+        with self.assertRaisesRegex(ValueError, "doppelt"):
+            vision_analysis._tracking_preview(samples)
+
+    def test_tracking_preview_rejects_out_of_frame_and_nonfinite_boxes(self):
+        for box in ([0.2, 0.2, 1.1, 0.5], [0.4, 0.2, 0.3, 0.5],
+                    [0.2, 0.2, float("nan"), 0.5]):
+            with self.subTest(box=box), self.assertRaisesRegex(ValueError, "Tracking-Box"):
+                preview_sample = [{"timestamp_seconds": 0.0, "detections": [{
+                    "track_id": "obj-001", "box": box, "velocity": [0.0, 0.0], "speed": 0.0,
+                    "confidence": 0.9}]}]
+                vision_analysis._tracking_preview(preview_sample)
+
+    def test_tracking_preview_rejects_invalid_motion_and_confidence(self):
+        base = {"track_id": "obj-001", "box": [0.1, 0.1, 0.2, 0.2],
+                "velocity": [0.0, 0.0], "speed": 0.0, "confidence": 0.9}
+        for field, value, message in (("speed", float("inf"), "Bewegungswerte"),
+                                      ("velocity", [True, 0.0], "Bewegungswerte"),
+                                      ("confidence", float("nan"), "Konfidenz"),
+                                      ("confidence", 1.1, "Konfidenz")):
+            detection = dict(base, **{field: value})
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
+                vision_analysis._tracking_preview([{"timestamp_seconds": 0.0,
+                                                   "detections": [detection]}])
+
     def test_tracking_preview_marks_scene_cut_and_starts_a_new_temporary_id(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection()]},
