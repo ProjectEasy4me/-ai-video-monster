@@ -103,7 +103,7 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                 "analysis": "ffmpeg_scene_score_and_blackdetect",
             })
             command = run.await_args.args[0]
-            self.assertIn("blackdetect=d=0.12:pix_th=0.10", command)
+            self.assertTrue(any("blackdetect=d=0.12:pix_th=0.10" in item for item in command))
             self.assertIn("select='gt(scene,0.400)',showinfo", command)
             self.assertIn("100", command)
 
