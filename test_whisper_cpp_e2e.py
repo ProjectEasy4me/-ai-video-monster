@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from engines.whisper_cpp import transcribe_whisper_cpp
+from engines.speech_alignment import write_word_vtt
+from engines import scene_analysis
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg/FFprobe required")
@@ -74,6 +76,33 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([w.text for w in result.words], ["seam"])
         self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
         self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
+
+    async def test_local_word_alignment_flows_into_real_tiktok_karaoke_render(self):
+        # End-to-end seam: FFmpeg source -> whisper.cpp-compatible local CLI
+        # JSON -> word-level WebVTT -> actual TikTok renderer + FFprobe.
+        aligned = await transcribe_whisper_cpp(
+            self.video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        captions = self.root / "recognized-words.vtt"
+        write_word_vtt(aligned.words, captions)
+        plan = scene_analysis.build_tiktok_cut_plan(
+            scene_analysis.build_scene_segments(2.0, []),
+            max_scenes=1, target_duration_seconds=5.0, resolution="720p",
+        )
+        output = self.root / "aligned-tiktok.mp4"
+        rendered = await scene_analysis.export_tiktok_video(
+            self.video, plan, output, subtitle_path=captions,
+            subtitle_format="vtt", subtitle_language="en",
+            subtitle_animation="word-pop", karaoke=True,
+        )
+        self.assertTrue(output.is_file())
+        self.assertEqual((rendered["width"], rendered["height"]), (720, 1280))
+        metadata = await scene_analysis.probe_video(output)
+        self.assertEqual(
+            len([s for s in metadata["streams"] if s.get("codec_type") == "video"]), 1
+        )
+        self.assertFalse(list(self.root.glob("*.subtitles.ass")))
 
     async def test_rejects_token_times_beyond_ffprobe_duration(self):
         script = self.cli.read_text(encoding="utf-8").replace("'to':800", "'to':9000")
