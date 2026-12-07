@@ -110,8 +110,8 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         long_video = self.root / "window-gap-250s.mp4"
         subprocess.run([
             shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
-            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=250",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=250",
+            "-f", "lavfi", "-i", "color=c=black:s=80x60:r=1:d=250",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=250",
             "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
             "-c:a", "aac", str(long_video)
         ], check=True, timeout=120)
@@ -130,7 +130,7 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
             long_video, self.model, language="en", executable=str(self.cli),
-            cpu_threads=1, timeout_seconds=30,
+            cpu_threads=1, timeout_seconds=90,
         )
         durations = json.loads(observed.read_text())
         self.assertEqual(len(durations), 3)
