@@ -266,6 +266,32 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             await status_message.edit_text(formatted)
 
+            timeline = assets.get("tracking_timeline_preview", {})
+            timeline_path = timeline.get("path") if timeline.get("status") == "rendered" else None
+            if isinstance(timeline_path, str):
+                timeline_file = Path(timeline_path)
+                if timeline_file.is_file() and not timeline_file.is_symlink():
+                    try:
+                        with open(timeline_file, "rb") as tracking_video:
+                            await context.bot.send_video(
+                                chat_id=message.chat_id,
+                                video=tracking_video,
+                                supports_streaming=True,
+                                caption=(
+                                    "📍 Zeitliche Tracking-Vorschau · Boxen, temporäre IDs und "
+                                    "Geschwindigkeitsverlauf. IDs sind geometrische Kurzzeit-Zuordnungen, "
+                                    "keine bestätigten Objektidentitäten."
+                                ),
+                            )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        logger.exception("Zeitliche Tracking-Vorschau konnte nicht zugestellt werden")
+                        await message.reply_text(
+                            "Die zeitliche Tracking-Vorschau konnte nicht gesendet werden; "
+                            "Szenenbilder und Schnittplan bleiben verfügbar."
+                        )
+
             previews = assets["previews"]
             for offset in range(0, len(previews), 10):
                 batch = previews[offset:offset + 10]

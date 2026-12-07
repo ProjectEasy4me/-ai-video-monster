@@ -32,6 +32,8 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "clip.mp4"
             source.write_bytes(b"fixture")
+            timeline = Path(directory) / "tracking_timeline.mp4"
+            timeline.write_bytes(b"timeline-preview")
             message = FakeMessage()
             update = SimpleNamespace(effective_message=message)
             context = SimpleNamespace(
@@ -60,7 +62,12 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(bot, "analyze_scenes", new=AsyncMock(return_value=report)) as analyze, \
                  patch.object(
                      bot, "create_scene_previews",
-                     new=AsyncMock(return_value={"previews": [], "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 1.0, "duration_seconds": 1.0}], "tiktok_plan": plan}),
+                     new=AsyncMock(return_value={
+                         "previews": [],
+                         "segments": [{"index": 1, "start_seconds": 0.0, "end_seconds": 1.0, "duration_seconds": 1.0}],
+                         "tracking_timeline_preview": {"status": "rendered", "path": str(timeline)},
+                         "tiktok_plan": plan,
+                     }),
                  ) as create_previews, \
                  patch.object(bot, "format_tiktok_cut_plan", return_value="TikTok-Schnittplan"), \
                  patch.object(
@@ -84,7 +91,8 @@ class SceneAnalysisCommandTests(unittest.IsolatedAsyncioTestCase):
             context.bot.send_photo.assert_not_awaited()
             context.bot.send_media_group.assert_not_awaited()
             export.assert_awaited_once()
-            context.bot.send_video.assert_awaited_once()
+            self.assertEqual(context.bot.send_video.await_count, 2)
+            self.assertIn("Zeitliche Tracking-Vorschau", context.bot.send_video.await_args_list[0].kwargs["caption"])
 
     async def test_accepts_custom_threshold_with_german_decimal_separator(self):
         with tempfile.TemporaryDirectory() as directory:
