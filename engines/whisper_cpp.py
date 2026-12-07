@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import unicodedata
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -294,10 +295,13 @@ async def transcribe_whisper_cpp(
         )
         if extract.returncode:
             raise RuntimeError("FFmpeg konnte Audio nicht extrahieren: " + err.decode("utf-8", "replace")[-1200:])
-        if not audio.is_file() or audio.stat().st_size > 256 * 1024**2:
-            raise ValueError("Extrahiertes Audio fehlt oder überschreitet 256 MiB.")
+        if not audio.is_file():
+            raise ValueError("FFmpeg erzeugte keine PCM-Audiodatei.")
 
-        # Probe first; sequential bounded windows keep CLI working set modest.
+        # Probe container duration for final timestamp bounds. Chunk planning
+        # below deliberately uses the decoded PCM duration: video-only tails,
+        # missing audio streams, and muxed A/V duration mismatches must not
+        # create empty inference chunks or silently truncate speech.
         probe = await asyncio.create_subprocess_exec(
             ffprobe, "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(source),
@@ -315,8 +319,26 @@ async def transcribe_whisper_cpp(
         if not math.isfinite(source_duration) or not 0 < source_duration <= 600:
             raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
 
+        try:
+            with wave.open(str(audio), "rb") as pcm:
+                channels, sample_width, sample_rate = (
+                    pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
+                )
+                frame_count = pcm.getnframes()
+                audio_duration = frame_count / sample_rate if sample_rate else 0.0
+        except (wave.Error, EOFError) as exc:
+            raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
+        if channels != 1 or sample_width != 2 or sample_rate != 16000:
+            raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
+        if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.5:
+            raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
+        # 16 kHz * 2 bytes * mono; allow only a small RIFF/header margin.
+        pcm_size_limit = int(audio_duration * 32000) + 65536
+        if audio.stat().st_size > pcm_size_limit:
+            raise ValueError("Extrahiertes PCM überschreitet das erwartete Größenbudget.")
+
         window_seconds, overlap_seconds = 120.0, 2.0
-        starts = _plan_chunk_starts(source_duration, window_seconds=window_seconds,
+        starts = _plan_chunk_starts(audio_duration, window_seconds=window_seconds,
             overlap_seconds=overlap_seconds, minimum_final_window=15.0)
         merged: list[RecognizedWord] = []
         merged_window_indices: list[int] = []
