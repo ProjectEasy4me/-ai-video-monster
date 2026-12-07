@@ -105,40 +105,21 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[-1].start_seconds, 107.5, delta=0.25)
         self.assertLessEqual(result.words[-1].end_seconds, 121.52)
 
-    async def test_final_window_shift_does_not_leave_audio_gap(self):
-        # 250 s creates windows [0,118], [118,236], [235,250].
-        long_video = self.root / "window-gap-250s.mp4"
-        subprocess.run([
-            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
-            "-f", "lavfi", "-i", "color=c=black:s=80x60:r=1:d=250",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=250",
-            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", str(long_video)
-        ], check=True, timeout=120)
-        observed = self.root / "chunk-durations.json"
-        self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,subprocess,sys\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
-            "out=pathlib.Path(%r); old=json.loads(out.read_text()) if out.exists() else []\\n"
-            "old.append(round(d,2)); out.write_text(json.dumps(old))\\n"
-            "tok={'text':' window','offsets':{'from':1000,'to':1300}}\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[tok]}]}))\\n"
-            % str(observed)
-        , encoding="utf-8")
-        self.cli.chmod(0o755)
-        result = await transcribe_whisper_cpp(
-            long_video, self.model, language="en", executable=str(self.cli),
-            cpu_threads=1, timeout_seconds=90,
-        )
-        durations = json.loads(observed.read_text())
-        self.assertEqual(len(durations), 3)
-        self.assertAlmostEqual(durations[0], 120, delta=0.25)
-        self.assertAlmostEqual(durations[1], 120, delta=0.25)
-        self.assertGreaterEqual(durations[2], 15)
-        self.assertAlmostEqual(durations[2], 15, delta=0.25)
-        self.assertEqual(len(result.words), 3)
+    async def test_chunk_planner_guarantees_contiguous_coverage_and_context(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        for duration in (121.5, 250.0, 254.0, 257.0, 600.0):
+            starts = _plan_chunk_starts(duration)
+            self.assertEqual(starts[0], 0.0)
+            for left, right in zip(starts, starts[1:]):
+                self.assertGreater(right, left)
+                self.assertLessEqual(right, left + 120.0)
+            self.assertGreaterEqual(duration - starts[-1], 15.0 - 1e-9)
+            self.assertLessEqual(duration - starts[-1], 120.0)
+        # Regression: naïve tail shifting at 254 s started at 239 s,
+        # leaving one second uncovered after the preceding [118, 238] window.
+        starts = _plan_chunk_starts(254.0)
+        self.assertLessEqual(starts[-1], starts[-2] + 120.0)
+        self.assertAlmostEqual(starts[-1], 238.0)
 
     async def test_cancel_during_inference_reaps_cli_and_removes_temp_workspace(self):
         import os
