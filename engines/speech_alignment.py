@@ -257,26 +257,35 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
     for word in words:
         if not isinstance(word.text, str):
             raise ValueError("Der erkannte Worttext muss eine Zeichenkette sein.")
+        numeric_values = (word.start_seconds, word.end_seconds)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in numeric_values
+        ):
+            raise ValueError("Die Wortzeitmarken müssen endliche Zahlen sein.")
         if word.probability is not None and (
             isinstance(word.probability, bool)
+            or not isinstance(word.probability, (int, float))
             or not math.isfinite(word.probability)
             or not 0.0 <= word.probability <= 1.0
         ):
             raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
         if count >= MAX_ALIGNMENT_WORDS:
             raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
+        start_seconds = float(word.start_seconds)
+        end_seconds = float(word.end_seconds)
         if (
-            not math.isfinite(word.start_seconds)
-            or not math.isfinite(word.end_seconds)
-            or word.start_seconds < 0
-            or word.end_seconds <= word.start_seconds
-            or word.start_seconds < previous_end - 0.08
+            start_seconds < 0
+            or end_seconds <= start_seconds
+            or start_seconds < previous_end - 0.08
         ):
             raise ValueError("Die Wortzeitmarken sind ungültig oder überlappen.")
         # Whisper can produce tiny boundary overlaps. Clip only this small
         # numerical overlap; larger overlaps are rejected rather than guessed.
-        start_ms = round(max(word.start_seconds, previous_end) * 1000)
-        end_ms = round(word.end_seconds * 1000)
+        start_ms = round(max(start_seconds, previous_end) * 1000)
+        end_ms = round(end_seconds * 1000)
         if end_ms <= start_ms:
             continue
         def stamp(ms: int) -> str:
@@ -288,7 +297,7 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
         if not safe_text or len(safe_text) > 120:
             raise ValueError("Ein erkanntes Wort ist leer oder zu lang.")
         rows.extend([f"{stamp(start_ms)} --> {stamp(end_ms)}", safe_text, ""])
-        previous_end = word.end_seconds
+        previous_end = end_seconds
         count += 1
     if not count:
         raise ValueError("Es gibt keine Wortzeitmarken zum Exportieren.")
