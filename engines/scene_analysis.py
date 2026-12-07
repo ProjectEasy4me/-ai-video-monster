@@ -64,7 +64,8 @@ def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float 
             continue
         start = max(0.0, min(duration_value, start))
         end = max(0.0, min(duration_value, end))
-        if end > start and reported_duration >= float(minimum_seconds):
+        if (end > start and reported_duration >= float(minimum_seconds)
+                and end - start >= float(minimum_seconds)):
             intervals.append((start, end))
     merged: list[list[float]] = []
     for start, end in sorted(intervals):

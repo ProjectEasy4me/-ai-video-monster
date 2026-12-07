@@ -20,6 +20,12 @@ class BlackIntervalTests(unittest.TestCase):
             {"start_seconds": 8.0, "end_seconds": 10.0},
         ])
 
+    def test_rejects_interval_when_reported_duration_exceeds_clamped_span(self):
+        # A malformed log may claim a long interval although its clamped endpoints
+        # cover only 50 ms; use the actual interval as well as FFmpeg's duration.
+        log = "black_start:-0.05 black_end:0.05 black_duration:1.0"
+        self.assertEqual(scene_analysis._parse_black_intervals(log, 10.0), [])
+
     def test_rejects_invalid_duration(self):
         for value in (True, 0, float("nan"), float("inf")):
             with self.subTest(value=value), self.assertRaises(ValueError):
