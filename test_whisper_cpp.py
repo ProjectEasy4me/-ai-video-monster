@@ -18,7 +18,7 @@ class ExtractedPcmGuardTests(unittest.TestCase):
         pcm.__enter__.return_value.getsampwidth.return_value = width
         pcm.__enter__.return_value.getframerate.return_value = rate
         pcm.__enter__.return_value.getnframes.return_value = frames
-        pcm.__enter__.return_value.readframes.side_effect = lambda count: b'\\0' * (min(count, frames) * channels * width)
+        pcm.__enter__.return_value.readframes.side_effect = lambda count: bytes(min(count, frames) * channels * width)
         return pcm
 
     def test_accepts_expected_mono_s16le_16khz_pcm_and_returns_duration(self):
