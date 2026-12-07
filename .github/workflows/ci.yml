@@ -35,7 +35,20 @@ jobs:
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo timeout 180s apt-get update -qq
+            set +e
             sudo timeout 180s apt-get install -y --no-install-recommends ffmpeg
+            install_status=$?
+            set -e
+            # apt/dpkg can finish installing the binaries but exceed timeout
+            # during package-trigger cleanup; trust verified tools, not its
+            # final status, while still failing if either executable is absent.
+            if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+              echo "FFmpeg installation failed (apt exit $install_status) and tools are unavailable." >&2
+              exit "$install_status"
+            fi
+            if [ "$install_status" -ne 0 ]; then
+              echo "apt returned $install_status after installing FFmpeg; verified binaries are present."
+            fi
           fi
           ffmpeg -version
           ffprobe -version
