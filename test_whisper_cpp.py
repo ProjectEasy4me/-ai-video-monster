@@ -240,9 +240,15 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
                 parse_whisper_cpp_full_json(payload, "en")
 
     def test_rejects_deeply_nested_json_with_controlled_value_error(self):
-        payload = "[" * 2000 + "0" + "]" * 2000
-        with self.assertRaisesRegex(ValueError, "gültiges JSON"):
-            parse_whisper_cpp_full_json(payload, "en")
+        # Both array nesting and object nesting can make json.loads recurse
+        # beyond Python's parser stack; neither may leak RecursionError.
+        payloads = (
+            "[" * 2000 + "0" + "]" * 2000,
+            '{"k":' * 2000 + "0" + "}" * 2000,
+        )
+        for payload in payloads:
+            with self.subTest(nesting=payload[:5]), self.assertRaisesRegex(ValueError, "gültiges JSON"):
+                parse_whisper_cpp_full_json(payload, "en")
 
     def test_rejects_missing_or_invalid_token_timestamps(self):
         with self.assertRaisesRegex(ValueError, "Zeitmarken"):
