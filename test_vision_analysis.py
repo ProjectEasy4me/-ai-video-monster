@@ -554,6 +554,13 @@ class VisionSceneAggregationTests(unittest.TestCase):
             with self.subTest(segments=segments), self.assertRaisesRegex(ValueError, "überlappen"):
                 vision_analysis._scene_vision_scores(segments, [])
 
+    def test_rejects_sample_detection_list_over_configured_limit(self):
+        sample = {"timestamp_seconds": 1.0, "composition_score": 0.7,
+                  "detections": [None] * (vision_analysis.MAX_DETECTIONS + 1)}
+        segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0}]
+        with self.assertRaisesRegex(ValueError, "Detektionslimit"):
+            vision_analysis._scene_vision_scores(segments, [sample])
+
     def test_rejects_duplicate_sample_timestamps_and_nonfinite_composition(self):
         base = {"timestamp_seconds": 1.0, "composition_score": 0.7, "detections": []}
         segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0}]
