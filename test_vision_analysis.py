@@ -538,6 +538,34 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(result["high_confidence_detections"], 1)
         self.assertEqual(result["uncertain_detections"], 4)
 
+    def test_scene_aggregation_handles_overflowing_confidence_and_speed(self):
+        segments = [{"index": 9, "start_seconds": 0.0, "end_seconds": 3.0}]
+        huge = 10 ** 1000
+        confidence_result = vision_analysis._scene_vision_scores(segments, [{
+            "timestamp_seconds": 1.0, "composition_score": 0.5,
+            "detections": [{
+                "category": "vehicle", "label": "car", "track_id": "obj-001",
+                "tracking_status": "matched", "confidence": huge, "speed": 0.2,
+            }],
+        }])[9]
+        self.assertEqual(confidence_result["uncertain_detections"], 1)
+        self.assertEqual(confidence_result["confidence_sample_count"], 0)
+        self.assertEqual(confidence_result["tracking_reliability"], 0.0)
+        self.assertEqual(confidence_result["tracks"], [])
+
+        speed_result = vision_analysis._scene_vision_scores(segments, [{
+            "timestamp_seconds": 1.0, "composition_score": 0.5,
+            "detections": [{
+                "category": "vehicle", "label": "car", "track_id": "obj-002",
+                "tracking_status": "matched", "confidence": 0.9, "speed": huge,
+            }],
+        }])[9]
+        self.assertEqual(speed_result["uncertain_detections"], 0)
+        self.assertEqual(speed_result["confidence_sample_count"], 1)
+        self.assertEqual(speed_result["average_track_speed"], 0.0)
+        self.assertEqual(speed_result["tracks"][0]["average_speed"], 0.0)
+
+
 class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
     def _sample(self, timestamp, box, track_id="track-a", label="car"):
         return {"timestamp_seconds": timestamp, "detections": [
