@@ -966,6 +966,11 @@ def _track_switch_diagnostics(
         raise ValueError("Switch-Zeitstempel müssen eindeutig sein.")
     if checked_cuts and times and checked_cuts[-1] > times[-1]:
         raise ValueError("Ein Switch-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
+    if checked_cuts and times and checked_cuts[0] <= times[0]:
+        # A cut at/before the first sampled instant cannot be verified as a
+        # transition within this sampled timeline; caller should pass only cuts
+        # represented by a subsequent sample boundary.
+        raise ValueError("Ein Switch-Szenenwechsel muss nach dem ersten Bildzeitstempel liegen.")
     events: list[dict[str, Any]] = []
     history: dict[str, tuple[float, str, list[float], int]] = {}
     for timestamp, sample in ordered:
