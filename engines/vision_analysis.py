@@ -511,8 +511,33 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
                     if old.get("label")!=new.get("label") or not isinstance(old.get("track_id"),str) or not isinstance(new.get("track_id"),str): continue
                     ab,bb=old.get("box"),new.get("box")
                     if not isinstance(ab,list) or not isinstance(bb,list) or len(ab)!=4 or len(bb)!=4: continue
-                    if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in ab+bb): continue
-                    if not (0<=ab[0]<ab[2]<=1 and 0<=ab[1]<ab[3]<=1 and 0<=bb[0]<bb[2]<=1 and 0<=bb[1]<bb[3]<=1): continue
+                    # Normalize numeric inputs first: math.isfinite on enormous
+                    # Python integers may overflow during float conversion.
+                    boxes=[]
+                    malformed=False
+                    for raw_box in (ab,bb):
+                        normalized=[]
+                        for value in raw_box:
+                            if isinstance(value,bool) or not isinstance(value,(int,float)):
+                                malformed=True
+                                break
+                            try:
+                                value=float(value)
+                            except (OverflowError,TypeError,ValueError):
+                                malformed=True
+                                break
+                            if not math.isfinite(value):
+                                malformed=True
+                                break
+                            normalized.append(value)
+                        if malformed:
+                            break
+                        if not (0<=normalized[0]<normalized[2]<=1 and 0<=normalized[1]<normalized[3]<=1):
+                            malformed=True
+                            break
+                        boxes.append(normalized)
+                    if malformed: continue
+                    ab,bb=boxes
                     ax,ay,aw,ah,aa=_box_geometry(ab); bx,by,bw,bh,ba=_box_geometry(bb)
                     dist=math.hypot(ax-bx,ay-by); ratio=min(aa,ba)/max(aa,ba) if aa>0 and ba>0 else 0
                     score=0.45*_iou({"box":ab},{"box":bb})+0.35*max(0,1-dist/math.sqrt(2))+0.20*ratio
