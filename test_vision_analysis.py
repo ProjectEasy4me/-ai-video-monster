@@ -684,6 +684,17 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
                 [self._sample(0.0, [0.1, 0.1, 0.2, 0.2]),
                  self._sample(1.0, [0.1, 0.1, 0.2, 0.2])], [1.01])
 
+    def test_rejects_duplicate_track_ids_within_one_frame(self):
+        duplicate = [self._sample(1.0, [0.1, 0.1, 0.2, 0.2]),
+                    self._sample(1.0, [0.3, 0.1, 0.4, 0.2])]
+        # Same frame: duplicate IDs are malformed input, not a second observation.
+        duplicate = [{"timestamp_seconds": 1.0, "detections": [
+            {"track_id": "same", "label": "car", "box": [0.1, 0.1, 0.2, 0.2]},
+            {"track_id": "same", "label": "car", "box": [0.3, 0.1, 0.4, 0.2]},
+        ]}]
+        with self.assertRaisesRegex(ValueError, "pro Frame nur einmal"):
+            vision_analysis._track_switch_diagnostics(duplicate)
+
     def test_rejects_duplicate_timestamps_and_malformed_boxes(self):
         with self.assertRaisesRegex(ValueError, "eindeutig"):
             vision_analysis._track_switch_diagnostics([
