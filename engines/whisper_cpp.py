@@ -252,6 +252,7 @@ def _find_overlap_duplicate(
     merged: list[RecognizedWord], merged_window_indices: list[int], *,
     current_window_index: int, normalized_text: str, shifted: RecognizedWord,
     window_start: float, overlap_end: float,
+    unavailable_indices: set[int] | None = None,
 ) -> int | None:
     """Match a repeated lexical item to its nearest prior-window occurrence.
 
@@ -264,7 +265,8 @@ def _find_overlap_duplicate(
     eligible = [
         (abs(old.start_seconds - shifted.start_seconds), old.start_seconds, idx)
         for idx, old in enumerate(merged)
-        if merged_window_indices[idx] == current_window_index - 1
+        if (unavailable_indices is None or idx not in unavailable_indices)
+        and merged_window_indices[idx] == current_window_index - 1
         and normalized_text == _overlap_word_key(old.text)
         and old.end_seconds > window_start - 0.7
         and old.start_seconds < overlap_end + 0.7
@@ -647,6 +649,9 @@ async def transcribe_whisper_cpp(
                 raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
             local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
             _validate_chunk_word_bounds(local.words, window_duration)
+            # One old cue may deduplicate only one new cue; otherwise a single
+            # prior 'go' can absorb both tokens in an incoming 'go go'.
+            consumed_overlap_indices: set[int] = set()
             for word in local.words:
                 shifted = _shift_word(word, window_start)
                 normalized = _overlap_word_key(shifted.text)
@@ -658,11 +663,13 @@ async def transcribe_whisper_cpp(
                     merged, merged_window_indices, current_window_index=index,
                     normalized_text=normalized, shifted=shifted,
                     window_start=window_start, overlap_end=actual_overlap_end,
+                    unavailable_indices=consumed_overlap_indices,
                 )
                 if duplicate_idx is None:
                     merged.append(shifted)
                     merged_window_indices.append(index)
                 else:
+                    consumed_overlap_indices.add(duplicate_idx)
                     old = merged[duplicate_idx]
                     # Prefer the recognition farther from a chunk edge, where context is fuller.
                     old_offset = starts[merged_window_indices[duplicate_idx]]
