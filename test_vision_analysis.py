@@ -551,3 +551,22 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
             self.assertTrue(all(event["reason"] == "implausible_same_scene_displacement"
                                for event in report["events"]))
 
+
+
+class VisionNmsHardeningTests(unittest.TestCase):
+    def test_nms_discards_nonfinite_degenerate_and_out_of_bounds_boxes(self):
+        valid = {"label": "car", "confidence": 0.9, "box": [0.1, 0.1, 0.4, 0.4]}
+        malformed = [
+            {"label": "car", "confidence": 0.8, "box": [0.1, 0.1, float("nan"), 0.4]},
+            {"label": "car", "confidence": 0.8, "box": [0.3, 0.3, 0.2, 0.4]},
+            {"label": "car", "confidence": 0.8, "box": [-0.1, 0.1, 0.2, 0.4]},
+            {"label": "car", "confidence": float("inf"), "box": [0.1, 0.1, 0.2, 0.2]},
+            {"label": "car", "confidence": True, "box": [0.1, 0.1, 0.2, 0.2]},
+            {"label": "car", "confidence": 0.8, "box": [0.1, 0.1, 0.2]},
+        ]
+        self.assertEqual(vision_analysis._nms(malformed + [valid]), [valid])
+
+    def test_nms_rejects_invalid_iou_threshold(self):
+        for threshold in (True, -0.1, 1.1, float("nan"), float("inf")):
+            with self.subTest(threshold=threshold), self.assertRaisesRegex(ValueError, "IoU"):
+                vision_analysis._nms([], threshold)
