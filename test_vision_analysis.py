@@ -856,6 +856,25 @@ class VisionDiagnosticOverflowRegressionTests(unittest.TestCase):
                     "box": [0.1, 0.1, huge, 0.4]}]}])
 
 
+class VisionPreviewSemanticIdentityTests(unittest.TestCase):
+    def test_preview_splits_reused_track_id_when_category_or_label_changes(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [{
+                "track_id": "reused", "label": "car", "category": "vehicle",
+                "box": [0.1, 0.1, 0.3, 0.3], "confidence": 0.9,
+                "velocity": [0.0, 0.0], "speed": 0.0}]},
+            {"timestamp_seconds": 1.0, "detections": [{
+                "track_id": "reused", "label": "person", "category": "person",
+                "box": [0.6, 0.1, 0.8, 0.3], "confidence": 0.9,
+                "velocity": [0.0, 0.0], "speed": 0.0}]},
+        ]
+        preview = vision_analysis._tracking_preview(samples)
+        self.assertEqual(preview["track_count"], 2)
+        self.assertEqual({(track["category"], track["label"]) for track in preview["tracks"]},
+                         {("vehicle", "car"), ("person", "person")})
+        self.assertEqual([track["observations"] for track in preview["tracks"]], [1, 1])
+
+
 class VisionTrackIdentityAggregationTests(unittest.TestCase):
     def test_scene_aggregation_does_not_merge_reused_track_id_across_classes(self):
         samples = [{
