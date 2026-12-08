@@ -179,6 +179,7 @@ def _scene_vision_scores(
     """Aggregate measured composition, motion and association reliability per scene."""
     result: dict[int, dict[str, Any]] = {}
     seen_scene_indices: set[int] = set()
+    previous_scene_end = -1.0
     for segment in segments:
         if not isinstance(segment, dict):
             raise ValueError("Vision-Szenen müssen Objekte sein.")
@@ -197,6 +198,9 @@ def _scene_vision_scores(
             raise ValueError("Vision-Szenengrenzen müssen endlich sein.") from exc
         if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
             raise ValueError("Vision-Szenengrenzen müssen endlich und aufsteigend sein.")
+        if start < previous_scene_end:
+            raise ValueError("Vision-Szenen dürfen zeitlich nicht überlappen oder unsortiert sein.")
+        previous_scene_end = end
         matching = [sample for sample in samples
                     if start <= sample["timestamp_seconds"] < end]
         if not matching:
