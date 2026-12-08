@@ -300,10 +300,14 @@ def _tracking_preview(
         if not isinstance(sample, dict):
             raise ValueError("Tracking-Samples müssen Objekte sein.")
         raw_timestamp = sample.get("timestamp_seconds")
-        if (isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float))
-                or not math.isfinite(raw_timestamp) or raw_timestamp < 0):
+        if isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float)):
             raise ValueError("Tracking-Zeitstempel müssen endlich und nichtnegativ sein.")
-        timestamp = float(raw_timestamp)
+        try:
+            timestamp = float(raw_timestamp)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Tracking-Zeitstempel müssen endlich und nichtnegativ sein.") from exc
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("Tracking-Zeitstempel müssen endlich und nichtnegativ sein.")
         if timestamp in seen_timestamps:
             raise ValueError("Tracking-Zeitstempel dürfen nicht doppelt vorkommen.")
         seen_timestamps.add(timestamp)
@@ -502,13 +506,18 @@ def _track_detections(
         if not isinstance(sample, dict):
             raise ValueError("Ein Tracking-Sample muss ein Objekt sein.")
         raw_timestamp = sample.get("timestamp_seconds")
-        if (isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float))
-                or not math.isfinite(raw_timestamp) or raw_timestamp < 0):
+        if isinstance(raw_timestamp, bool) or not isinstance(raw_timestamp, (int, float)):
+            raise ValueError("Ein Tracking-Zeitstempel muss endlich und nichtnegativ sein.")
+        try:
+            timestamp_value = float(raw_timestamp)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Ein Tracking-Zeitstempel muss endlich und nichtnegativ sein.") from exc
+        if not math.isfinite(timestamp_value) or timestamp_value < 0:
             raise ValueError("Ein Tracking-Zeitstempel muss endlich und nichtnegativ sein.")
         detections = sample.get("detections", [])
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Trefferliste ist ungültig.")
-        validated_samples.append((float(raw_timestamp), sample))
+        validated_samples.append((timestamp_value, sample))
     validated_samples.sort(key=lambda item: item[0])
     timestamps = [item[0] for item in validated_samples]
     if any(right <= left for left, right in zip(timestamps, timestamps[1:])):
