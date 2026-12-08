@@ -108,7 +108,7 @@ def _iou(first: dict[str, Any], second: dict[str, Any]) -> float:
 
 
 def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict[str, Any]]:
-    """Greedy class-aware NMS; discard malformed external candidates defensively."""
+    """Stable confidence-first class-aware NMS with defensive input validation."""
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
         raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
     try:
@@ -117,8 +117,9 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
         raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.") from exc
     if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
         raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
-    kept: list[dict[str, Any]] = []
-    for candidate in candidates:
+
+    validated: list[tuple[int, dict[str, Any]]] = []
+    for index, candidate in enumerate(candidates):
         if not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str):
             continue
         box = candidate.get("box")
@@ -126,30 +127,35 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
             continue
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in box):
             continue
+        raw_score = candidate.get("confidence")
+        if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+            continue
         try:
             coordinates = tuple(float(value) for value in box)
-            score = float(candidate.get("confidence"))
+            score = float(raw_score)
         except (OverflowError, TypeError, ValueError):
             continue
-        if not all(math.isfinite(value) for value in coordinates):
+        if not all(math.isfinite(value) for value in coordinates) or not math.isfinite(score):
             continue
         left, top, right, bottom = coordinates
-        if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
-            continue
-        raw_score = candidate.get("confidence")
-        if (isinstance(raw_score, bool) or not isinstance(raw_score, (int, float))
-                or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+        if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0
+                and 0.0 <= score <= 1.0):
             continue
         normalized = dict(candidate)
-        normalized["box"] = coordinates
+        normalized["box"] = list(coordinates)
         normalized["confidence"] = score
-        if all(normalized["label"] != prior["label"] or _iou(normalized, prior) <= threshold
-               for prior in kept):
-            kept.append(normalized)
-        if len(kept) >= MAX_DETECTIONS:
-            break
-    return kept
+        validated.append((index, normalized))
 
+    # Stable tie-break by source index makes equal-score output reproducible.
+    validated.sort(key=lambda pair: (-pair[1]["confidence"], pair[0]))
+    kept: list[dict[str, Any]] = []
+    for _, candidate in validated:
+        if all(candidate["label"] != prior["label"] or _iou(candidate, prior) <= threshold
+               for prior in kept):
+            kept.append(candidate)
+            if len(kept) >= MAX_DETECTIONS:
+                break
+    return kept
 
 def _scene_vision_scores(
     segments: list[dict[str, float | int]],
