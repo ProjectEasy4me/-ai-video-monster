@@ -579,10 +579,17 @@ def _track_detections(
                 if second_valid and _iou({"box": first_box}, {"box": second_box}) >= 0.92:
                     first_conf = first.get("confidence", 0.0)
                     second_conf = second.get("confidence", 0.0)
-                    if isinstance(first_conf, bool) or not isinstance(first_conf, (int, float)) or not math.isfinite(first_conf):
-                        first_conf = 0.0
-                    if isinstance(second_conf, bool) or not isinstance(second_conf, (int, float)) or not math.isfinite(second_conf):
-                        second_conf = 0.0
+                    def valid_duplicate_confidence(value: Any) -> float:
+                        if isinstance(value, bool) or not isinstance(value, (int, float)):
+                            return 0.0
+                        try:
+                            numeric = float(value)
+                        except (OverflowError, TypeError, ValueError):
+                            return 0.0
+                        return numeric if math.isfinite(numeric) and 0.0 <= numeric <= 1.0 else 0.0
+
+                    first_conf = valid_duplicate_confidence(first_conf)
+                    second_conf = valid_duplicate_confidence(second_conf)
                     # Retain strongest candidate; stable first-index tie break.
                     loser = second_index if first_conf >= second_conf else first_index
                     duplicate_indices.add(loser)
