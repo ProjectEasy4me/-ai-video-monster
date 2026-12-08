@@ -638,3 +638,18 @@ class VisionNmsOrderingTests(unittest.TestCase):
         first = {"label": "bus", "confidence": 0.8, "box": [0.1, 0.1, 0.5, 0.5]}
         second = {"label": "bus", "confidence": 0.8, "box": [0.11, 0.1, 0.51, 0.5]}
         self.assertEqual(vision_analysis._nms([first, second]), [first])
+
+
+class VisionDiagnosticOverflowRegressionTests(unittest.TestCase):
+    def test_switch_diagnostics_reject_huge_integer_inputs_without_overflow(self):
+        huge = 10 ** 1000
+        with self.assertRaisesRegex(ValueError, "Zeitstempel"):
+            vision_analysis._track_switch_diagnostics([
+                {"timestamp_seconds": huge, "detections": []}])
+        with self.assertRaisesRegex(ValueError, "Szenenwechsel"):
+            vision_analysis._track_switch_diagnostics([], [huge])
+        with self.assertRaisesRegex(ValueError, "Switch-Box"):
+            vision_analysis._track_switch_diagnostics([{
+                "timestamp_seconds": 0.0, "detections": [{
+                    "track_id": "obj-001", "label": "car",
+                    "box": [0.1, 0.1, huge, 0.4]}]}])
