@@ -182,6 +182,17 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].probability, 0.72)  # weighted by visible BPE piece length
         self.assertAlmostEqual(result.words[1].probability, 0.9)
 
+    def test_cli_word_confidence_is_unknown_if_any_bpe_piece_lacks_probability(self):
+        payload = json.dumps({"transcription": [{"tokens": [
+            {"text": " hel", "offsets": {"from": 100, "to": 200}, "p": 0.8},
+            {"text": "lo", "offsets": {"from": 200, "to": 300}},
+            {"text": " world", "offsets": {"from": 310, "to": 500}, "p": 0.9},
+        ]}]})
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual([word.text for word in result.words], ["hello", "world"])
+        self.assertIsNone(result.words[0].probability)
+        self.assertAlmostEqual(result.words[1].probability, 0.9)
+
     def test_cli_word_probability_ignores_invalid_token_confidence(self):
         payload = json.dumps({"transcription": [{"tokens": [
             {"text": " hello", "offsets": {"from": 100, "to": 200}, "p": float("nan")},

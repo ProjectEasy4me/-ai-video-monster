@@ -356,16 +356,17 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     current_start: float | None = None
     current_end = 0.0
     current_probabilities: list[tuple[float, int]] = []
+    current_confidence_token_count = 0
 
     def flush() -> None:
-        nonlocal current_text, current_start, current_end, current_probabilities
+        nonlocal current_text, current_start, current_end, current_probabilities, current_confidence_token_count
         text = current_text.strip()
         if text and current_start is not None and current_end > current_start:
             probability = (sum(value * weight for value, weight in current_probabilities)
                            / sum(weight for _value, weight in current_probabilities)
-                           if current_probabilities else None)
+                           if current_probabilities and len(current_probabilities) == current_confidence_token_count else None)
             words.append(RecognizedWord(text, current_start, current_end, probability))
-        current_text, current_start, current_end, current_probabilities = "", None, 0.0, []
+        current_text, current_start, current_end, current_probabilities, current_confidence_token_count = "", None, 0.0, [], 0
 
     for segment in segments:
         if not isinstance(segment, dict):
@@ -395,6 +396,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             current_text += (" " if boundary and current_text else "") + text
             # whisper.cpp full JSON exposes per-token probability as "p".
             # Preserve a conservative word-level mean instead of discarding it.
+            current_confidence_token_count += 1
             token_probability = token.get("p")
             if (not isinstance(token_probability, bool)
                 and isinstance(token_probability, (int, float))):
