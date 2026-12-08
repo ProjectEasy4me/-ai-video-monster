@@ -437,6 +437,15 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         result = parse_whisper_cpp_full_json(json.dumps(payload), "en")
         self.assertIsNone(result.words[0].probability)
 
+    def test_server_verbose_json_rejects_regressing_segment_ends(self):
+        payload = {"segments": [
+            {"start": 1.0, "end": 3.0, "words": []},
+            # Starts remain ordered, but the second segment's end regresses.
+            {"start": 2.0, "end": 2.5, "words": []},
+        ]}
+        with self.assertRaisesRegex(ValueError, "Segmentenden sind nicht chronologisch"):
+            parse_whisper_cpp_full_json(json.dumps(payload), "en")
+
     def test_server_verbose_json_rejects_reordered_empty_segments(self):
         payload = {"segments": [
             {"start": 1.0, "end": 2.0, "words": [
