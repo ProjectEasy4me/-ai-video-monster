@@ -109,8 +109,13 @@ def _iou(first: dict[str, Any], second: dict[str, Any]) -> float:
 
 def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict[str, Any]]:
     """Greedy class-aware NMS; discard malformed external candidates defensively."""
-    if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
-            or not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0):
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
+    try:
+        threshold = float(threshold)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.") from exc
+    if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
         raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
     kept: list[dict[str, Any]] = []
     for candidate in candidates:
