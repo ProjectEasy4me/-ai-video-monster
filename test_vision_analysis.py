@@ -543,6 +543,21 @@ class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
 
 
 class VisionSceneAggregationTests(unittest.TestCase):
+    def test_rejects_duplicate_scene_indices_instead_of_overwriting_aggregate(self):
+        segments = [
+            {"index": 4, "start_seconds": 0.0, "end_seconds": 2.0},
+            {"index": 4, "start_seconds": 2.0, "end_seconds": 4.0},
+        ]
+        with self.assertRaisesRegex(ValueError, "eindeutig"):
+            vision_analysis._scene_vision_scores(segments, [])
+
+    def test_rejects_nonfinite_or_reversed_scene_boundaries(self):
+        for start, end in ((float("nan"), 2.0), (0.0, float("inf")), (2.0, 1.0), (-1.0, 2.0)):
+            with self.subTest(start=start, end=end), self.assertRaisesRegex(ValueError, "Szenengrenzen"):
+                vision_analysis._scene_vision_scores([
+                    {"index": 1, "start_seconds": start, "end_seconds": end},
+                ], [])
+
     def test_aggregates_object_categories_and_composition_per_scene(self):
         segments = [
             {"index": 1, "start_seconds": 0.0, "end_seconds": 5.0},
