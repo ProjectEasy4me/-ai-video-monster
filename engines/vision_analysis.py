@@ -516,7 +516,15 @@ def _track_detections(
                                 and 0 <= second_box[0] < second_box[2] <= 1
                                 and 0 <= second_box[1] < second_box[3] <= 1)
                 if second_valid and _iou({"box": first_box}, {"box": second_box}) >= 0.92:
-                    duplicate_indices.update((first_index, second_index))
+                    first_conf = first.get("confidence", 0.0)
+                    second_conf = second.get("confidence", 0.0)
+                    if isinstance(first_conf, bool) or not isinstance(first_conf, (int, float)) or not math.isfinite(first_conf):
+                        first_conf = 0.0
+                    if isinstance(second_conf, bool) or not isinstance(second_conf, (int, float)) or not math.isfinite(second_conf):
+                        second_conf = 0.0
+                    # Retain strongest candidate; stable first-index tie break.
+                    loser = second_index if first_conf >= second_conf else first_index
+                    duplicate_indices.add(loser)
         active = [track for track in active
                   if timestamp - track["last_timestamp"] <= max_gap]
         candidates: list[tuple[float, int, int]] = []
@@ -584,7 +592,7 @@ def _track_detections(
                 item["track_id"] = None
                 item["velocity"] = [0.0, 0.0]
                 item["speed"] = 0.0
-                item["tracking_status"] = "ambiguous"
+                item["tracking_status"] = "duplicate_suppressed"
                 item["association_score"] = None
             elif detection_index in assignments:
                 track = active[assignments[detection_index]]
