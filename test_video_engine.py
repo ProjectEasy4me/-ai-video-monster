@@ -7,6 +7,28 @@ from unittest.mock import AsyncMock, patch
 from engines.video_engine import render_video, probe_video, _run, _build_command
 
 
+class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_timeout_is_rejected_before_child_creation(self):
+        for timeout in (True, 0, -1, float("nan"), float("inf"), 3601):
+            with self.subTest(timeout=timeout), patch(
+                "engines.video_engine.asyncio.create_subprocess_exec",
+                new=AsyncMock(),
+            ) as spawn:
+                with self.assertRaisesRegex(ValueError, "Zeitlimit"):
+                    await _run(["ffmpeg", "-version"], timeout=timeout)
+                spawn.assert_not_awaited()
+
+    async def test_invalid_argument_vector_is_rejected_before_child_creation(self):
+        for command in ([], ["ffmpeg", ""], ["ffmpeg", "bad\\x00arg"], ["ffmpeg", 7]):
+            with self.subTest(command=command), patch(
+                "engines.video_engine.asyncio.create_subprocess_exec",
+                new=AsyncMock(),
+            ) as spawn:
+                with self.assertRaisesRegex(ValueError, "Prozessargumente"):
+                    await _run(command)
+                spawn.assert_not_awaited()
+
+
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
