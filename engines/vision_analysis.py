@@ -975,12 +975,16 @@ def _track_switch_diagnostics(
     history: dict[str, tuple[float, str, list[float], int]] = {}
     for timestamp, sample in ordered:
         scene = sum(cut <= timestamp for cut in checked_cuts)
+        frame_track_ids: set[str] = set()
         for detection in sample.get("detections", []):
             if not isinstance(detection, dict):
                 raise ValueError("Switch-Detection muss ein Objekt sein.")
             track_id = detection.get("track_id")
             if not isinstance(track_id, str) or not track_id or len(track_id) > 64:
                 continue
+            if track_id in frame_track_ids:
+                raise ValueError("Eine Switch-Track-ID darf pro Frame nur einmal vorkommen.")
+            frame_track_ids.add(track_id)
             label = detection.get("label", "object")
             if not isinstance(label, str) or not label or len(label) > 64:
                 raise ValueError("Switch-Label ist ungültig.")
