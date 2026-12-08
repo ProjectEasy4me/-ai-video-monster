@@ -561,3 +561,18 @@ def test_rejects_pathologically_long_numeric_lexemes_before_conversion(self):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class WhisperChunkTimestampOrderingTests(unittest.TestCase):
+    def test_rejects_reversed_word_starts_even_when_end_times_remain_monotonic(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        from engines.speech_alignment import RecognizedWord
+        words = (RecognizedWord("later", 8.0, 8.2, 0.9), RecognizedWord("earlier", 7.5, 8.3, 0.9))
+        with self.assertRaisesRegex(ValueError, "nicht monoton"):
+            _validate_chunk_word_bounds(words, 10.0)
+
+    def test_allows_small_start_rounding_jitter_within_eight_hundredths(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        from engines.speech_alignment import RecognizedWord
+        words = (RecognizedWord("one", 1.0, 1.2, 0.9), RecognizedWord("two", 0.95, 1.3, 0.9))
+        _validate_chunk_word_bounds(words, 2.0)
