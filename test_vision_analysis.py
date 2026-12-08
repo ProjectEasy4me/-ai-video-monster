@@ -423,6 +423,17 @@ class VisionTrackingTests(unittest.TestCase):
         ], [1.5])
         self.assertEqual(reports[0]["candidate_count"], 1)
 
+    def test_scene_transition_skips_overflowing_box_coordinates(self):
+        reports = vision_analysis._scene_transition_candidates([
+            {"timestamp_seconds": 1.0, "detections": [
+                {"track_id":"old","label":"car","box":[10 ** 1000,0,1,1]},
+                {"track_id":"old-valid","label":"car","box":[0.1,0.1,0.3,0.3]}]},
+            {"timestamp_seconds": 2.0, "detections": [
+                {"track_id":"new","label":"car","box":[0.1,0.1,0.3,0.3]}]},
+        ], [1.5])
+        self.assertEqual(reports[0]["candidate_count"], 1)
+        self.assertEqual(reports[0]["candidates"][0]["previous_track_id"], "old-valid")
+
     def test_scene_transition_visual_candidate_does_not_link_identity(self):
         samples=[{"timestamp_seconds":1.5,"detections":[{"track_id":"obj-001","label":"car","box":[0.10,0.2,0.25,0.4]}]},{"timestamp_seconds":2.0,"detections":[{"track_id":"obj-002","label":"car","box":[0.11,0.2,0.26,0.4]}]}]
         report=vision_analysis._scene_transition_candidates(samples,[2.0])[0]
