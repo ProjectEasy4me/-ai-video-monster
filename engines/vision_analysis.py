@@ -65,7 +65,10 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
 
     candidates: list[dict[str, Any]] = []
     for row in matrix:
-        values = [float(value) for value in row]
+        try:
+            values = [float(value) for value in row]
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Die Modellausgabe enthält nicht konvertierbare Zahlenwerte.") from exc
         if len(values) != 84 or not all(math.isfinite(value) for value in values):
             continue
         class_scores = values[4:]
