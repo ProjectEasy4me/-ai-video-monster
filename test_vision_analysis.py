@@ -89,6 +89,16 @@ class VisionDecoderTests(unittest.TestCase):
         self.assertEqual(result[0]["label"], "person")
         self.assertEqual(result[0]["confidence"], 0.82)
 
+    def test_decoder_discards_finite_but_implausibly_huge_boxes(self):
+        result = vision_analysis._decode_yolov8(self._output([
+            (2, 0.97, 160, 160, 10 ** 6, 10 ** 6),
+            (0, 0.91, 10 ** 6, 160, 40, 40),
+            (2, 0.88, 160, 160, 100, 100),
+        ]))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["label"], "car")
+        self.assertEqual(result[0]["box"], [0.3438, 0.3438, 0.6562, 0.6562])
+
     def test_suppresses_duplicate_overlapping_boxes(self):
         result = vision_analysis._decode_yolov8(self._output([
             (2, 0.95, 160, 160, 100, 100),
