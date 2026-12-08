@@ -795,6 +795,18 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
 
 
 
+    def test_long_sampling_gap_keeps_teleport_threshold_below_geometric_maximum(self):
+        # Sparse samples used to raise the threshold above sqrt(2), making
+        # teleport detection impossible after about 1.3 seconds.
+        samples = [self._sample(0.0, [0.05, 0.2, 0.15, 0.3]),
+                   self._sample(20.0, [0.8, 0.2, 0.9, 0.3])]
+        report = vision_analysis._track_switch_diagnostics(samples)
+        self.assertEqual(report["suspected_switch_count"], 1)
+        event = report["events"][0]
+        self.assertEqual(event["reason"], "implausible_same_scene_displacement")
+        self.assertAlmostEqual(event["allowed"], 0.45)
+
+
 class VisionNmsHardeningTests(unittest.TestCase):
     def test_nms_discards_nonfinite_degenerate_and_out_of_bounds_boxes(self):
         valid = {"label": "car", "confidence": 0.9, "box": [0.1, 0.1, 0.4, 0.4]}
