@@ -109,7 +109,7 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             or not math.isfinite(timeout) or not 0 < timeout <= 3600):
         raise ValueError("FFmpeg-Prozesszeitlimit muss endlich zwischen 0 und 3600 Sekunden liegen")
     if (not isinstance(command, (list, tuple)) or not command
-            or any(not isinstance(argument, str) or not argument or "\\x00" in argument
+            or any(not isinstance(argument, str) or not argument or "\x00" in argument
                    for argument in command)):
         raise ValueError("FFmpeg-Prozessargumente müssen eine nichtleere Stringliste ohne NUL sein")
     process = await asyncio.create_subprocess_exec(
