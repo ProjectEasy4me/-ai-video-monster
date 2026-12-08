@@ -331,6 +331,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             raise ValueError("whisper.cpp JSON überschreitet 100.000 Rohdatensätze.")
         server_words: list[RecognizedWord] = []
         previous_server_segment_start = None
+        previous_server_segment_end = None
         for segment in server_segments:
             if not isinstance(segment, dict):
                 raise ValueError("whisper.cpp Server-Segment ist ungültig.")
@@ -353,7 +354,11 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 if (previous_server_segment_start is not None
                     and segment_start < previous_server_segment_start - 0.08):
                     raise ValueError("whisper.cpp Server-Segmente sind nicht chronologisch.")
+                if (previous_server_segment_end is not None
+                    and segment_end < previous_server_segment_end - 0.08):
+                    raise ValueError("whisper.cpp Server-Segmentenden sind nicht chronologisch.")
                 previous_server_segment_start = segment_start
+                previous_server_segment_end = segment_end
             entries = segment.get("words", [])
             if not isinstance(entries, list):
                 raise ValueError("whisper.cpp Server-Wortliste ist ungültig.")
