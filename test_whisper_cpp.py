@@ -460,5 +460,25 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             parse_whisper_cpp_full_json('{"transcription":[{"tokens":[]}]}', "en")
 
 
+    def test_rejects_nonfinite_json_numeric_literals_and_exponent_overflow(self):
+        # Python's json decoder otherwise accepts NaN/Infinity and maps
+        # overflowing exponents such as 1e9999 to float('inf').
+        payloads = (
+            '{"segments":[{"words":[{"word":"nan","start":NaN,"end":1.0}]}]}',
+            '{"segments":[{"words":[{"word":"inf","start":0.0,"end":Infinity}]}]}',
+            '{"segments":[{"words":[{"word":"overflow","start":0.0,"end":1e9999}]}]}',
+            '{"segments":[{"words":[{"word":"negative","start":-Infinity,"end":1.0}]}]}',
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "gültiges JSON"):
+                parse_whisper_cpp_full_json(payload, "en")
+
+    def test_accepts_finite_json_exponent_timestamps(self):
+        payload = '{"segments":[{"words":[{"word":"finite","start":1e-1,"end":2e-1}]}]}'
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual(result.words[0].text, "finite")
+        self.assertAlmostEqual(result.words[0].start_seconds, 0.1)
+        self.assertAlmostEqual(result.words[0].end_seconds, 0.2)
+
 if __name__ == "__main__":
     unittest.main()
