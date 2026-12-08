@@ -248,6 +248,33 @@ def _overlap_word_key(text: str) -> str:
     return "".join(character for character in normalized if character.isalnum())
 
 
+def _find_overlap_duplicate(
+    merged: list[RecognizedWord], merged_window_indices: list[int], *,
+    current_window_index: int, normalized_text: str, shifted: RecognizedWord,
+    window_start: float, overlap_end: float,
+) -> int | None:
+    """Match a repeated lexical item to its nearest prior-window occurrence.
+
+    Selecting the first matching spelling collapses adjacent repetitions
+    (e.g. 'go, go') into one cue when several candidates share the overlap.
+    Temporal nearest-neighbour matching preserves distinct utterance instances.
+    """
+    if not normalized_text or current_window_index <= 0:
+        return None
+    eligible = [
+        (abs(old.start_seconds - shifted.start_seconds), old.start_seconds, idx)
+        for idx, old in enumerate(merged)
+        if merged_window_indices[idx] == current_window_index - 1
+        and normalized_text == _overlap_word_key(old.text)
+        and old.end_seconds > window_start - 0.7
+        and old.start_seconds < overlap_end + 0.7
+        and shifted.end_seconds > window_start - 0.7
+        and shifted.start_seconds < overlap_end + 0.7
+        and abs(old.start_seconds - shifted.start_seconds) <= 2.5
+    ]
+    return min(eligible)[2] if eligible else None
+
+
 def _token_times(token: dict[str, Any]) -> tuple[float, float]:
     offsets = token.get("offsets")
     if isinstance(offsets, dict) and "from" in offsets and "to" in offsets:
@@ -627,14 +654,11 @@ async def transcribe_whisper_cpp(
                     starts[index - 1] + window_seconds,
                     window_start + window_duration,
                 ) if index > 0 else window_start
-                duplicate_idx = next((i for i, old in enumerate(merged)
-                    if index > 0 and merged_window_indices[i] == index - 1
-                    and normalized and normalized == _overlap_word_key(old.text)
-                    and old.end_seconds > window_start - 0.7
-                    and old.start_seconds < actual_overlap_end + 0.7
-                    and shifted.end_seconds > window_start - 0.7
-                    and shifted.start_seconds < actual_overlap_end + 0.7
-                    and abs(old.start_seconds - shifted.start_seconds) <= 2.5), None)
+                duplicate_idx = _find_overlap_duplicate(
+                    merged, merged_window_indices, current_window_index=index,
+                    normalized_text=normalized, shifted=shifted,
+                    window_start=window_start, overlap_end=actual_overlap_end,
+                )
                 if duplicate_idx is None:
                     merged.append(shifted)
                     merged_window_indices.append(index)
