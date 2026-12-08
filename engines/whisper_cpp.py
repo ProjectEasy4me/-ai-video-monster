@@ -264,10 +264,18 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         return result
 
     try:
-        root = json.loads(payload, object_pairs_hook=reject_duplicate_keys)
+        def parse_bounded_int(value: str) -> int:
+            # CPython limits decimal-to-int conversion length. Normalize that
+            # parser-level ValueError into the same controlled invalid-JSON path.
+            try:
+                return int(value)
+            except (ValueError, OverflowError) as exc:
+                raise ValueError("whisper.cpp JSON enthält eine ungültige Ganzzahl.") from exc
+
+        root = json.loads(payload, object_pairs_hook=reject_duplicate_keys, parse_int=parse_bounded_int)
     except _DuplicateJSONKeyError as exc:
         raise ValueError("whisper.cpp JSON enthält doppelte Objekt-Schlüssel.") from exc
-    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
+    except (json.JSONDecodeError, UnicodeError, RecursionError, ValueError) as exc:
         raise ValueError("whisper.cpp erzeugte kein gültiges JSON.") from exc
     if not isinstance(root, dict):
         raise ValueError("whisper.cpp JSON-Wurzel ist ungültig.")
