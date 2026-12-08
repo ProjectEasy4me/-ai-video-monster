@@ -71,6 +71,15 @@ class VisionDecoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nicht konvertierbare"):
             vision_analysis._decode_yolov8(_FakeTensor([row]))
 
+    def test_invalid_high_class_score_does_not_hide_valid_class(self):
+        row = [160, 160, 40, 40] + [0.0] * 80
+        row[4] = 0.82
+        row[5] = 1.7
+        result = vision_analysis._decode_yolov8(_FakeTensor([row]))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["label"], "person")
+        self.assertEqual(result[0]["confidence"], 0.82)
+
     def test_suppresses_duplicate_overlapping_boxes(self):
         result = vision_analysis._decode_yolov8(self._output([
             (2, 0.95, 160, 160, 100, 100),
