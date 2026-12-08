@@ -267,7 +267,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         root = json.loads(payload, object_pairs_hook=reject_duplicate_keys)
     except _DuplicateJSONKeyError as exc:
         raise ValueError("whisper.cpp JSON enthält doppelte Objekt-Schlüssel.") from exc
-    except (json.JSONDecodeError, UnicodeError) as exc:
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
         raise ValueError("whisper.cpp erzeugte kein gültiges JSON.") from exc
     if not isinstance(root, dict):
         raise ValueError("whisper.cpp JSON-Wurzel ist ungültig.")
