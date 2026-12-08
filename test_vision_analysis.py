@@ -137,11 +137,13 @@ class VisionTrackingTests(unittest.TestCase):
             {"timestamp_seconds": 1.0, "detections": [self._detection(box=[0.22, 0.2, 0.52, 0.5])]},
         ])
         first = result[0]["detections"]
-        self.assertEqual([item["tracking_status"] for item in first], ["ambiguous", "ambiguous"])
-        self.assertTrue(all(item["track_id"] is None for item in first))
-        # Ambiguous duplicates do not poison the next frame: it gets one fresh ID.
+        self.assertEqual(first[0]["tracking_status"], "new")
+        self.assertEqual(first[0]["track_id"], "obj-001")
+        self.assertEqual(first[1]["tracking_status"], "duplicate_suppressed")
+        self.assertIsNone(first[1]["track_id"])
+        # The strongest representative preserves continuity into the next frame.
         next_detection = result[1]["detections"][0]
-        self.assertEqual(next_detection["tracking_status"], "new")
+        self.assertEqual(next_detection["tracking_status"], "matched")
         self.assertEqual(next_detection["track_id"], "obj-001")
 
     def test_keeps_temporary_id_for_same_object_between_samples(self):
