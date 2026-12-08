@@ -409,6 +409,20 @@ class VisionTrackingTests(unittest.TestCase):
                 [{"timestamp_seconds": 0.0, "detections": []},
                  {"timestamp_seconds": 10 ** 1000, "detections": []}], [])
 
+    def test_scene_transition_ignores_malformed_detection_containers(self):
+        for malformed in ("not-a-list", None, 42):
+            with self.subTest(malformed=malformed):
+                reports = vision_analysis._scene_transition_candidates([
+                    {"timestamp_seconds": 1.0, "detections": malformed},
+                    {"timestamp_seconds": 2.0, "detections": [{"track_id":"t2","label":"car","box":[0.1,0.1,0.2,0.2]}]},
+                ], [1.5])
+                self.assertEqual(reports[0]["candidate_count"], 0)
+        reports = vision_analysis._scene_transition_candidates([
+            {"timestamp_seconds": 1.0, "detections": ["bad-item", {"track_id":"t1","label":"car","box":[0.1,0.1,0.2,0.2]}]},
+            {"timestamp_seconds": 2.0, "detections": [{"track_id":"t2","label":"car","box":[0.1,0.1,0.2,0.2]}]},
+        ], [1.5])
+        self.assertEqual(reports[0]["candidate_count"], 1)
+
     def test_scene_transition_visual_candidate_does_not_link_identity(self):
         samples=[{"timestamp_seconds":1.5,"detections":[{"track_id":"obj-001","label":"car","box":[0.10,0.2,0.25,0.4]}]},{"timestamp_seconds":2.0,"detections":[{"track_id":"obj-002","label":"car","box":[0.11,0.2,0.26,0.4]}]}]
         report=vision_analysis._scene_transition_candidates(samples,[2.0])[0]
