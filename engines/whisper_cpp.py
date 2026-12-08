@@ -208,19 +208,26 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
 
 def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seconds: float) -> None:
     """Reject timestamps that escape the FFmpeg window before global offsetting."""
-    if (isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float))
-        or not math.isfinite(duration_seconds) or not 0 < duration_seconds <= 120.0):
+    if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float)):
+        raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.")
+    try:
+        duration = float(duration_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.") from exc
+    if not math.isfinite(duration) or not 0 < duration <= 120.0:
         raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.")
     # Whisper timestamp rounding may drift by a few frames; permit 250 ms only.
     tolerance = 0.25
     for word in words:
-        if (not math.isfinite(word.start_seconds) or not math.isfinite(word.end_seconds)
-            or word.start_seconds < 0 or word.end_seconds <= word.start_seconds
-            or word.start_seconds > duration_seconds + tolerance
-            or word.end_seconds > duration_seconds + tolerance):
+        try:
+            start, end = float(word.start_seconds), float(word.end_seconds)
+        except (OverflowError, TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.") from exc
+        if (not math.isfinite(start) or not math.isfinite(end)
+            or start < 0 or end <= start
+            or start > duration + tolerance
+            or end > duration + tolerance):
             raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.")
-
-
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
