@@ -1073,7 +1073,7 @@ def _track_switch_diagnostics(
                     distance = math.hypot(cx-old_cx, cy-old_cy)
                     # Allow box-size variation and modest detector jitter; report only
                     # gross teleport-like jumps inconsistent with bounded motion.
-                    limit = min(1.5, 0.15 + MAX_TRACK_SPEED * math.sqrt(2) * elapsed)
+                    limit = min(0.45, 0.15 + MAX_TRACK_SPEED * math.sqrt(2) * elapsed)
                     if distance > limit:
                         events.append({"track_id": track_id, "timestamp_seconds": round(timestamp, 3),
                                       "reason": "implausible_same_scene_displacement",
