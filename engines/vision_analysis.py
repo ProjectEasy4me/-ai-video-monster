@@ -465,11 +465,34 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
     if not isinstance(samples,list) or len(samples)>MAX_FRAMES or not isinstance(cuts,list) or len(cuts)>100: raise ValueError('Szenenübergangsanalyse überschreitet das Limit.')
     previous=-1.0
     for cut in cuts:
-        if isinstance(cut,bool) or not isinstance(cut,(int,float)) or not math.isfinite(cut) or cut<0 or cut<=previous: raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
-        previous=float(cut)
-    ordered=sorted(samples,key=lambda x:x.get("timestamp_seconds",-1))
-    times=[x.get("timestamp_seconds") for x in ordered]
-    if any(isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) or t<0 for t in times) or any(y<=x for x,y in zip(times,times[1:])): raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
+        if isinstance(cut,bool) or not isinstance(cut,(int,float)):
+            raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
+        try:
+            numeric_cut=float(cut)
+        except (OverflowError,TypeError,ValueError) as exc:
+            raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.') from exc
+        if not math.isfinite(numeric_cut) or numeric_cut<0 or numeric_cut<=previous:
+            raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
+        previous=numeric_cut
+    if any(not isinstance(sample,dict) for sample in samples):
+        raise ValueError('Szenen-Samples müssen Objekte sein.')
+    times=[]
+    for sample in samples:
+        raw=sample.get("timestamp_seconds")
+        if isinstance(raw,bool) or not isinstance(raw,(int,float)):
+            raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
+        try:
+            timestamp=float(raw)
+        except (OverflowError,TypeError,ValueError) as exc:
+            raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.') from exc
+        if not math.isfinite(timestamp) or timestamp<0:
+            raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
+        times.append(timestamp)
+    ordered=sorted(zip(times,samples),key=lambda pair:pair[0])
+    times=[timestamp for timestamp,_sample in ordered]
+    ordered=[sample for _timestamp,sample in ordered]
+    if any(y<=x for x,y in zip(times,times[1:])):
+        raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
     reports=[]
     for cut in cuts:
         ls=[s for s in ordered if s["timestamp_seconds"]<cut]; rs=[s for s in ordered if s["timestamp_seconds"]>=cut]; suggestions=[]
