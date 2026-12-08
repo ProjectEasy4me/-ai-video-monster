@@ -129,6 +129,21 @@ class VisionTrackingTests(unittest.TestCase):
                 "confidence": 0.9, "box": box or [0.2, 0.2, 0.4, 0.5],
                 "composition_score": 0.8}
 
+    def test_same_frame_duplicate_boxes_are_marked_ambiguous_not_fabricated_tracks(self):
+        duplicate = self._detection(box=[0.2, 0.2, 0.5, 0.5])
+        near_duplicate = self._detection(box=[0.201, 0.2, 0.501, 0.5])
+        result = vision_analysis._track_detections([
+            {"timestamp_seconds": 0.0, "detections": [duplicate, near_duplicate]},
+            {"timestamp_seconds": 1.0, "detections": [self._detection(box=[0.22, 0.2, 0.52, 0.5])]},
+        ])
+        first = result[0]["detections"]
+        self.assertEqual([item["tracking_status"] for item in first], ["ambiguous", "ambiguous"])
+        self.assertTrue(all(item["track_id"] is None for item in first))
+        # Ambiguous duplicates do not poison the next frame: it gets one fresh ID.
+        next_detection = result[1]["detections"][0]
+        self.assertEqual(next_detection["tracking_status"], "new")
+        self.assertEqual(next_detection["track_id"], "obj-001")
+
     def test_keeps_temporary_id_for_same_object_between_samples(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection()]},
