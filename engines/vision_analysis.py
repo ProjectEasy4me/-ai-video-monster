@@ -71,10 +71,16 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
             raise ValueError("Die Modellausgabe enthält nicht konvertierbare Zahlenwerte.") from exc
         if len(values) != 84 or not all(math.isfinite(value) for value in values):
             continue
+        # Treat out-of-range class probabilities as invalid individually; a corrupt
+        # high score must not mask another valid class in the same candidate row.
         class_scores = values[4:]
-        class_id = max(range(80), key=class_scores.__getitem__)
+        valid_classes = [index for index, score in enumerate(class_scores)
+                         if 0.0 <= score <= 1.0]
+        if not valid_classes:
+            continue
+        class_id = max(valid_classes, key=class_scores.__getitem__)
         score = class_scores[class_id]
-        if not confidence <= score <= 1.0:
+        if score < confidence:
             continue
         center_x, center_y, width, height = values[:4]
         if width <= 0 or height <= 0:
