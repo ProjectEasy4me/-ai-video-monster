@@ -243,7 +243,7 @@ def _scene_vision_scores(
         scores = [float(sample["composition_score"]) for sample in matching]
         categories = {"person": 0, "vehicle": 0, "object": 0}
         labels: set[str] = set()
-        tracks: dict[str, dict[str, Any]] = {}
+        tracks: dict[tuple[str, str, str], dict[str, Any]] = {}
         detection_count = uncertain_count = matched_count = 0
         confidence_values: list[float] = []
 
@@ -289,7 +289,8 @@ def _scene_vision_scores(
                 # exclude it from reliability and motion aggregates alike.
                 if uncertain or not isinstance(track_id, str) or status in ("ambiguous", "capacity"):
                     continue
-                item = tracks.setdefault(track_id, {
+                track_key = (track_id, category, detection["label"])
+                item = tracks.setdefault(track_key, {
                     "track_id": track_id, "label": detection["label"],
                     "category": detection["category"], "sample_count": 0,
                     "speed_total": 0.0, "speed_sample_count": 0, "speed_samples": [],
@@ -323,7 +324,7 @@ def _scene_vision_scores(
             item["motion_pattern"] = pattern
             item["speed_trend_score"] = round(max(-1.0, min(1.0, delta / 0.15)), 3)
             del item["speed_total"], item["speed_samples"]
-        track_items = sorted(tracks.values(), key=lambda item: item["track_id"])[:MAX_DETECTIONS]
+        track_items = sorted(tracks.values(), key=lambda item: (item["track_id"], item["category"], item["label"]))[:MAX_DETECTIONS]
         speeds = [float(item.get("average_speed", 0.0)) for item in track_items]
         persistence = min(1.0, sum(item["sample_count"] for item in track_items)
                           / max(1, len(matching)))
