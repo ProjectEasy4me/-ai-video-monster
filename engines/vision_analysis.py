@@ -178,6 +178,29 @@ def _scene_vision_scores(
 ) -> dict[int, dict[str, Any]]:
     """Aggregate measured composition, motion and association reliability per scene."""
     result: dict[int, dict[str, Any]] = {}
+    validated_samples: list[dict[str, Any]] = []
+    seen_sample_times: set[float] = set()
+    for sample in samples:
+        if not isinstance(sample, dict):
+            raise ValueError("Vision-Samples müssen Objekte sein.")
+        raw_time, raw_score = sample.get("timestamp_seconds"), sample.get("composition_score")
+        if (isinstance(raw_time, bool) or not isinstance(raw_time, (int, float))
+                or isinstance(raw_score, bool) or not isinstance(raw_score, (int, float))):
+            raise ValueError("Vision-Sample-Zeit und Score müssen numerisch sein.")
+        try:
+            sample_time, score = float(raw_time), float(raw_score)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Vision-Sample-Zeit und Score müssen endlich sein.") from exc
+        if (not math.isfinite(sample_time) or sample_time < 0
+                or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+            raise ValueError("Vision-Sample-Zeit und Score liegen außerhalb des gültigen Bereichs.")
+        if sample_time in seen_sample_times:
+            raise ValueError("Vision-Sample-Zeitstempel müssen eindeutig sein.")
+        if not isinstance(sample.get("detections"), list):
+            raise ValueError("Vision-Sample-Detections müssen eine Liste sein.")
+        seen_sample_times.add(sample_time)
+        validated_samples.append(sample)
+    samples = validated_samples
     seen_scene_indices: set[int] = set()
     previous_scene_end = -1.0
     for segment in segments:
