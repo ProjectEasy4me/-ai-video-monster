@@ -230,6 +230,15 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "muss Text sein"):
                     parse_whisper_cpp_full_json(payload, "en")
 
+    def test_rejects_duplicate_json_object_keys_at_any_depth(self):
+        payloads = (
+            '{"transcription":[],"transcription":[{"tokens":[]}]}',
+            '{"transcription":[{"tokens":[{"text":" hi","text":" bye","offsets":{"from":1,"to":2}}]}]}',
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "doppelte Objekt-Schlüssel"):
+                parse_whisper_cpp_full_json(payload, "en")
+
     def test_rejects_missing_or_invalid_token_timestamps(self):
         with self.assertRaisesRegex(ValueError, "Zeitmarken"):
             parse_whisper_cpp_full_json('{"transcription":[{"tokens":[{"text":" hi"}]}]}', "en")

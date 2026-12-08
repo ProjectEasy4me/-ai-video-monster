@@ -18,6 +18,10 @@ MAX_TOTAL_RUNTIME_SECONDS = 900
 MAX_JSON_SEGMENTS = 10_000
 MAX_JSON_ENTRIES = 100_000
 
+
+class _DuplicateJSONKeyError(ValueError):
+    pass
+
 async def _communicate_with_limits(
     process: asyncio.subprocess.Process,
     *,
@@ -251,8 +255,18 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         raise ValueError("whisper.cpp JSON-Ausgabe enthält ungültiges Unicode.") from exc
     if payload_size > 16 * 1024 * 1024:
         raise ValueError("whisper.cpp JSON-Ausgabe überschreitet 16 MiB.")
+    def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise _DuplicateJSONKeyError(key)
+            result[key] = value
+        return result
+
     try:
-        root = json.loads(payload)
+        root = json.loads(payload, object_pairs_hook=reject_duplicate_keys)
+    except _DuplicateJSONKeyError as exc:
+        raise ValueError("whisper.cpp JSON enthält doppelte Objekt-Schlüssel.") from exc
     except (json.JSONDecodeError, UnicodeError) as exc:
         raise ValueError("whisper.cpp erzeugte kein gültiges JSON.") from exc
     if not isinstance(root, dict):
