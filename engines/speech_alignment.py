@@ -52,16 +52,22 @@ def align_transcript_words(
     punctuation and small transcription differences; unmatched caption words
     remain unaligned rather than receiving fabricated timings.
     """
+    if not isinstance(transcript, str) or len(transcript) > 20_000:
+        raise ValueError("Der Transkripttext muss eine Zeichenkette mit höchstens 20.000 Zeichen sein.")
     caption_words = re.findall(r"\S+", transcript)
-    spoken = list(recognized_words)
-    if len(caption_words) > MAX_ALIGNMENT_WORDS or len(spoken) > MAX_ALIGNMENT_WORDS:
+    if len(caption_words) > MAX_ALIGNMENT_WORDS:
         raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
+    spoken: list[RecognizedWord] = []
+    for item in recognized_words:
+        if len(spoken) >= MAX_ALIGNMENT_WORDS:
+            raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
+        spoken.append(item)
     # Validate the recognizer boundary explicitly: malformed plugin/model output
     # should become a deterministic ValueError, not AttributeError or bad cues.
     previous_start = -1.0
     for item in spoken:
-        if not isinstance(item, RecognizedWord) or not isinstance(item.text, str) or not item.text.strip():
-            raise ValueError("Die Erkennung lieferte einen ungültigen Wortdatensatz.")
+        if not isinstance(item, RecognizedWord) or not isinstance(item.text, str) or not item.text.strip() or len(item.text) > 120:
+            raise ValueError("Die Erkennung lieferte einen ungültigen Wortdatensatz (maximal 120 Zeichen).")
         if any(isinstance(value, bool) or not isinstance(value, (int, float))
                or not math.isfinite(value) for value in (item.start_seconds, item.end_seconds)):
             raise ValueError("Erkannte Wortzeitmarken müssen endliche Zahlen sein.")

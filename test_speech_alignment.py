@@ -262,5 +262,27 @@ class LocalBackendGuardTests(unittest.IsolatedAsyncioTestCase):
                 probe.assert_not_awaited()
 
 
+class TranscriptInputBoundTests(unittest.TestCase):
+    def test_alignment_rejects_oversized_transcript_before_consuming_asr_iterable(self):
+        consumed = []
+        def source():
+            consumed.append(True)
+            yield RecognizedWord("hello", 0.0, 0.2)
+        with self.assertRaisesRegex(ValueError, "20.000"):
+            align_transcript_words("x" * 20_001, source())
+        self.assertEqual(consumed, [])
+
+    def test_alignment_bounds_generator_consumption_at_501st_word(self):
+        def endless():
+            for index in range(10_000):
+                yield RecognizedWord(f"w{index}", index * 0.2, index * 0.2 + 0.1)
+        with self.assertRaisesRegex(ValueError, "500 Wörter"):
+            align_transcript_words("caption", endless())
+
+    def test_alignment_rejects_extreme_asr_token_length(self):
+        with self.assertRaisesRegex(ValueError, "120 Zeichen"):
+            align_transcript_words("x", [RecognizedWord("x" * 121, 0.0, 0.2)])
+
+
 if __name__ == "__main__":
     unittest.main()
