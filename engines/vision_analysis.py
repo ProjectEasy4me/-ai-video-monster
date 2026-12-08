@@ -446,9 +446,15 @@ def _tracking_preview(
                                 "velocity": point["velocity"],
                                 "speed": point["speed"],
                                 "tracking_status": point["tracking_status"]})
-            item = tracks.setdefault(track_id, {
-                "track_id": track_id, "label": str(detection.get("label", "object"))[:32],
-                "category": str(detection.get("category", "object"))[:32],
+            # Tracker IDs can be reused after class/label changes. Keep
+            # distinct semantic tracks in the preview rather than silently
+            # attributing mixed trajectories to whichever detection arrived first.
+            raw_label, raw_category = detection.get("label", "object"), detection.get("category", "object")
+            label = str(raw_label)[:32]
+            category = str(raw_category)[:32]
+            track_key = (track_id, category, label)
+            item = tracks.setdefault(track_key, {
+                "track_id": track_id, "label": label, "category": category,
                 "observations": 0, "trajectory": [], "average_speed": 0.0})
             item["observations"] += 1
             item["trajectory"].append(point)
@@ -474,7 +480,7 @@ def _tracking_preview(
     return {"scope": "temporary_within_scene_only",
             "identity_warning": "Temporäre geometrische Track-IDs; keine bestätigte Objekt- oder Personenidentität.",
             "frame_count": len(frames), "track_count": len(tracks),
-            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: x["track_id"])[:MAX_TRACKS]}
+            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: (x["track_id"], x["category"], x["label"]))[:MAX_TRACKS]}
 
 
 # Tracking is deliberately conservative: IDs are temporary within one scene/video.
