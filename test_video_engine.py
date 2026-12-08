@@ -19,7 +19,7 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
                 spawn.assert_not_awaited()
 
     async def test_invalid_argument_vector_is_rejected_before_child_creation(self):
-        for command in ([], ["ffmpeg", ""], ["ffmpeg", "bad\\x00arg"], ["ffmpeg", 7]):
+        for command in ([], ["ffmpeg", ""], ["ffmpeg", "bad\x00arg"], ["ffmpeg", 7]):
             with self.subTest(command=command), patch(
                 "engines.video_engine.asyncio.create_subprocess_exec",
                 new=AsyncMock(),
