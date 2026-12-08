@@ -105,9 +105,14 @@ async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
 async def _run(command: list[str], timeout: int = 1800) -> str:
     # Validate the execution contract before spawning a native process. In
     # particular bool is an int in Python, and NaN bypasses ordinary bounds.
+    try:
+        timeout_value = float(timeout)
+    except (OverflowError, TypeError, ValueError):
+        timeout_value = math.nan
     if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout) or not 0 < timeout <= 3600):
+            or not math.isfinite(timeout_value) or not 0 < timeout_value <= 3600):
         raise ValueError("FFmpeg-Prozesszeitlimit muss endlich zwischen 0 und 3600 Sekunden liegen")
+    timeout = timeout_value
     if (not isinstance(command, (list, tuple)) or not command
             or any(not isinstance(argument, str) or not argument or "\x00" in argument
                    for argument in command)):
