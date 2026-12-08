@@ -370,6 +370,26 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "Server"):
                 parse_whisper_cpp_full_json(json.dumps(payload), "en")
 
+    def test_rejects_excessive_raw_cli_token_count_before_parsing_tokens(self):
+        from engines.whisper_cpp import MAX_JSON_ENTRIES
+        tokens = [{"text": " [_EOT_]"}] * (MAX_JSON_ENTRIES + 1)
+        payload = json.dumps({"transcription": [{"tokens": tokens}]})
+        with self.assertRaisesRegex(ValueError, "100.000 Rohdatensätze"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_rejects_excessive_server_segment_count(self):
+        from engines.whisper_cpp import MAX_JSON_SEGMENTS
+        payload = json.dumps({"segments": [{"words": []}] * (MAX_JSON_SEGMENTS + 1)})
+        with self.assertRaisesRegex(ValueError, "10.000 Segmente"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_rejects_excessive_raw_server_word_count(self):
+        from engines.whisper_cpp import MAX_JSON_ENTRIES
+        words = [{"word": "x", "start": 0.1, "end": 0.2}] * (MAX_JSON_ENTRIES + 1)
+        payload = json.dumps({"segments": [{"words": words}]})
+        with self.assertRaisesRegex(ValueError, "100.000 Rohdatensätze"):
+            parse_whisper_cpp_full_json(payload, "en")
+
     def test_rejects_lone_surrogate_unicode_with_controlled_error(self):
         payload = '{"transcription":[{"tokens":[{"text":"' + chr(0xD800) + '","offsets":{"from":1,"to":2}}]}]}'
         with self.assertRaisesRegex(ValueError, "ungültiges Unicode"):

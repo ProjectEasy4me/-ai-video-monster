@@ -15,6 +15,8 @@ from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_
 
 MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
+MAX_JSON_SEGMENTS = 10_000
+MAX_JSON_ENTRIES = 100_000
 
 async def _communicate_with_limits(
     process: asyncio.subprocess.Process,
@@ -261,6 +263,12 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     # floating-point seconds, unlike CLI -ojf token offsets in milliseconds.
     server_segments = root.get("segments")
     if isinstance(server_segments, list):
+        if len(server_segments) > MAX_JSON_SEGMENTS:
+            raise ValueError("whisper.cpp JSON überschreitet 10.000 Segmente.")
+        raw_word_count = sum(len(segment.get("words", [])) for segment in server_segments
+                             if isinstance(segment, dict) and isinstance(segment.get("words", []), list))
+        if raw_word_count > MAX_JSON_ENTRIES:
+            raise ValueError("whisper.cpp JSON überschreitet 100.000 Rohdatensätze.")
         server_words: list[RecognizedWord] = []
         for segment in server_segments:
             if not isinstance(segment, dict):
@@ -337,6 +345,12 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     segments = root.get("transcription")
     if not isinstance(segments, list):
         raise ValueError("whisper.cpp JSON enthält weder Server-verbose_json-Wörter noch transcription-Token.")
+    if len(segments) > MAX_JSON_SEGMENTS:
+        raise ValueError("whisper.cpp JSON überschreitet 10.000 Segmente.")
+    raw_token_count = sum(len(segment.get("tokens", [])) for segment in segments
+                          if isinstance(segment, dict) and isinstance(segment.get("tokens", []), list))
+    if raw_token_count > MAX_JSON_ENTRIES:
+        raise ValueError("whisper.cpp JSON überschreitet 100.000 Rohdatensätze.")
     words: list[RecognizedWord] = []
     current_text = ""
     current_start: float | None = None
