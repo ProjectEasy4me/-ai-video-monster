@@ -196,8 +196,12 @@ def _scene_vision_scores(
             raise ValueError("Vision-Sample-Zeit und Score liegen außerhalb des gültigen Bereichs.")
         if sample_time in seen_sample_times:
             raise ValueError("Vision-Sample-Zeitstempel müssen eindeutig sein.")
-        if not isinstance(sample.get("detections"), list):
+        detections = sample.get("detections")
+        if not isinstance(detections, list):
             raise ValueError("Vision-Sample-Detections müssen eine Liste sein.")
+        # Bound untrusted in-memory aggregation inputs before nested iteration.
+        if len(detections) > MAX_DETECTIONS:
+            raise ValueError("Vision-Sample überschreitet das Detektionslimit.")
         seen_sample_times.add(sample_time)
         validated_samples.append(sample)
     samples = validated_samples
