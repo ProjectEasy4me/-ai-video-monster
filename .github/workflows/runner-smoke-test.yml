@@ -2,7 +2,7 @@ name: Runner smoke test
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/free-autonomous-validation]
     paths:
       - ".github/workflows/runner-smoke-test.yml"
 permissions:
