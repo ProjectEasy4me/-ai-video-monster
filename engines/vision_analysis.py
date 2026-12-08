@@ -184,6 +184,16 @@ def _scene_vision_scores(
         tracks: dict[str, dict[str, Any]] = {}
         detection_count = uncertain_count = matched_count = 0
         confidence_values: list[float] = []
+
+        def finite_numeric(value: Any) -> float | None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            try:
+                numeric = float(value)
+            except (OverflowError, TypeError, ValueError):
+                return None
+            return numeric if math.isfinite(numeric) else None
+
         for sample in matching:
             for detection in sample["detections"]:
                 detection_count += 1
@@ -195,22 +205,19 @@ def _scene_vision_scores(
                     "tracking_status", "matched" if isinstance(track_id, str) else "ambiguous"
                 )
                 confidence = detection.get("confidence", 0.0)
+                confidence_number = finite_numeric(confidence)
                 confidence_valid = (
-                    not isinstance(confidence, bool)
-                    and isinstance(confidence, (int, float))
-                    and math.isfinite(confidence)
-                    and 0.0 <= confidence <= 1.0
+                    confidence_number is not None
+                    and 0.0 <= confidence_number <= 1.0
                 )
                 if confidence_valid:
-                    confidence_values.append(float(confidence))
+                    confidence_values.append(confidence_number)
                 uncertain = (
                     status in ("ambiguous", "capacity")
                     or not isinstance(track_id, str)
-                    or isinstance(confidence, bool)
-                    or not isinstance(confidence, (int, float))
-                    or not math.isfinite(confidence)
-                    or confidence < 0.55
-                    or confidence > 1.0
+                    or confidence_number is None
+                    or confidence_number < 0.55
+                    or confidence_number > 1.0
                 )
                 if uncertain:
                     uncertain_count += 1
@@ -226,10 +233,9 @@ def _scene_vision_scores(
                     "speed_total": 0.0, "speed_samples": [],
                 })
                 item["sample_count"] += 1
-                speed = detection.get("speed", 0.0)
-                if (not isinstance(speed, bool) and isinstance(speed, (int, float))
-                        and math.isfinite(speed) and speed >= 0):
-                    measured_speed = min(float(speed), MAX_TRACK_SPEED * math.sqrt(2))
+                speed_number = finite_numeric(detection.get("speed", 0.0))
+                if speed_number is not None and speed_number >= 0:
+                    measured_speed = min(speed_number, MAX_TRACK_SPEED * math.sqrt(2))
                     item["speed_total"] += measured_speed
                     item["speed_samples"].append((float(sample["timestamp_seconds"]), measured_speed))
         for item in tracks.values():
