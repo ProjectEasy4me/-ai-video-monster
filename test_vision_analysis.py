@@ -65,6 +65,12 @@ class VisionDecoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "YOLOv8-COCO-80"):
             vision_analysis._decode_yolov8(_FakeTensor([], feature_count=85))
 
+    def test_decoder_rejects_overflowing_tensor_values_as_value_error(self):
+        row = [160, 160, 40, 40] + [0.0] * 80
+        row[4] = 10 ** 1000
+        with self.assertRaisesRegex(ValueError, "nicht konvertierbare"):
+            vision_analysis._decode_yolov8(_FakeTensor([row]))
+
     def test_suppresses_duplicate_overlapping_boxes(self):
         result = vision_analysis._decode_yolov8(self._output([
             (2, 0.95, 160, 160, 100, 100),
