@@ -563,10 +563,12 @@ class VisionNmsHardeningTests(unittest.TestCase):
             {"label": "car", "confidence": float("inf"), "box": [0.1, 0.1, 0.2, 0.2]},
             {"label": "car", "confidence": True, "box": [0.1, 0.1, 0.2, 0.2]},
             {"label": "car", "confidence": 0.8, "box": [0.1, 0.1, 0.2]},
+            {"label": "car", "confidence": 0.8, "box": [0.1, 0.1, 10 ** 1000, 0.4]},
+            {"label": "car", "confidence": 10 ** 1000, "box": [0.1, 0.1, 0.2, 0.2]},
         ]
         self.assertEqual(vision_analysis._nms(malformed + [valid]), [valid])
 
     def test_nms_rejects_invalid_iou_threshold(self):
-        for threshold in (True, -0.1, 1.1, float("nan"), float("inf")):
+        for threshold in (True, -0.1, 1.1, float("nan"), float("inf"), 10 ** 1000):
             with self.subTest(threshold=threshold), self.assertRaisesRegex(ValueError, "IoU"):
                 vision_analysis._nms([], threshold)
