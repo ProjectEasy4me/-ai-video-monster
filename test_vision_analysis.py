@@ -371,6 +371,19 @@ class VisionTrackingTests(unittest.TestCase):
                 vision_analysis._tracking_preview([{"timestamp_seconds": 0.0,
                                                    "detections": [detection]}])
 
+    def test_tracking_preview_ignores_empty_oversized_and_controlled_track_ids(self):
+        valid = self._detection()
+        valid["track_id"] = "obj-001"
+        invalid_ids = ["", "   ", "x" * 65, "track\\x00bad", "track\\x7fbad"]
+        detections = [dict(self._detection(), track_id=value) for value in invalid_ids]
+        detections.append(valid)
+        preview = vision_analysis._tracking_preview([
+            {"timestamp_seconds": 0.0, "detections": detections},
+        ])
+        self.assertEqual(preview["track_count"], 1)
+        self.assertEqual(preview["frames"][0]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(preview["tracks"][0]["track_id"], "obj-001")
+
     def test_tracking_preview_marks_scene_cut_and_starts_a_new_temporary_id(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [self._detection()]},
