@@ -566,6 +566,25 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertEqual(speed_result["tracks"][0]["average_speed"], 0.0)
 
 
+    def test_track_speed_average_uses_only_valid_speed_measurements(self):
+        segments = [{"index": 3, "start_seconds": 0.0, "end_seconds": 4.0}]
+        samples = [
+            {"timestamp_seconds": 1.0, "composition_score": 0.7,
+             "detections": [{"category": "vehicle", "label": "car",
+                 "track_id": "obj-001", "tracking_status": "matched",
+                 "confidence": 0.9, "speed": 0.2}]},
+            {"timestamp_seconds": 2.0, "composition_score": 0.7,
+             "detections": [{"category": "vehicle", "label": "car",
+                 "track_id": "obj-001", "tracking_status": "matched",
+                 "confidence": 0.9, "speed": -5.0}]},
+        ]
+        track = vision_analysis._scene_vision_scores(segments, samples)[3]["tracks"][0]
+        self.assertEqual(track["sample_count"], 2)
+        self.assertEqual(track["speed_sample_count"], 1)
+        self.assertEqual(track["average_speed"], 0.2)
+        self.assertEqual(track["speed_trace"], [0.2])
+
+
 class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
     def _sample(self, timestamp, box, track_id="track-a", label="car"):
         return {"timestamp_seconds": timestamp, "detections": [
