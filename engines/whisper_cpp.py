@@ -265,14 +265,20 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
 
     try:
         def parse_bounded_int(value: str) -> int:
-            # CPython limits decimal-to-int conversion length. Normalize that
-            # parser-level ValueError into the same controlled invalid-JSON path.
+            # Bound a single numeric lexeme independently of the 16 MiB document
+            # cap: huge integer tokens otherwise consume disproportionate CPU.
+            if len(value) > 128:
+                raise ValueError("whisper.cpp JSON-Ganzzahl überschreitet 128 Zeichen.")
             try:
                 return int(value)
             except (ValueError, OverflowError) as exc:
                 raise ValueError("whisper.cpp JSON enthält eine ungültige Ganzzahl.") from exc
 
         def parse_finite_float(value: str) -> float:
+            # Bound token length before conversion; document size alone does not
+            # prevent one pathological decimal from monopolizing parser time.
+            if len(value) > 128:
+                raise ValueError("whisper.cpp JSON-Dezimalzahl überschreitet 128 Zeichen.")
             # JSON exponent overflow (e.g. 1e9999) silently becomes infinity
             # with Python's default float parser; reject it at decode time.
             try:
