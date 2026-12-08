@@ -87,8 +87,9 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
         # before clipping: clamping such values would otherwise turn them into
         # convincing full-frame detections and distort downstream scene scoring.
         if (width <= 0 or height <= 0
-            or width > 2 * MODEL_INPUT or height > 2 * MODEL_INPUT
-            or abs(center_x) > 2 * MODEL_INPUT or abs(center_y) > 2 * MODEL_INPUT):
+            or width > MODEL_INPUT or height > MODEL_INPUT
+            or not 0.0 <= center_x <= MODEL_INPUT
+            or not 0.0 <= center_y <= MODEL_INPUT):
             continue
         left = max(0.0, min(1.0, (center_x - width / 2) / MODEL_INPUT))
         top = max(0.0, min(1.0, (center_y - height / 2) / MODEL_INPUT))
