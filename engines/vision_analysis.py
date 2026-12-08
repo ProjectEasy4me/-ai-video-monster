@@ -499,11 +499,23 @@ def _track_detections(
             if (not isinstance(first, dict) or not isinstance(first.get("label"), str)
                     or not isinstance(first.get("box"), list) or len(first["box"]) != 4):
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
+            first_box = first["box"]
+            first_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
+                               and math.isfinite(v) for v in first_box)
+                           and 0 <= first_box[0] < first_box[2] <= 1
+                           and 0 <= first_box[1] < first_box[3] <= 1)
             for second_index in range(first_index + 1, len(detections)):
                 second = detections[second_index]
-                if (isinstance(second, dict) and first["label"] == second.get("label")
-                        and isinstance(second.get("box"), list) and len(second["box"]) == 4
-                        and _iou({"box": first["box"]}, {"box": second["box"]}) >= 0.92):
+                if (not first_valid or not isinstance(second, dict)
+                        or first["label"] != second.get("label")
+                        or not isinstance(second.get("box"), list) or len(second["box"]) != 4):
+                    continue
+                second_box = second["box"]
+                second_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
+                                    and math.isfinite(v) for v in second_box)
+                                and 0 <= second_box[0] < second_box[2] <= 1
+                                and 0 <= second_box[1] < second_box[3] <= 1)
+                if second_valid and _iou({"box": first_box}, {"box": second_box}) >= 0.92:
                     duplicate_indices.update((first_index, second_index))
         active = [track for track in active
                   if timestamp - track["last_timestamp"] <= max_gap]
