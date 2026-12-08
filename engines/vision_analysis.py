@@ -178,8 +178,25 @@ def _scene_vision_scores(
 ) -> dict[int, dict[str, Any]]:
     """Aggregate measured composition, motion and association reliability per scene."""
     result: dict[int, dict[str, Any]] = {}
+    seen_scene_indices: set[int] = set()
     for segment in segments:
-        start, end = float(segment["start_seconds"]), float(segment["end_seconds"])
+        if not isinstance(segment, dict):
+            raise ValueError("Vision-Szenen müssen Objekte sein.")
+        scene_index = segment.get("index")
+        raw_start, raw_end = segment.get("start_seconds"), segment.get("end_seconds")
+        if (isinstance(scene_index, bool) or not isinstance(scene_index, int)
+                or scene_index < 0 or scene_index in seen_scene_indices):
+            raise ValueError("Vision-Szenenindizes müssen eindeutig und nichtnegativ sein.")
+        seen_scene_indices.add(scene_index)
+        if (isinstance(raw_start, bool) or not isinstance(raw_start, (int, float))
+                or isinstance(raw_end, bool) or not isinstance(raw_end, (int, float))):
+            raise ValueError("Vision-Szenengrenzen müssen numerisch sein.")
+        try:
+            start, end = float(raw_start), float(raw_end)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Vision-Szenengrenzen müssen endlich sein.") from exc
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+            raise ValueError("Vision-Szenengrenzen müssen endlich und aufsteigend sein.")
         matching = [sample for sample in samples
                     if start <= sample["timestamp_seconds"] < end]
         if not matching:
