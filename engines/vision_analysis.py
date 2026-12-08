@@ -497,7 +497,15 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
     for cut in cuts:
         ls=[s for s in ordered if s["timestamp_seconds"]<cut]; rs=[s for s in ordered if s["timestamp_seconds"]>=cut]; suggestions=[]
         if ls and rs:
-            left=ls[-1].get("detections",[])[:MAX_DETECTIONS]; right=rs[0].get("detections",[])[:MAX_DETECTIONS]; pairs=[]
+            raw_left=ls[-1].get("detections",[])
+            raw_right=rs[0].get("detections",[])
+            # Malformed detector payloads are treated as no evidence, not
+            # allowed to crash the whole scene-transition report.
+            left=raw_left[:MAX_DETECTIONS] if isinstance(raw_left,list) else []
+            right=raw_right[:MAX_DETECTIONS] if isinstance(raw_right,list) else []
+            left=[item for item in left if isinstance(item,dict)]
+            right=[item for item in right if isinstance(item,dict)]
+            pairs=[]
             for i,old in enumerate(left):
                 for j,new in enumerate(right):
                     if old.get("label")!=new.get("label") or not isinstance(old.get("track_id"),str) or not isinstance(new.get("track_id"),str): continue
