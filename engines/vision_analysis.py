@@ -342,7 +342,10 @@ def _tracking_preview(
             if not isinstance(detection, dict):
                 raise ValueError("Tracking-Detections müssen Objekte sein.")
             track_id, box = detection.get("track_id"), detection.get("box")
-            if not isinstance(track_id, str) or not isinstance(box, list) or len(box) != 4:
+            if (not isinstance(track_id, str) or not track_id.strip()
+                    or len(track_id) > 64
+                    or any(ord(character) < 32 or ord(character) == 127 for character in track_id)
+                    or not isinstance(box, list) or len(box) != 4):
                 continue
             if track_id in frame_track_ids:
                 raise ValueError("Eine temporäre Track-ID darf pro Frame nur einmal vorkommen.")
@@ -382,7 +385,7 @@ def _tracking_preview(
                                 "tracking_status": point["tracking_status"]})
             item = tracks.setdefault(track_id, {
                 "track_id": track_id, "label": str(detection.get("label", "object"))[:32],
-                "category": str(detection.get("category", "object")),
+                "category": str(detection.get("category", "object"))[:32],
                 "observations": 0, "trajectory": [], "average_speed": 0.0})
             item["observations"] += 1
             item["trajectory"].append(point)
