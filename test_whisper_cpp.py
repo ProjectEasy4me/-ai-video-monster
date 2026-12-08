@@ -482,3 +482,14 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_rejects_pathologically_long_numeric_lexemes_before_conversion(self):
+        # A document-size cap alone permits one pathological numeric token.
+        valid_words = '"segments":[{"words":[{"word":"ok","start":0.1,"end":0.2}]}]'
+        for token in ("9" * 129, "0." + "1" * 128):
+            payload = '{"meta":' + token + ',' + valid_words + '}'
+            with self.subTest(token_kind="integer" if token.isdigit() else "decimal"):
+                with self.assertRaisesRegex(ValueError, "gültiges JSON"):
+                    parse_whisper_cpp_full_json(payload, "en")
+
