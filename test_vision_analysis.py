@@ -204,6 +204,13 @@ class VisionTrackingTests(unittest.TestCase):
                          result[1]["detections"][0]["track_id"])
         self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
 
+    def test_tracker_rejects_empty_or_oversized_labels(self):
+        for label in ("", "x" * 65):
+            with self.subTest(label_length=len(label)), self.assertRaisesRegex(ValueError, "ungültige Geometrie"):
+                vision_analysis._track_detections([
+                    {"timestamp_seconds": 0.0, "detections": [self._detection(label)]},
+                ])
+
     def test_tracker_rejects_malformed_sample_and_timestamp_types(self):
         invalid_samples = [
             None, [], {"detections": []},
