@@ -561,6 +561,16 @@ class VisionSceneAggregationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Detektionslimit"):
             vision_analysis._scene_vision_scores(segments, [sample])
 
+    def test_rejects_malformed_detection_records_before_aggregation(self):
+        segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0}]
+        for detection, message in ((None, "muss ein Objekt"),
+                                  ({"category": "alien", "label": "x"}, "ungültige Kategorie"),
+                                  ({"category": "person", "label": " "}, "gültiges Label")):
+            sample = {"timestamp_seconds": 1.0, "composition_score": 0.7,
+                      "detections": [detection]}
+            with self.subTest(detection=detection), self.assertRaisesRegex(ValueError, message):
+                vision_analysis._scene_vision_scores(segments, [sample])
+
     def test_rejects_duplicate_sample_timestamps_and_nonfinite_composition(self):
         base = {"timestamp_seconds": 1.0, "composition_score": 0.7, "detections": []}
         segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0}]
