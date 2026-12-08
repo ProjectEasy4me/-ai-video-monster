@@ -315,12 +315,16 @@ def _tracking_preview(
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Vorschau enthält zu viele Treffer.")
         frame_items = []
+        frame_track_ids: set[str] = set()
         for detection in detections:
             if not isinstance(detection, dict):
                 raise ValueError("Tracking-Detections müssen Objekte sein.")
             track_id, box = detection.get("track_id"), detection.get("box")
             if not isinstance(track_id, str) or not isinstance(box, list) or len(box) != 4:
                 continue
+            if track_id in frame_track_ids:
+                raise ValueError("Eine temporäre Track-ID darf pro Frame nur einmal vorkommen.")
+            frame_track_ids.add(track_id)
             if any(isinstance(value, bool) or not isinstance(value, (int, float))
                    or not math.isfinite(value) for value in box):
                 raise ValueError("Tracking-Box muss aus endlichen Zahlen bestehen.")
