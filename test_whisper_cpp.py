@@ -11,6 +11,23 @@ from engines.speech_alignment import AlignmentResult, RecognizedWord
 from engines.whisper_cpp import parse_whisper_cpp_full_json, _communicate_with_limits
 
 
+
+class WhisperChunkConfidenceTests(unittest.TestCase):
+    def test_timestamp_shift_preserves_word_probability_and_text(self):
+        from engines.whisper_cpp import _shift_word
+        word = RecognizedWord("Hallo!", 1.25, 1.60, 0.87)
+        shifted = _shift_word(word, 120.0)
+        self.assertEqual(shifted.text, "Hallo!")
+        self.assertAlmostEqual(shifted.start_seconds, 121.25)
+        self.assertAlmostEqual(shifted.end_seconds, 121.60)
+        self.assertEqual(shifted.probability, 0.87)
+
+    def test_timestamp_shift_preserves_missing_probability(self):
+        from engines.whisper_cpp import _shift_word
+        shifted = _shift_word(RecognizedWord("word", 0.0, 0.2, None), 2.0)
+        self.assertIsNone(shifted.probability)
+        self.assertEqual((shifted.start_seconds, shifted.end_seconds), (2.0, 2.2))
+
 class ExtractedPcmGuardTests(unittest.TestCase):
     def _fake_wave(self, *, channels=1, width=2, rate=16000, frames=16000):
         pcm = unittest.mock.MagicMock()
