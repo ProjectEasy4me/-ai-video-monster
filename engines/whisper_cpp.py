@@ -231,6 +231,14 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
             or start < previous_end - 0.08):
             raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks oder ist nicht monoton.")
         previous_end = max(previous_end, end)
+def _shift_word(word: RecognizedWord, offset_seconds: float) -> RecognizedWord:
+    """Shift chunk-local timestamps without discarding model confidence."""
+    return RecognizedWord(
+        word.text, word.start_seconds + offset_seconds,
+        word.end_seconds + offset_seconds, word.probability,
+    )
+
+
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
@@ -610,7 +618,7 @@ async def transcribe_whisper_cpp(
             local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
             _validate_chunk_word_bounds(local.words, window_duration)
             for word in local.words:
-                shifted = RecognizedWord(word.text, word.start_seconds + window_start, word.end_seconds + window_start)
+                shifted = _shift_word(word, window_start)
                 normalized = _overlap_word_key(shifted.text)
                 actual_overlap_end = min(
                     starts[index - 1] + window_seconds,
