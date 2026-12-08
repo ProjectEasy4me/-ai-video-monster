@@ -354,6 +354,19 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(word=word), self.assertRaisesRegex(ValueError, "außerhalb"):
                 _validate_chunk_word_bounds((word,), 120.0)
 
+    def test_chunk_local_word_bounds_normalizes_overflowing_numbers_to_value_error(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        for duration in (10 ** 1000, float("-inf")):
+            with self.subTest(duration=str(duration)[:24]), self.assertRaisesRegex(ValueError, "Laufzeit"):
+                _validate_chunk_word_bounds((), duration)
+        malformed_words = (
+            RecognizedWord("overflow-start", 10 ** 1000, 10 ** 1001),
+            RecognizedWord("overflow-end", 0.1, 10 ** 1000),
+        )
+        for word in malformed_words:
+            with self.subTest(word=word.text), self.assertRaisesRegex(ValueError, "außerhalb"):
+                _validate_chunk_word_bounds((word,), 2.0)
+
     def test_chunk_local_word_bounds_reject_invalid_duration(self):
         from engines.whisper_cpp import _validate_chunk_word_bounds
         for duration in (True, 0, -1, float("nan"), float("inf"), 120.1):
