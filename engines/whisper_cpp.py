@@ -355,13 +355,16 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     current_text = ""
     current_start: float | None = None
     current_end = 0.0
+    current_probabilities: list[float] = []
 
     def flush() -> None:
-        nonlocal current_text, current_start, current_end
+        nonlocal current_text, current_start, current_end, current_probabilities
         text = current_text.strip()
         if text and current_start is not None and current_end > current_start:
-            words.append(RecognizedWord(text, current_start, current_end))
-        current_text, current_start, current_end = "", None, 0.0
+            probability = (sum(current_probabilities) / len(current_probabilities)
+                           if current_probabilities else None)
+            words.append(RecognizedWord(text, current_start, current_end, probability))
+        current_text, current_start, current_end, current_probabilities = "", None, 0.0, []
 
     for segment in segments:
         if not isinstance(segment, dict):
@@ -389,6 +392,17 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 current_start = start
             current_end = max(current_end, end)
             current_text += (" " if boundary and current_text else "") + text
+            # whisper.cpp full JSON exposes per-token probability as "p".
+            # Preserve a conservative word-level mean instead of discarding it.
+            token_probability = token.get("p")
+            if (not isinstance(token_probability, bool)
+                and isinstance(token_probability, (int, float))):
+                try:
+                    candidate_probability = float(token_probability)
+                except (OverflowError, TypeError, ValueError):
+                    candidate_probability = math.nan
+                if math.isfinite(candidate_probability) and 0 <= candidate_probability <= 1:
+                    current_probabilities.append(candidate_probability)
             if len(words) >= 500:
                 raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
     flush()

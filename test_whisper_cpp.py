@@ -170,6 +170,27 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 _timestamp_seconds(invalid)
 
+    def test_cli_word_probability_is_mean_of_valid_bpe_token_probabilities(self):
+        payload = json.dumps({"transcription": [{"tokens": [
+            {"text": " hel", "offsets": {"from": 100, "to": 200}, "p": 0.8},
+            {"text": "lo", "offsets": {"from": 200, "to": 300}, "p": 0.6},
+            {"text": " world", "offsets": {"from": 310, "to": 500}, "p": 0.9},
+            {"text": " [_EOT_]", "offsets": {"from": 500, "to": 500}, "p": 1.0},
+        ]}]})
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual([word.text for word in result.words], ["hello", "world"])
+        self.assertAlmostEqual(result.words[0].probability, 0.7)
+        self.assertAlmostEqual(result.words[1].probability, 0.9)
+
+    def test_cli_word_probability_ignores_invalid_token_confidence(self):
+        payload = json.dumps({"transcription": [{"tokens": [
+            {"text": " hello", "offsets": {"from": 100, "to": 200}, "p": float("nan")},
+            {"text": " world", "offsets": {"from": 300, "to": 400}, "p": True},
+        ]}]})
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertIsNone(result.words[0].probability)
+        self.assertIsNone(result.words[1].probability)
+
     def test_merges_bpe_tokens_into_words_using_millisecond_offsets(self):
         payload = """{
           "result":{"language":"de"},
