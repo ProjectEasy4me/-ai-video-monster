@@ -578,6 +578,32 @@ class WhisperChunkTimestampOrderingTests(unittest.TestCase):
         _validate_chunk_word_bounds(words, 2.0)
 
 
+class WhisperOverlapOneToOneTests(unittest.TestCase):
+    def test_consumed_prior_occurrence_cannot_deduplicate_second_repetition(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = [RecognizedWord("go", 10.0, 10.2, 0.8)]
+        first = _find_overlap_duplicate(
+            prior, [0], current_window_index=1, normalized_text="go",
+            shifted=RecognizedWord("go", 10.05, 10.25, 0.9),
+            window_start=9.0, overlap_end=12.0, unavailable_indices=set())
+        self.assertEqual(first, 0)
+        second = _find_overlap_duplicate(
+            prior, [0], current_window_index=1, normalized_text="go",
+            shifted=RecognizedWord("go", 10.3, 10.5, 0.9),
+            window_start=9.0, overlap_end=12.0, unavailable_indices={first})
+        self.assertIsNone(second)
+
+    def test_an_unconsumed_repeated_prior_occurrence_remains_matchable(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = [RecognizedWord("go", 10.0, 10.2, 0.8),
+                 RecognizedWord("go", 10.35, 10.55, 0.8)]
+        idx = _find_overlap_duplicate(
+            prior, [0, 0], current_window_index=1, normalized_text="go",
+            shifted=RecognizedWord("go", 10.4, 10.6, 0.9),
+            window_start=9.0, overlap_end=12.0, unavailable_indices={0})
+        self.assertEqual(idx, 1)
+
+
 class WhisperOverlapMatchingTests(unittest.TestCase):
     def test_repeated_word_matches_nearest_prior_occurrence_not_first(self):
         from engines.whisper_cpp import _find_overlap_duplicate
