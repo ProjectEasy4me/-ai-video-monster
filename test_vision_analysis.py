@@ -572,3 +572,16 @@ class VisionNmsHardeningTests(unittest.TestCase):
         for threshold in (True, -0.1, 1.1, float("nan"), float("inf"), 10 ** 1000):
             with self.subTest(threshold=threshold), self.assertRaisesRegex(ValueError, "IoU"):
                 vision_analysis._nms([], threshold)
+
+
+class VisionNmsOrderingTests(unittest.TestCase):
+    def test_nms_prefers_highest_confidence_even_when_input_is_unsorted(self):
+        low = {"label": "car", "confidence": 0.55, "box": [0.1, 0.1, 0.5, 0.5]}
+        high = {"label": "car", "confidence": 0.96, "box": [0.11, 0.1, 0.51, 0.5]}
+        other_class = {"label": "person", "confidence": 0.6, "box": [0.1, 0.1, 0.5, 0.5]}
+        self.assertEqual(vision_analysis._nms([low, other_class, high]), [high, other_class])
+
+    def test_nms_equal_confidence_uses_input_order_deterministically(self):
+        first = {"label": "bus", "confidence": 0.8, "box": [0.1, 0.1, 0.5, 0.5]}
+        second = {"label": "bus", "confidence": 0.8, "box": [0.11, 0.1, 0.51, 0.5]}
+        self.assertEqual(vision_analysis._nms([first, second]), [first])
