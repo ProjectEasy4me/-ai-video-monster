@@ -492,6 +492,19 @@ def _track_detections(
         detections = sample.get("detections", [])
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Trefferliste ist ungültig.")
+        # Same-class near-identical boxes in one frame are duplicate detector
+        # outputs, not evidence for two physical objects. Keep visible but untracked.
+        duplicate_indices: set[int] = set()
+        for first_index, first in enumerate(detections):
+            if (not isinstance(first, dict) or not isinstance(first.get("label"), str)
+                    or not isinstance(first.get("box"), list) or len(first["box"]) != 4):
+                raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
+            for second_index in range(first_index + 1, len(detections)):
+                second = detections[second_index]
+                if (isinstance(second, dict) and first["label"] == second.get("label")
+                        and isinstance(second.get("box"), list) and len(second["box"]) == 4
+                        and _iou({"box": first["box"]}, {"box": second["box"]}) >= 0.92):
+                    duplicate_indices.update((first_index, second_index))
         active = [track for track in active
                   if timestamp - track["last_timestamp"] <= max_gap]
         candidates: list[tuple[float, int, int]] = []
@@ -508,6 +521,8 @@ def _track_detections(
                 raise ValueError("Eine Tracking-Box enthält ungültige Koordinaten.")
             if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
                 raise ValueError("Eine Tracking-Box liegt außerhalb des Bildes.")
+            if detection_index in duplicate_indices:
+                continue
             for track_index, track in enumerate(active):
                 comparisons += 1
                 if comparisons > MAX_TRACKING_COMPARISONS:
@@ -553,7 +568,13 @@ def _track_detections(
         tracked_detections: list[dict[str, Any]] = []
         for detection_index, detection in enumerate(detections):
             item = dict(detection)
-            if detection_index in assignments:
+            if detection_index in duplicate_indices:
+                item["track_id"] = None
+                item["velocity"] = [0.0, 0.0]
+                item["speed"] = 0.0
+                item["tracking_status"] = "ambiguous"
+                item["association_score"] = None
+            elif detection_index in assignments:
                 track = active[assignments[detection_index]]
                 old_x, old_y, _w, _h, _area = _box_geometry(track["box"])
                 new_x, new_y, _w, _h, _area = _box_geometry(detection["box"])
