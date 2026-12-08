@@ -842,3 +842,23 @@ class VisionDiagnosticOverflowRegressionTests(unittest.TestCase):
                 "timestamp_seconds": 0.0, "detections": [{
                     "track_id": "obj-001", "label": "car",
                     "box": [0.1, 0.1, huge, 0.4]}]}])
+
+
+class VisionTrackIdentityAggregationTests(unittest.TestCase):
+    def test_scene_aggregation_does_not_merge_reused_track_id_across_classes(self):
+        samples = [{
+            "timestamp_seconds": 0.1, "composition_score": 0.8,
+            "detections": [{"track_id": "trk-1", "tracking_status": "matched",
+                "category": "vehicle", "label": "car", "confidence": 0.95, "speed": 0.1}],
+        }, {
+            "timestamp_seconds": 0.2, "composition_score": 0.8,
+            "detections": [{"track_id": "trk-1", "tracking_status": "matched",
+                "category": "person", "label": "person", "confidence": 0.95, "speed": 0.2}],
+        }]
+        scores = vision_analysis._scene_vision_scores(
+            [{"index": 0, "start_seconds": 0.0, "end_seconds": 1.0}], samples
+        )[0]
+        self.assertEqual(len(scores["tracks"]), 2)
+        self.assertEqual({(track["category"], track["label"]) for track in scores["tracks"]},
+                         {("vehicle", "car"), ("person", "person")})
+        self.assertEqual([track["sample_count"] for track in scores["tracks"]], [1, 1])
