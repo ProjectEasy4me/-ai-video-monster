@@ -288,6 +288,15 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(track["trajectory_straightness"],1.0)
         self.assertEqual(track["trajectory_pattern"],"linear")
 
+    def test_tracking_preview_rejects_duplicate_track_id_in_same_frame(self):
+        duplicate = {"track_id": "obj-001", "label": "car",
+                     "box": [0.1, 0.1, 0.2, 0.2], "velocity": [0.0, 0.0],
+                     "speed": 0.0, "confidence": 0.9}
+        sample = {"timestamp_seconds": 0.0,
+                  "detections": [dict(duplicate), dict(duplicate, box=[0.3, 0.3, 0.4, 0.4])]}
+        with self.assertRaisesRegex(ValueError, "pro Frame nur einmal"):
+            vision_analysis._tracking_preview([sample])
+
     def test_tracking_preview_rejects_invalid_timestamps_and_duplicates(self):
         for timestamp in (True, -0.1, float("nan"), float("inf"), "1"):
             with self.subTest(timestamp=timestamp), self.assertRaisesRegex(ValueError, "Zeitstempel"):
