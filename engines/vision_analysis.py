@@ -108,8 +108,27 @@ def _iou(first: dict[str, Any], second: dict[str, Any]) -> float:
 
 
 def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict[str, Any]]:
+    """Greedy class-aware NMS; discard malformed external candidates defensively."""
+    if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
+            or not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0):
+        raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
     kept: list[dict[str, Any]] = []
     for candidate in candidates:
+        if not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str):
+            continue
+        box = candidate.get("box")
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(value) for value in box):
+            continue
+        left, top, right, bottom = box
+        if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
+            continue
+        score = candidate.get("confidence")
+        if (isinstance(score, bool) or not isinstance(score, (int, float))
+                or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+            continue
         if all(candidate["label"] != prior["label"] or _iou(candidate, prior) <= threshold
                for prior in kept):
             kept.append(candidate)
