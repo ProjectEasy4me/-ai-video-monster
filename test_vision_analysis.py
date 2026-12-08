@@ -374,7 +374,7 @@ class VisionTrackingTests(unittest.TestCase):
     def test_tracking_preview_ignores_empty_oversized_and_controlled_track_ids(self):
         valid = self._detection()
         valid["track_id"] = "obj-001"
-        invalid_ids = ["", "   ", "x" * 65, "track\\x00bad", "track\\x7fbad"]
+        invalid_ids = ["", "   ", "x" * 65, "track\x00bad", "track\x7fbad"]
         detections = [dict(self._detection(), track_id=value) for value in invalid_ids]
         detections.append(valid)
         preview = vision_analysis._tracking_preview([
