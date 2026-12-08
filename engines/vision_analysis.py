@@ -857,26 +857,35 @@ def _track_switch_diagnostics(
     cuts = [] if scene_changes is None else scene_changes
     if not isinstance(cuts, list) or len(cuts) > 100:
         raise ValueError("Die Switch-Szenenwechsel sind ungültig.")
+    def finite_number(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            number = float(value)
+        except (OverflowError, TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
     checked_cuts: list[float] = []
     previous_cut = -1.0
     for cut in cuts:
-        if (isinstance(cut, bool) or not isinstance(cut, (int, float))
-                or not math.isfinite(cut) or cut < 0 or cut <= previous_cut):
+        numeric_cut = finite_number(cut)
+        if numeric_cut is None or numeric_cut < 0 or numeric_cut <= previous_cut:
             raise ValueError("Switch-Szenenwechsel müssen endlich und aufsteigend sein.")
-        checked_cuts.append(float(cut))
-        previous_cut = float(cut)
+        checked_cuts.append(numeric_cut)
+        previous_cut = numeric_cut
     ordered: list[tuple[float, dict[str, Any]]] = []
     for sample in samples:
         if not isinstance(sample, dict):
             raise ValueError("Switch-Samples müssen Objekte sein.")
         timestamp = sample.get("timestamp_seconds")
         detections = sample.get("detections", [])
-        if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
-                or not math.isfinite(timestamp) or timestamp < 0):
+        numeric_timestamp = finite_number(timestamp)
+        if numeric_timestamp is None or numeric_timestamp < 0:
             raise ValueError("Switch-Zeitstempel müssen endlich und nichtnegativ sein.")
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Switch-Detections sind ungültig.")
-        ordered.append((float(timestamp), sample))
+        ordered.append((numeric_timestamp, sample))
     ordered.sort(key=lambda pair: pair[0])
     times = [pair[0] for pair in ordered]
     if any(right <= left for left, right in zip(times, times[1:])):
@@ -895,10 +904,12 @@ def _track_switch_diagnostics(
             if not isinstance(label, str) or not label or len(label) > 64:
                 raise ValueError("Switch-Label ist ungültig.")
             box = detection.get("box")
-            if (not isinstance(box, list) or len(box) != 4
-                    or any(isinstance(v, bool) or not isinstance(v, (int, float))
-                           or not math.isfinite(v) for v in box)
-                    or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)):
+            if not isinstance(box, list) or len(box) != 4:
+                raise ValueError("Switch-Box muss gültig und normalisiert sein.")
+            numeric_box = [finite_number(value) for value in box]
+            if (any(value is None for value in numeric_box)
+                    or not (0 <= numeric_box[0] < numeric_box[2] <= 1
+                            and 0 <= numeric_box[1] < numeric_box[3] <= 1)):
                 raise ValueError("Switch-Box muss gültig und normalisiert sein.")
             prior = history.get(track_id)
             if prior:
@@ -924,7 +935,7 @@ def _track_switch_diagnostics(
                                       "reason": "implausible_same_scene_displacement",
                                       "distance": round(distance, 4), "allowed": round(limit, 4),
                                       "severity": "high"})
-            history[track_id] = (timestamp, label, [float(v) for v in box], scene)
+            history[track_id] = (timestamp, label, [float(v) for v in numeric_box], scene)
     return {"scope": "heuristic_suspicion_only",
             "identity_warning": "Verdachtsmarker sind keine bestätigte Identitäts- oder Track-Switch-Erkennung.",
             "suspected_switch_count": len(events), "events": events[:MAX_FRAMES * MAX_DETECTIONS]}
