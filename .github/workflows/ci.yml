@@ -96,7 +96,7 @@ jobs:
         run: python -m unittest -v test_job_status.py
 
       - name: Run user message safety tests
-        run: python -m unittest -v test_user_messages.py
+        run: python -m unittest -v test_user_messages.py test_vision_analysis.py test_whisper_cpp.py test_whisper_cpp_limits.py
 
       - name: Run runtime health tests
         run: python -m unittest -v test_runtime_health.py
@@ -109,6 +109,12 @@ jobs:
 
       - name: Run video engine safety tests
         run: python -m unittest -v test_video_engine.py
+
+      - name: Run vision analysis regression tests
+        run: python -m unittest -v test_vision_analysis.py
+
+      - name: Run whisper.cpp parser and resource tests
+        run: python -m unittest -v test_whisper_cpp.py test_whisper_cpp_limits.py
 
       - name: Run local scene analysis tests
         run: python -m unittest -v test_scene_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py
