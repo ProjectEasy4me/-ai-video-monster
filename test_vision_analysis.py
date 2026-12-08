@@ -875,6 +875,24 @@ class VisionPreviewSemanticIdentityTests(unittest.TestCase):
         self.assertEqual([track["observations"] for track in preview["tracks"]], [1, 1])
 
 
+class VisionPreviewSceneCutIsolationTests(unittest.TestCase):
+    def test_same_track_id_is_not_joined_across_hard_scene_cut(self):
+        samples = [
+            {"timestamp_seconds": 1.0, "detections": [{
+                "track_id": "id-7", "label": "car", "category": "vehicle",
+                "box": [0.1, 0.1, 0.3, 0.3], "confidence": 0.9,
+                "velocity": [0.0, 0.0], "speed": 0.0}]},
+            {"timestamp_seconds": 2.0, "detections": [{
+                "track_id": "id-7", "label": "car", "category": "vehicle",
+                "box": [0.7, 0.1, 0.9, 0.3], "confidence": 0.9,
+                "velocity": [0.0, 0.0], "speed": 0.0}]},
+        ]
+        preview = vision_analysis._tracking_preview(samples, scene_changes=[1.5])
+        self.assertEqual(preview["track_count"], 2)
+        self.assertEqual({track["scene_index"] for track in preview["tracks"]}, {1, 2})
+        self.assertEqual([track["observations"] for track in preview["tracks"]], [1, 1])
+
+
 class VisionTrackIdentityAggregationTests(unittest.TestCase):
     def test_scene_aggregation_does_not_merge_reused_track_id_across_classes(self):
         samples = [{
