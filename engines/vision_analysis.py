@@ -230,16 +230,19 @@ def _scene_vision_scores(
                 item = tracks.setdefault(track_id, {
                     "track_id": track_id, "label": detection["label"],
                     "category": detection["category"], "sample_count": 0,
-                    "speed_total": 0.0, "speed_samples": [],
+                    "speed_total": 0.0, "speed_sample_count": 0, "speed_samples": [],
                 })
                 item["sample_count"] += 1
                 speed_number = finite_numeric(detection.get("speed", 0.0))
                 if speed_number is not None and speed_number >= 0:
                     measured_speed = min(speed_number, MAX_TRACK_SPEED * math.sqrt(2))
                     item["speed_total"] += measured_speed
+                    item["speed_sample_count"] += 1
                     item["speed_samples"].append((float(sample["timestamp_seconds"]), measured_speed))
         for item in tracks.values():
-            item["average_speed"] = round(item["speed_total"] / item["sample_count"], 4)
+            item["average_speed"] = round(
+                item["speed_total"] / item["speed_sample_count"], 4
+            ) if item["speed_sample_count"] else 0.0
             trace = [value for _timestamp, value in sorted(item["speed_samples"])]
             delta = trace[-1] - trace[0] if len(trace) > 1 else 0.0
             changes = [right - left for left, right in zip(trace, trace[1:])]
@@ -254,6 +257,7 @@ def _scene_vision_scores(
             else:
                 pattern = "konstant"
             item["speed_trace"] = [round(value, 4) for value in trace[:MAX_FRAMES]]
+            item["speed_sample_count"] = item["speed_sample_count"]
             item["motion_delta"] = round(delta, 4)
             item["motion_pattern"] = pattern
             item["speed_trend_score"] = round(max(-1.0, min(1.0, delta / 0.15)), 3)
