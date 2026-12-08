@@ -632,6 +632,7 @@ def _track_detections(
         duplicate_indices: set[int] = set()
         for first_index, first in enumerate(detections):
             if (not isinstance(first, dict) or not isinstance(first.get("label"), str)
+                    or not first["label"] or len(first["label"]) > 64
                     or not isinstance(first.get("box"), list) or len(first["box"]) != 4):
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
             first_box = first["box"]
@@ -674,6 +675,7 @@ def _track_detections(
         for detection_index, detection in enumerate(detections):
             if (not isinstance(detection, dict)
                     or not isinstance(detection.get("label"), str)
+                    or not detection["label"] or len(detection["label"]) > 64
                     or not isinstance(detection.get("box"), list)
                     or len(detection["box"]) != 4):
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
