@@ -218,6 +218,7 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
         raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.")
     # Whisper timestamp rounding may drift by a few frames; permit 250 ms only.
     tolerance = 0.25
+    previous_end = 0.0
     for word in words:
         try:
             start, end = float(word.start_seconds), float(word.end_seconds)
@@ -226,8 +227,10 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
         if (not math.isfinite(start) or not math.isfinite(end)
             or start < 0 or end <= start
             or start > duration + tolerance
-            or end > duration + tolerance):
-            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.")
+            or end > duration + tolerance
+            or start < previous_end - 0.08):
+            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks oder ist nicht monoton.")
+        previous_end = max(previous_end, end)
 def _overlap_word_key(text: str) -> str:
     """Canonicalize Unicode spelling before comparing overlap duplicates."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
