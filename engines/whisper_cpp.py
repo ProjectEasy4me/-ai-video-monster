@@ -219,6 +219,7 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
     # Whisper timestamp rounding may drift by a few frames; permit 250 ms only.
     tolerance = 0.25
     previous_end = 0.0
+    previous_start = -1.0
     for word in words:
         try:
             start, end = float(word.start_seconds), float(word.end_seconds)
@@ -228,8 +229,10 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
             or start < 0 or end <= start
             or start > duration + tolerance
             or end > duration + tolerance
-            or start < previous_end - 0.08):
+            or start < previous_end - 0.08
+            or start < previous_start - 0.08):
             raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks oder ist nicht monoton.")
+        previous_start = start
         previous_end = max(previous_end, end)
 def _shift_word(word: RecognizedWord, offset_seconds: float) -> RecognizedWord:
     """Shift chunk-local timestamps without discarding model confidence."""
