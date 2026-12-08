@@ -239,6 +239,11 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "doppelte Objekt-Schlüssel"):
                 parse_whisper_cpp_full_json(payload, "en")
 
+    def test_rejects_deeply_nested_json_with_controlled_value_error(self):
+        payload = "[" * 2000 + "0" + "]" * 2000
+        with self.assertRaisesRegex(ValueError, "gültiges JSON"):
+            parse_whisper_cpp_full_json(payload, "en")
+
     def test_rejects_missing_or_invalid_token_timestamps(self):
         with self.assertRaisesRegex(ValueError, "Zeitmarken"):
             parse_whisper_cpp_full_json('{"transcription":[{"tokens":[{"text":" hi"}]}]}', "en")
