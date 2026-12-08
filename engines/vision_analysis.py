@@ -119,19 +119,28 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
         box = candidate.get("box")
         if not isinstance(box, (list, tuple)) or len(box) != 4:
             continue
-        if any(isinstance(value, bool) or not isinstance(value, (int, float))
-               or not math.isfinite(value) for value in box):
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in box):
             continue
-        left, top, right, bottom = box
+        try:
+            coordinates = tuple(float(value) for value in box)
+            score = float(candidate.get("confidence"))
+        except (OverflowError, TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) for value in coordinates):
+            continue
+        left, top, right, bottom = coordinates
         if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
             continue
-        score = candidate.get("confidence")
-        if (isinstance(score, bool) or not isinstance(score, (int, float))
+        raw_score = candidate.get("confidence")
+        if (isinstance(raw_score, bool) or not isinstance(raw_score, (int, float))
                 or not math.isfinite(score) or not 0.0 <= score <= 1.0):
             continue
-        if all(candidate["label"] != prior["label"] or _iou(candidate, prior) <= threshold
+        normalized = dict(candidate)
+        normalized["box"] = coordinates
+        normalized["confidence"] = score
+        if all(normalized["label"] != prior["label"] or _iou(normalized, prior) <= threshold
                for prior in kept):
-            kept.append(candidate)
+            kept.append(normalized)
         if len(kept) >= MAX_DETECTIONS:
             break
     return kept
