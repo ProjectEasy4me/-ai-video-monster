@@ -964,6 +964,8 @@ def _track_switch_diagnostics(
     times = [pair[0] for pair in ordered]
     if any(right <= left for left, right in zip(times, times[1:])):
         raise ValueError("Switch-Zeitstempel müssen eindeutig sein.")
+    if checked_cuts and times and checked_cuts[-1] > times[-1]:
+        raise ValueError("Ein Switch-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
     events: list[dict[str, Any]] = []
     history: dict[str, tuple[float, str, list[float], int]] = {}
     for timestamp, sample in ordered:
