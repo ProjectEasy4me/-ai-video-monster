@@ -272,7 +272,29 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             except (ValueError, OverflowError) as exc:
                 raise ValueError("whisper.cpp JSON enthält eine ungültige Ganzzahl.") from exc
 
-        root = json.loads(payload, object_pairs_hook=reject_duplicate_keys, parse_int=parse_bounded_int)
+        def parse_finite_float(value: str) -> float:
+            # JSON exponent overflow (e.g. 1e9999) silently becomes infinity
+            # with Python's default float parser; reject it at decode time.
+            try:
+                number = float(value)
+            except (ValueError, OverflowError) as exc:
+                raise ValueError("whisper.cpp JSON enthält eine ungültige Dezimalzahl.") from exc
+            if not math.isfinite(number):
+                raise ValueError("whisper.cpp JSON enthält eine nicht-endliche Dezimalzahl.")
+            return number
+
+        def reject_nonfinite_constant(value: str) -> None:
+            # Python's json module accepts NaN/Infinity extensions by default,
+            # although these are not valid JSON numeric literals.
+            raise ValueError(f"whisper.cpp JSON enthält ungültige Konstante {value}.")
+
+        root = json.loads(
+            payload,
+            object_pairs_hook=reject_duplicate_keys,
+            parse_int=parse_bounded_int,
+            parse_float=parse_finite_float,
+            parse_constant=reject_nonfinite_constant,
+        )
     except _DuplicateJSONKeyError as exc:
         raise ValueError("whisper.cpp JSON enthält doppelte Objekt-Schlüssel.") from exc
     except (json.JSONDecodeError, UnicodeError, RecursionError, ValueError) as exc:
