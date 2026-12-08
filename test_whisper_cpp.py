@@ -179,7 +179,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         ]}]})
         result = parse_whisper_cpp_full_json(payload, "en")
         self.assertEqual([word.text for word in result.words], ["hello", "world"])
-        self.assertAlmostEqual(result.words[0].probability, 0.7)
+        self.assertAlmostEqual(result.words[0].probability, 0.72)  # weighted by visible BPE piece length
         self.assertAlmostEqual(result.words[1].probability, 0.9)
 
     def test_cli_word_probability_ignores_invalid_token_confidence(self):

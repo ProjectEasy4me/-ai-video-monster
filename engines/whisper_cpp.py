@@ -355,13 +355,14 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     current_text = ""
     current_start: float | None = None
     current_end = 0.0
-    current_probabilities: list[float] = []
+    current_probabilities: list[tuple[float, int]] = []
 
     def flush() -> None:
         nonlocal current_text, current_start, current_end, current_probabilities
         text = current_text.strip()
         if text and current_start is not None and current_end > current_start:
-            probability = (sum(current_probabilities) / len(current_probabilities)
+            probability = (sum(value * weight for value, weight in current_probabilities)
+                           / sum(weight for _value, weight in current_probabilities)
                            if current_probabilities else None)
             words.append(RecognizedWord(text, current_start, current_end, probability))
         current_text, current_start, current_end, current_probabilities = "", None, 0.0, []
@@ -402,7 +403,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 except (OverflowError, TypeError, ValueError):
                     candidate_probability = math.nan
                 if math.isfinite(candidate_probability) and 0 <= candidate_probability <= 1:
-                    current_probabilities.append(candidate_probability)
+                    current_probabilities.append((candidate_probability, len(text)))
             if len(words) >= 500:
                 raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
     flush()
