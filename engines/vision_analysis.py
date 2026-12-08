@@ -257,7 +257,6 @@ def _scene_vision_scores(
             else:
                 pattern = "konstant"
             item["speed_trace"] = [round(value, 4) for value in trace[:MAX_FRAMES]]
-            item["speed_sample_count"] = item["speed_sample_count"]
             item["motion_delta"] = round(delta, 4)
             item["motion_pattern"] = pattern
             item["speed_trend_score"] = round(max(-1.0, min(1.0, delta / 0.15)), 3)
