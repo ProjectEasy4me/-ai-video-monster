@@ -398,6 +398,17 @@ class VisionTrackingTests(unittest.TestCase):
 
 
 
+    def test_scene_transition_rejects_overflowing_integer_cut_and_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "Szenenwechsel"):
+            vision_analysis._scene_transition_candidates([], [10 ** 1000])
+        with self.assertRaisesRegex(ValueError, "Samplezeiten"):
+            vision_analysis._scene_transition_candidates(
+                [{"timestamp_seconds": 10 ** 1000, "detections": []}], [])
+        with self.assertRaisesRegex(ValueError, "Samplezeiten"):
+            vision_analysis._scene_transition_candidates(
+                [{"timestamp_seconds": 0.0, "detections": []},
+                 {"timestamp_seconds": 10 ** 1000, "detections": []}], [])
+
     def test_scene_transition_visual_candidate_does_not_link_identity(self):
         samples=[{"timestamp_seconds":1.5,"detections":[{"track_id":"obj-001","label":"car","box":[0.10,0.2,0.25,0.4]}]},{"timestamp_seconds":2.0,"detections":[{"track_id":"obj-002","label":"car","box":[0.11,0.2,0.26,0.4]}]}]
         report=vision_analysis._scene_transition_candidates(samples,[2.0])[0]
