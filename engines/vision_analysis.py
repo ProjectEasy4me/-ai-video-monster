@@ -452,9 +452,11 @@ def _tracking_preview(
             raw_label, raw_category = detection.get("label", "object"), detection.get("category", "object")
             label = str(raw_label)[:32]
             category = str(raw_category)[:32]
-            track_key = (track_id, category, label)
+            scene_index = 1 + sum(cut <= timestamp for cut in checked_cuts)
+            track_key = (scene_index, track_id, category, label)
             item = tracks.setdefault(track_key, {
-                "track_id": track_id, "label": label, "category": category,
+                "scene_index": scene_index, "track_id": track_id,
+                "label": label, "category": category,
                 "observations": 0, "trajectory": [], "average_speed": 0.0})
             item["observations"] += 1
             item["trajectory"].append(point)
@@ -480,7 +482,7 @@ def _tracking_preview(
     return {"scope": "temporary_within_scene_only",
             "identity_warning": "Temporäre geometrische Track-IDs; keine bestätigte Objekt- oder Personenidentität.",
             "frame_count": len(frames), "track_count": len(tracks),
-            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: (x["track_id"], x["category"], x["label"]))[:MAX_TRACKS]}
+            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: (x["scene_index"], x["track_id"], x["category"], x["label"]))[:MAX_TRACKS]}
 
 
 # Tracking is deliberately conservative: IDs are temporary within one scene/video.
