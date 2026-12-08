@@ -543,6 +543,17 @@ class VisionSyntheticFFmpegTests(unittest.IsolatedAsyncioTestCase):
 
 
 class VisionSceneAggregationTests(unittest.TestCase):
+    def test_rejects_overlapping_or_unsorted_scene_intervals(self):
+        cases = [
+            [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0},
+             {"index": 2, "start_seconds": 2.0, "end_seconds": 4.0}],
+            [{"index": 1, "start_seconds": 3.0, "end_seconds": 4.0},
+             {"index": 2, "start_seconds": 0.0, "end_seconds": 2.0}],
+        ]
+        for segments in cases:
+            with self.subTest(segments=segments), self.assertRaisesRegex(ValueError, "überlappen"):
+                vision_analysis._scene_vision_scores(segments, [])
+
     def test_rejects_duplicate_scene_indices_instead_of_overwriting_aggregate(self):
         segments = [
             {"index": 4, "start_seconds": 0.0, "end_seconds": 2.0},
