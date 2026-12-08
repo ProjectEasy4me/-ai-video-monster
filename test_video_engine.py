@@ -9,7 +9,7 @@ from engines.video_engine import render_video, probe_video, _run, _build_command
 
 class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_timeout_is_rejected_before_child_creation(self):
-        for timeout in (True, 0, -1, float("nan"), float("inf"), 3601):
+        for timeout in (True, 0, -1, float("nan"), float("inf"), 3601, 10**1000):
             with self.subTest(timeout=timeout), patch(
                 "engines.video_engine.asyncio.create_subprocess_exec",
                 new=AsyncMock(),
