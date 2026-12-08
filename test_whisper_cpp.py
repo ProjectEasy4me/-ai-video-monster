@@ -576,3 +576,27 @@ class WhisperChunkTimestampOrderingTests(unittest.TestCase):
         from engines.speech_alignment import RecognizedWord
         words = (RecognizedWord("one", 1.0, 1.2, 0.9), RecognizedWord("two", 0.95, 1.3, 0.9))
         _validate_chunk_word_bounds(words, 2.0)
+
+
+class WhisperOverlapMatchingTests(unittest.TestCase):
+    def test_repeated_word_matches_nearest_prior_occurrence_not_first(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = (
+            RecognizedWord("go", 10.0, 10.2, 0.8),
+            RecognizedWord("go!", 10.7, 10.9, 0.9),
+        )
+        incoming = RecognizedWord("go", 10.75, 10.95, 0.95)
+        self.assertEqual(
+            _find_overlap_duplicate(list(prior), [0, 0], current_window_index=1,
+                normalized_text="go", shifted=incoming, window_start=9.0,
+                overlap_end=12.0),
+            1,
+        )
+
+    def test_matching_does_not_consume_distinct_repeated_word_farther_away(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = (RecognizedWord("go", 10.0, 10.2, 0.8),)
+        incoming = RecognizedWord("go", 12.8, 13.0, 0.9)
+        self.assertIsNone(_find_overlap_duplicate(
+            list(prior), [0], current_window_index=1, normalized_text="go",
+            shifted=incoming, window_start=9.0, overlap_end=13.0))
