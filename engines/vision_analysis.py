@@ -202,6 +202,14 @@ def _scene_vision_scores(
         # Bound untrusted in-memory aggregation inputs before nested iteration.
         if len(detections) > MAX_DETECTIONS:
             raise ValueError("Vision-Sample überschreitet das Detektionslimit.")
+        for detection in detections:
+            if not isinstance(detection, dict):
+                raise ValueError("Vision-Detektion muss ein Objekt sein.")
+            category, label = detection.get("category"), detection.get("label")
+            if category not in ("person", "vehicle", "object"):
+                raise ValueError("Vision-Detektion enthält eine ungültige Kategorie.")
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("Vision-Detektion enthält kein gültiges Label.")
         seen_sample_times.add(sample_time)
         validated_samples.append(sample)
     samples = validated_samples
