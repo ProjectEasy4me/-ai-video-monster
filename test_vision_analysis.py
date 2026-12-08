@@ -554,6 +554,15 @@ class VisionSceneAggregationTests(unittest.TestCase):
             with self.subTest(segments=segments), self.assertRaisesRegex(ValueError, "überlappen"):
                 vision_analysis._scene_vision_scores(segments, [])
 
+    def test_rejects_duplicate_sample_timestamps_and_nonfinite_composition(self):
+        base = {"timestamp_seconds": 1.0, "composition_score": 0.7, "detections": []}
+        segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 3.0}]
+        with self.assertRaisesRegex(ValueError, "Zeitstempel müssen eindeutig"):
+            vision_analysis._scene_vision_scores(segments, [base, dict(base)])
+        invalid = dict(base, composition_score=float("nan"))
+        with self.assertRaisesRegex(ValueError, "gültigen Bereich"):
+            vision_analysis._scene_vision_scores(segments, [invalid])
+
     def test_rejects_duplicate_scene_indices_instead_of_overwriting_aggregate(self):
         segments = [
             {"index": 4, "start_seconds": 0.0, "end_seconds": 2.0},
