@@ -671,6 +671,13 @@ class VisionTrackSwitchDiagnosticTests(unittest.TestCase):
         report = vision_analysis._track_switch_diagnostics(reuse, [1.5])
         self.assertEqual(report["events"][0]["reason"], "track_id_reused_across_scene_cut")
 
+    def test_rejects_scene_cut_at_or_before_first_sample(self):
+        samples = [self._sample(1.0, [0.1, 0.1, 0.2, 0.2]),
+                   self._sample(2.0, [0.1, 0.1, 0.2, 0.2])]
+        for cut in (0.0, 1.0):
+            with self.subTest(cut=cut), self.assertRaisesRegex(ValueError, "nach dem ersten"):
+                vision_analysis._track_switch_diagnostics(samples, [cut])
+
     def test_rejects_scene_cut_after_last_sample(self):
         with self.assertRaisesRegex(ValueError, "außerhalb"):
             vision_analysis._track_switch_diagnostics(
