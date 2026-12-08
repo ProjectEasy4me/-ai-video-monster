@@ -297,6 +297,13 @@ class VisionTrackingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pro Frame nur einmal"):
             vision_analysis._tracking_preview([sample])
 
+    def test_tracking_rejects_overflowing_integer_timestamps_without_overflow_error(self):
+        sample = {"timestamp_seconds": 10 ** 1000, "detections": []}
+        with self.assertRaisesRegex(ValueError, "Zeitstempel"):
+            vision_analysis._track_detections([sample])
+        with self.assertRaisesRegex(ValueError, "Zeitstempel"):
+            vision_analysis._tracking_preview([sample])
+
     def test_tracking_preview_rejects_invalid_timestamps_and_duplicates(self):
         for timestamp in (True, -0.1, float("nan"), float("inf"), "1"):
             with self.subTest(timestamp=timestamp), self.assertRaisesRegex(ValueError, "Zeitstempel"):
