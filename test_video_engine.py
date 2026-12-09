@@ -1655,3 +1655,29 @@ class VideoUnexpectedTransportFailureTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VideoPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unexpected_communicate_oserror_terminates_and_reaps_ffmpeg(self):
+        class BrokenChild:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.reaped = False
+            async def communicate(self):
+                raise OSError("video pipe transport broke")
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = BrokenChild()
+        with patch("engines.video_engine.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(OSError, "video pipe transport broke"):
+                await _run(["ffmpeg", "-version"], timeout=5)
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
