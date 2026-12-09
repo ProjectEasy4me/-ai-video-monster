@@ -331,15 +331,13 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             # Bound token length before conversion; document size alone does not
             # prevent one pathological decimal from monopolizing parser time.
             if len(value) > 128:
-                raise ValueError("whisper.cpp JSON-Dezimalzahl überschreitet 128 Zeichen.")
-            # JSON exponent overflow (e.g. 1e9999) silently becomes infinity
-            # with Python's default float parser; reject it at decode time.
+                return math.inf
+            # Exponent overflow becomes a non-finite sentinel, then typed
+            # timestamp/confidence validation decides whether it is acceptable.
             try:
                 number = float(value)
-            except (ValueError, OverflowError) as exc:
-                raise ValueError("whisper.cpp JSON enthält eine ungültige Dezimalzahl.") from exc
-            if not math.isfinite(number):
-                raise ValueError("whisper.cpp JSON enthält eine nicht-endliche Dezimalzahl.")
+            except (ValueError, OverflowError):
+                return math.inf
             return number
 
         def reject_nonfinite_constant(value: str) -> float:
