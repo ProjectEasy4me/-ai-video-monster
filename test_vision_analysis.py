@@ -1008,3 +1008,22 @@ class VisionPreviewTimelineValidationTests(unittest.TestCase):
                    {"timestamp_seconds": 2.0, "detections": []}]
         preview = vision_analysis._tracking_preview(samples, scene_changes=[2.0])
         self.assertEqual(preview["frame_count"], 2)
+
+
+class VisionTimestampSamplingTests(unittest.TestCase):
+    def test_timestamps_span_actual_sample_count_not_configured_cap(self):
+        import numpy as np
+        raw = bytes(vision_analysis.FRAME_BYTES * 3)
+        session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
+        with patch.object(vision_analysis, "_decode_yolov8", return_value=[]), \
+             patch.object(vision_analysis, "_track_detections", side_effect=lambda samples, cuts: samples):
+            samples = vision_analysis._infer_frames(raw, 12.0, session, "input", "output")
+        self.assertEqual([sample["timestamp_seconds"] for sample in samples], [0.0, 6.0, 12.0])
+
+    def test_single_sample_is_timestamped_at_zero(self):
+        raw = bytes(vision_analysis.FRAME_BYTES)
+        session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
+        with patch.object(vision_analysis, "_decode_yolov8", return_value=[]), \
+             patch.object(vision_analysis, "_track_detections", side_effect=lambda samples, cuts: samples):
+            samples = vision_analysis._infer_frames(raw, 12.0, session, "input", "output")
+        self.assertEqual(samples[0]["timestamp_seconds"], 0.0)
