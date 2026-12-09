@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import shutil
 import subprocess
 import tempfile
@@ -1010,9 +1011,9 @@ class VisionPreviewTimelineValidationTests(unittest.TestCase):
         self.assertEqual(preview["frame_count"], 2)
 
 
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy optional dependency is not installed")
 class VisionTimestampSamplingTests(unittest.TestCase):
     def test_timestamps_preserve_ffmpeg_fixed_fps_sampling_interval(self):
-        import numpy as np
         raw = bytes(vision_analysis.FRAME_BYTES * 3)
         session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
         with patch.object(vision_analysis, "_decode_yolov8", return_value=[]), \
