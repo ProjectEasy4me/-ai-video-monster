@@ -259,7 +259,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_extremely_long_json_integer_without_leaking_parser_error(self):
         digits = "9" * 5000
         payload = '{"transcription":[{"tokens":[{"text":" hi","offsets":{"from":' + digits + ',"to":2}}]}]}'
-        with self.assertRaisesRegex(ValueError, "gültiges JSON"):
+        with self.assertRaisesRegex(ValueError, "Zeitmarke"):
             parse_whisper_cpp_full_json(payload, "en")
 
     def test_rejects_deeply_nested_json_with_controlled_value_error(self):
@@ -537,7 +537,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             '{"segments":[{"words":[{"word":"negative","start":-Infinity,"end":1.0}]}]}',
         )
         for payload in payloads:
-            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "gültiges JSON"):
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "Sekunden-Zeitmarken"):
                 parse_whisper_cpp_full_json(payload, "en")
 
     def test_accepts_finite_json_exponent_timestamps(self):
