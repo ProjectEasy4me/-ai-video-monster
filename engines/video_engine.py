@@ -134,6 +134,11 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         # Timeout und Shutdown verwenden denselben abgesicherten Reaper.
         await _terminate_subprocess(process)
         raise
+    except BaseException:
+        # Broken pipes, transport failures and unexpected communicate errors
+        # must not leave a native FFmpeg/ffprobe child running in the background.
+        await _terminate_subprocess(process)
+        raise
 
     if process.returncode != 0:
         raise RuntimeError(
