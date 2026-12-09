@@ -975,8 +975,10 @@ def _infer_frames(raw_frames: bytes, duration: float, session: Any,
         output = session.run([output_name], {input_name: tensor})[0]
         detections = _decode_yolov8(output)
         composition = max((item["composition_score"] for item in detections), default=0.0)
+        # Space timestamps across actual extracted frames, not the configured cap.
+        timestamp = (index * duration / (count - 1)) if count > 1 else 0.0
         samples.append({
-            "timestamp_seconds": round(index * duration / MAX_FRAMES, 3),
+            "timestamp_seconds": round(timestamp, 3),
             "detections": detections,
             "composition_score": composition,
         })
