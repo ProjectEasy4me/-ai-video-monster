@@ -29,6 +29,24 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
                 spawn.assert_not_awaited()
 
 
+    async def test_shared_reaper_supports_kill_only_process_adapter(self):
+        from engines.video_engine import _terminate_subprocess
+        class KillOnlyChild:
+            returncode = None
+            def __init__(self):
+                self.killed = False
+                self.reaped = False
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = KillOnlyChild()
+        await _terminate_subprocess(child, grace_seconds=0.1)
+        self.assertTrue(child.killed)
+        self.assertTrue(child.reaped)
+
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
