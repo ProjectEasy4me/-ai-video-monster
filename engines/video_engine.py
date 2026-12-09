@@ -72,7 +72,13 @@ async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
     async def stop_and_reap() -> None:
         wait_task = asyncio.create_task(process.wait())
         try:
-            process.terminate()
+            # asyncio subprocesses expose terminate(); lightweight process
+            # adapters and test doubles may only implement kill().
+            terminate = getattr(process, "terminate", None)
+            if callable(terminate):
+                terminate()
+            else:
+                process.kill()
         except ProcessLookupError:
             await wait_task
             return
