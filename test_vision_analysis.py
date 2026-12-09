@@ -930,3 +930,29 @@ class VisionResourceBoundRegressionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "10.000 Segmenten"):
             vision_analysis._scene_vision_scores(
                 [{}] * (vision_analysis.MAX_SCENE_SEGMENTS + 1), [])
+
+
+class VisionPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unexpected_communicate_oserror_terminates_and_reaps_ffmpeg(self):
+        class BrokenChild:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.reaped = False
+            async def communicate(self):
+                raise OSError("vision pipe transport broke")
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = BrokenChild()
+        with patch("engines.vision_analysis.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(OSError, "vision pipe transport broke"):
+                await vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
