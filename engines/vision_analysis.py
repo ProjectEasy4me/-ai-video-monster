@@ -892,8 +892,13 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
     except asyncio.CancelledError:
         await _terminate_subprocess(process)
         raise
+    except BaseException:
+        # FFmpeg may fail while its pipe transport is being drained; never
+        # abandon the subprocess merely because communicate() raised OSError.
+        await _terminate_subprocess(process)
+        raise
     if process.returncode != 0:
-        detail = stderr.decode("utf-8", errors="replace")[-1000:] if stderr else ""
+        detail = stderr.decode("utf-8", errors="replace")[-1000:] if stderr else "
         raise RuntimeError(detail or "FFmpeg konnte keine Analysebilder extrahieren.")
     if len(stdout) > FRAME_BYTES * MAX_FRAMES or len(stdout) % FRAME_BYTES:
         raise RuntimeError("FFmpeg lieferte eine ungültige oder zu große Bildmenge.")
