@@ -135,6 +135,10 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
     if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
         raise ValueError("Der NMS-IoU-Schwellwert muss endlich zwischen 0 und 1 liegen.")
 
+    if not isinstance(candidates, list):
+        raise ValueError("NMS-Kandidaten müssen eine Liste sein.")
+    if len(candidates) > MAX_RAW_CANDIDATES:
+        raise ValueError("NMS überschreitet das Limit von 10.000 Rohkandidaten.")
     validated: list[tuple[int, dict[str, Any]]] = []
     for index, candidate in enumerate(candidates):
         if not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str):
