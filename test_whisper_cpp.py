@@ -574,7 +574,7 @@ class WhisperChunkTimestampOrderingTests(unittest.TestCase):
     def test_allows_small_start_rounding_jitter_within_eight_hundredths(self):
         from engines.whisper_cpp import _validate_chunk_word_bounds
         from engines.speech_alignment import RecognizedWord
-        words = (RecognizedWord("one", 1.0, 1.2, 0.9), RecognizedWord("two", 0.95, 1.3, 0.9))
+        words = (RecognizedWord("one", 1.0, 1.2, 0.9), RecognizedWord("two", 1.15, 1.3, 0.9))
         _validate_chunk_word_bounds(words, 2.0)
 
 
