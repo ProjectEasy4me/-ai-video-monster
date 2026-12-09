@@ -14,6 +14,8 @@ MAX_FRAMES = 8
 MAX_MODEL_BYTES = 512 * 1024 * 1024
 FRAME_BYTES = MODEL_INPUT * MODEL_INPUT * 3
 MAX_DETECTIONS = 20
+MAX_RAW_CANDIDATES = 10_000
+MAX_SCENE_SEGMENTS = 10_000
 DEFAULT_CONFIDENCE = 0.35
 COCO_CLASSES = (
     "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck",
