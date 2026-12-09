@@ -157,6 +157,17 @@ class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
                     await vision_analysis.analyze_local_objects("unused.mp4", 10.0)
 
 
+    async def test_duration_overflow_is_rejected_without_ffmpeg_spawn(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.onnx"
+            model.write_bytes(b"fixture")
+            with patch.dict("os.environ", {"MONSTER_VISION_MODEL": str(model)}), \
+                 patch.object(vision_analysis, "_extract_frames", new=AsyncMock()) as extract:
+                for duration in (True, "10", 10 ** 1000, float("inf"), float("nan"), 0, 601):
+                    with self.subTest(duration=duration), self.assertRaisesRegex(ValueError, "Videodauer"):
+                        await vision_analysis.analyze_local_objects("unused.mp4", duration)
+                extract.assert_not_awaited()
+
 class VisionTrackingTests(unittest.TestCase):
     def _detection(self, label="car", box=None):
         return {"label": label, "category": "vehicle" if label == "car" else "object",
