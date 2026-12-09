@@ -626,3 +626,12 @@ class WhisperOverlapMatchingTests(unittest.TestCase):
         self.assertIsNone(_find_overlap_duplicate(
             list(prior), [0], current_window_index=1, normalized_text="go",
             shifted=incoming, window_start=9.0, overlap_end=13.0))
+
+
+class WhisperChunkPlannerResourceBoundTests(unittest.TestCase):
+    def test_planner_rejects_duration_and_window_above_resource_caps(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        for kwargs in ({"duration": 600.01}, {"duration": 10, "window_seconds": 120.01},
+                       {"duration": 10 ** 1000}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Ressourcenlimit"):
+                _plan_chunk_starts(**kwargs)
