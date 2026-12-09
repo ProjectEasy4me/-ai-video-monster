@@ -975,8 +975,9 @@ def _infer_frames(raw_frames: bytes, duration: float, session: Any,
         output = session.run([output_name], {input_name: tensor})[0]
         detections = _decode_yolov8(output)
         composition = max((item["composition_score"] for item in detections), default=0.0)
-        # Space timestamps across actual extracted frames, not the configured cap.
-        timestamp = (index * duration / (count - 1)) if count > 1 else 0.0
+        # FFmpeg samples at fps=MAX_FRAMES/duration; preserve that fixed
+        # interval even if a truncated input yields fewer frames than the cap.
+        timestamp = index * duration / MAX_FRAMES
         samples.append({
             "timestamp_seconds": round(timestamp, 3),
             "detections": detections,
