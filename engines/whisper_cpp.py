@@ -54,6 +54,11 @@ async def _communicate_with_limits(
         if loop.time() >= deadline:
             raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).") from exc
         raise RuntimeError(f"whisper.cpp-Stufenzeitlimit überschritten ({stage}, {stage_timeout:g}s).") from exc
+    except BaseException:
+        # Pipe/transport errors are not just a failed inference: the native
+        # process must be stopped and reaped before its exception escapes.
+        await _terminate_subprocess(process)
+        raise
 
 
 
