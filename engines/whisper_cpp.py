@@ -37,21 +37,18 @@ async def _communicate_with_limits(
     loop = asyncio.get_running_loop()
     remaining = deadline - loop.time()
     if remaining <= 0:
-        process.kill()
-        await process.wait()
+        await _terminate_subprocess(process)
         raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).")
     effective = min(float(stage_timeout), remaining)
     try:
         return await asyncio.wait_for(process.communicate(), timeout=effective)
     except asyncio.CancelledError:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
+        # Use the shared shielded reaper: a second cancellation during cleanup
+        # must not leave the native inference process orphaned.
+        await _terminate_subprocess(process)
         raise
     except asyncio.TimeoutError as exc:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
+        await _terminate_subprocess(process)
         if loop.time() >= deadline:
             raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).") from exc
         raise RuntimeError(f"whisper.cpp-Stufenzeitlimit überschritten ({stage}, {stage_timeout:g}s).") from exc
