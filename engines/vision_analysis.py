@@ -872,6 +872,12 @@ def _track_detections(
 
 async def _extract_frames(input_path: Path, duration: float, timeout: float) -> bytes:
     """Extract at most eight 320x320 RGB frames; raw output is capped below 2.5 MiB."""
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or not 0 < timeout <= 180):
+        raise ValueError("Vision-Extraktionszeitlimit muss endlich zwischen 0 und 180 Sekunden liegen.")
+    if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not math.isfinite(duration) or not 0 < duration <= 600):
+        raise ValueError("Ungültige Videodauer für Frame-Extraktion.")
     rate = MAX_FRAMES / duration
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1",
