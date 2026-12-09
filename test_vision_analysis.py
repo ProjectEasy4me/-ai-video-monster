@@ -983,7 +983,7 @@ class VisionPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
 class VisionRawFrameBufferValidationTests(unittest.IsolatedAsyncioTestCase):
     async def test_inference_rejects_empty_partial_and_oversized_buffers_before_numpy(self):
         invalid = (b"", b"x", b"x" * (vision_analysis.FRAME_BYTES + 1),
-                  b"x" * (vision_analysis.FRAME_BYTES * vision_analysis.MAX_FRAMES + 1))
+                  b"x" * (vision_analysis.FRAME_BYTES * (vision_analysis.MAX_FRAMES + 1)))
         with patch.dict("sys.modules", {"numpy": None}):
             for raw in invalid:
                 with self.subTest(length=len(raw)), self.assertRaises(ValueError):
@@ -994,3 +994,17 @@ class VisionRawFrameBufferValidationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "rohe Bytes"):
                 vision_analysis._infer_frames(bytearray(vision_analysis.FRAME_BYTES),
                                              10.0, object(), "in", "out")
+
+
+class VisionPreviewTimelineValidationTests(unittest.TestCase):
+    def test_preview_rejects_scene_cut_after_last_sample(self):
+        samples = [{"timestamp_seconds": 1.0, "detections": []},
+                   {"timestamp_seconds": 2.0, "detections": []}]
+        with self.assertRaisesRegex(ValueError, "außerhalb der Bildzeitstempel"):
+            vision_analysis._tracking_preview(samples, scene_changes=[2.5])
+
+    def test_preview_accepts_cut_at_last_sample_boundary(self):
+        samples = [{"timestamp_seconds": 1.0, "detections": []},
+                   {"timestamp_seconds": 2.0, "detections": []}]
+        preview = vision_analysis._tracking_preview(samples, scene_changes=[2.0])
+        self.assertEqual(preview["frame_count"], 2)
