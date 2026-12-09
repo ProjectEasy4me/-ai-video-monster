@@ -375,7 +375,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             return_value=process,
         ):
             with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
-                await _run(["ffmpeg", "-version"], timeout=0)
+                await _run(["ffmpeg", "-version"], timeout=0.01)
 
         self.assertTrue(process.terminated)
         self.assertFalse(process.killed)
