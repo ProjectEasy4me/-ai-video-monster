@@ -184,6 +184,10 @@ def _scene_vision_scores(
 ) -> dict[int, dict[str, Any]]:
     """Aggregate measured composition, motion and association reliability per scene."""
     result: dict[int, dict[str, Any]] = {}
+    if not isinstance(samples, list) or len(samples) > MAX_FRAMES:
+        raise ValueError(f"Vision-Samples müssen eine Liste mit höchstens {MAX_FRAMES} Frames sein.")
+    if not isinstance(segments, list) or len(segments) > MAX_SCENE_SEGMENTS:
+        raise ValueError("Vision-Szenen überschreiten das Limit von 10.000 Segmenten.")
     validated_samples: list[dict[str, Any]] = []
     seen_sample_times: set[float] = set()
     for sample in samples:
