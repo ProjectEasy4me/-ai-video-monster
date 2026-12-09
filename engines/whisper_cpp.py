@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, normalize_word_timestamps, write_word_vtt
+from engines.video_engine import _terminate_subprocess
 
 MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
