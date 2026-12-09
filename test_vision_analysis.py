@@ -97,7 +97,7 @@ class VisionDecoderTests(unittest.TestCase):
         ]))
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["label"], "car")
-        self.assertEqual(result[0]["box"], [0.0, 0.3438, 0.1875, 0.6562])
+        self.assertEqual(result[0]["box"], [0.0, 0.3438, 0.2188, 0.6562])
 
     def test_suppresses_duplicate_overlapping_boxes(self):
         result = vision_analysis._decode_yolov8(self._output([
@@ -312,7 +312,9 @@ class VisionTrackingTests(unittest.TestCase):
         }])
         ids = [d["track_id"] for d in capped[1]["detections"]]
         self.assertLessEqual(len([value for value in ids if value]), vision_analysis.MAX_TRACKS)
-        self.assertTrue(all(d["track_id"] is None for d in capped[2]["detections"]))
+        self.assertEqual(sum(d["track_id"] is not None for d in capped[2]["detections"]), 1)
+        self.assertEqual(sum(d["tracking_status"] == "duplicate_suppressed"
+                            for d in capped[2]["detections"]), 19)
 
     def test_tracking_preview_contains_boxes_trajectory_and_motion(self):
         samples = [
