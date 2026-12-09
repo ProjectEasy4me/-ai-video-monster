@@ -661,3 +661,56 @@ class WhisperPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
                                           deadline=loop.time()+10, stage="pipe-test")
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
+
+
+class WhisperTimeoutReapingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stage_timeout_uses_shared_terminate_and_reap_path(self):
+        class TimedChild:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.reaped = False
+            async def communicate(self):
+                await asyncio.Event().wait()
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = TimedChild()
+        loop = asyncio.get_running_loop()
+        with self.assertRaisesRegex(RuntimeError, "Stufenzeitlimit"):
+            await _communicate_with_limits(child, stage_timeout=0.01,
+                                          deadline=loop.time()+5, stage="timeout-test")
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
+
+    async def test_cancellation_uses_shielded_reaper(self):
+        class CancelledChild:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.reaped = False
+            async def communicate(self):
+                await asyncio.Event().wait()
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = CancelledChild()
+        loop = asyncio.get_running_loop()
+        task = asyncio.create_task(_communicate_with_limits(
+            child, stage_timeout=30, deadline=loop.time()+60, stage="cancel-test"))
+        await asyncio.sleep(0)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
