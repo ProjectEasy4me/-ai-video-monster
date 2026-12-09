@@ -911,3 +911,20 @@ class VisionTrackIdentityAggregationTests(unittest.TestCase):
         self.assertEqual({(track["category"], track["label"]) for track in scores["tracks"]},
                          {("vehicle", "car"), ("person", "person")})
         self.assertEqual([track["sample_count"] for track in scores["tracks"]], [1, 1])
+
+
+class VisionResourceBoundRegressionTests(unittest.TestCase):
+    def test_nms_rejects_non_list_and_excessive_raw_candidate_count(self):
+        with self.assertRaisesRegex(ValueError, "Liste"):
+            vision_analysis._nms(())
+        with self.assertRaisesRegex(ValueError, "10.000 Rohkandidaten"):
+            vision_analysis._nms([{}] * (vision_analysis.MAX_RAW_CANDIDATES + 1))
+
+    def test_scene_aggregation_bounds_samples_before_nested_work(self):
+        with self.assertRaisesRegex(ValueError, "höchstens 8 Frames"):
+            vision_analysis._scene_vision_scores([], [{}] * (vision_analysis.MAX_FRAMES + 1))
+
+    def test_scene_aggregation_bounds_segment_count_before_matching(self):
+        with self.assertRaisesRegex(ValueError, "10.000 Segmenten"):
+            vision_analysis._scene_vision_scores(
+                [{}] * (vision_analysis.MAX_SCENE_SEGMENTS + 1), [])
