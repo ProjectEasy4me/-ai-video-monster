@@ -403,6 +403,8 @@ def _tracking_preview(
             raise ValueError("Tracking-Zeitstempel dürfen nicht doppelt vorkommen.")
         seen_timestamps.add(timestamp)
         checked_samples.append((timestamp, sample))
+    if checked_cuts and checked_samples and checked_cuts[-1] > max(item[0] for item in checked_samples):
+        raise ValueError("Ein Tracking-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
     frames, tracks = [], {}
     previous_timestamp = -1.0
     for timestamp, sample in sorted(checked_samples, key=lambda item: item[0]):
