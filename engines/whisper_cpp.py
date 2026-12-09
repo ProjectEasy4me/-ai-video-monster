@@ -318,7 +318,10 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             # Bound a single numeric lexeme independently of the 16 MiB document
             # cap: huge integer tokens otherwise consume disproportionate CPU.
             if len(value) > 128:
-                raise ValueError("whisper.cpp JSON-Ganzzahl überschreitet 128 Zeichen.")
+                # Avoid constructing attacker-sized Python integers. Infinity is
+                # a bounded sentinel; typed timestamp/confidence validators below
+                # reject it or downgrade an unusable confidence to None.
+                return math.inf
             try:
                 return int(value)
             except (ValueError, OverflowError) as exc:
@@ -339,10 +342,11 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 raise ValueError("whisper.cpp JSON enthält eine nicht-endliche Dezimalzahl.")
             return number
 
-        def reject_nonfinite_constant(value: str) -> None:
-            # Python's json module accepts NaN/Infinity extensions by default,
-            # although these are not valid JSON numeric literals.
-            raise ValueError(f"whisper.cpp JSON enthält ungültige Konstante {value}.")
+        def reject_nonfinite_constant(value: str) -> float:
+            # Preserve the non-finite sentinel for field-level validation:
+            # malformed timestamps fail closed, while invalid token confidence
+            # is intentionally ignored by the word-confidence aggregator.
+            return {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}[value]
 
         root = json.loads(
             payload,
@@ -353,7 +357,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         )
     except _DuplicateJSONKeyError as exc:
         raise ValueError("whisper.cpp JSON enthält doppelte Objekt-Schlüssel.") from exc
-    except (json.JSONDecodeError, UnicodeError, RecursionError, ValueError) as exc:
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
         raise ValueError("whisper.cpp erzeugte kein gültiges JSON.") from exc
     if not isinstance(root, dict):
         raise ValueError("whisper.cpp JSON-Wurzel ist ungültig.")
