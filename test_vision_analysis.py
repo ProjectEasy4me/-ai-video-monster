@@ -978,3 +978,19 @@ class VisionPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
                 await vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
+
+
+class VisionRawFrameBufferValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inference_rejects_empty_partial_and_oversized_buffers_before_numpy(self):
+        invalid = (b"", b"x", b"x" * (vision_analysis.FRAME_BYTES + 1),
+                  b"x" * (vision_analysis.FRAME_BYTES * vision_analysis.MAX_FRAMES + 1))
+        with patch.dict("sys.modules", {"numpy": None}):
+            for raw in invalid:
+                with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                    vision_analysis._infer_frames(raw, 10.0, object(), "in", "out")
+
+    async def test_inference_rejects_non_bytes_buffer_before_numpy(self):
+        with patch.dict("sys.modules", {"numpy": None}):
+            with self.assertRaisesRegex(ValueError, "rohe Bytes"):
+                vision_analysis._infer_frames(bytearray(vision_analysis.FRAME_BYTES),
+                                             10.0, object(), "in", "out")
