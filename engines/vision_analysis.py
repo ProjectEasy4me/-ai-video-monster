@@ -952,6 +952,13 @@ def _load_session(model_path: Path, cpu_threads: int):
 def _infer_frames(raw_frames: bytes, duration: float, session: Any,
                   input_name: str, output_name: str,
                   scene_changes: list[float] | None = None) -> list[dict[str, Any]]:
+    # Validate raw-frame invariants before importing the optional runtime or allocating tensors.
+    if not isinstance(raw_frames, bytes):
+        raise ValueError("Vision-Frames müssen rohe Bytes sein.")
+    if not raw_frames or len(raw_frames) > FRAME_BYTES * MAX_FRAMES:
+        raise ValueError("Vision-Framepuffer ist leer oder überschreitet das Speicherlimit.")
+    if len(raw_frames) % FRAME_BYTES:
+        raise ValueError("Vision-Framepuffer enthält einen unvollständigen RGB-Frame.")
     try:
         import numpy as np
     except ImportError as exc:
