@@ -111,7 +111,7 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         timeout_value = math.nan
     if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
             or not math.isfinite(timeout_value) or not 0 < timeout_value <= 3600):
-        raise ValueError("FFmpeg-Prozesszeitlimit muss endlich zwischen 0 und 3600 Sekunden liegen")
+        raise ValueError("FFmpeg-Zeitlimit muss endlich zwischen 0 und 3600 Sekunden liegen")
     timeout = timeout_value
     if (not isinstance(command, (list, tuple)) or not command
             or any(not isinstance(argument, str) or not argument or "\x00" in argument
