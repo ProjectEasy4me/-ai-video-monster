@@ -985,9 +985,15 @@ async def analyze_local_objects(
     raw_threads = os.environ.get("MONSTER_VISION_CPU_THREADS", "1")
     if raw_threads not in ("1", "2"):
         raise ValueError("MONSTER_VISION_CPU_THREADS darf nur 1 oder 2 sein.")
-    if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or not 0 < duration <= 600:
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Die Videodauer für die lokale Objekterkennung ist ungültig.")
-    frames = await _extract_frames(Path(input_path), float(duration), timeout=120.0)
+    try:
+        duration_value = float(duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die Videodauer für die lokale Objekterkennung ist ungültig.") from exc
+    if not math.isfinite(duration_value) or not 0 < duration_value <= 600:
+        raise ValueError("Die Videodauer für die lokale Objekterkennung ist ungültig.")
+    frames = await _extract_frames(Path(input_path), duration_value, timeout=120.0)
     session, input_name, output_name = _load_session(model, int(raw_threads))
     samples = await asyncio.to_thread(
         _infer_frames, frames, float(duration), session, input_name, output_name,
