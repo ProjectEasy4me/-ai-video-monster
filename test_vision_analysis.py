@@ -119,6 +119,17 @@ class VisionDecoderTests(unittest.TestCase):
 
 
 class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_frame_extractor_rejects_bad_limits_before_child_spawn(self):
+        for duration, timeout in ((10, 0), (10, float("nan")), (10, 181),
+                                  (10 ** 1000, 10), (10, True), (0, 10)):
+            with self.subTest(duration=duration, timeout=timeout), patch(
+                "engines.vision_analysis.asyncio.create_subprocess_exec",
+                new=AsyncMock(),
+            ) as spawn:
+                with self.assertRaises(ValueError):
+                    await vision_analysis._extract_frames(Path("unused.mp4"), duration, timeout)
+                spawn.assert_not_awaited()
+
     async def test_no_model_uses_offline_disabled_fallback(self):
         with patch.dict("os.environ", {}, clear=True):
             result = await vision_analysis.analyze_local_objects("unused.mp4", 10.0)
