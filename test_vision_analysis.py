@@ -1011,14 +1011,14 @@ class VisionPreviewTimelineValidationTests(unittest.TestCase):
 
 
 class VisionTimestampSamplingTests(unittest.TestCase):
-    def test_timestamps_span_actual_sample_count_not_configured_cap(self):
+    def test_timestamps_preserve_ffmpeg_fixed_fps_sampling_interval(self):
         import numpy as np
         raw = bytes(vision_analysis.FRAME_BYTES * 3)
         session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
         with patch.object(vision_analysis, "_decode_yolov8", return_value=[]), \
              patch.object(vision_analysis, "_track_detections", side_effect=lambda samples, cuts: samples):
             samples = vision_analysis._infer_frames(raw, 12.0, session, "input", "output")
-        self.assertEqual([sample["timestamp_seconds"] for sample in samples], [0.0, 6.0, 12.0])
+        self.assertEqual([sample["timestamp_seconds"] for sample in samples], [0.0, 1.5, 3.0])
 
     def test_single_sample_is_timestamped_at_zero(self):
         raw = bytes(vision_analysis.FRAME_BYTES)
