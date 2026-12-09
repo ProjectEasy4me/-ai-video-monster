@@ -635,3 +635,29 @@ class WhisperChunkPlannerResourceBoundTests(unittest.TestCase):
                        {"duration": 10 ** 1000}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 _plan_chunk_starts(**kwargs)
+
+
+class WhisperPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unexpected_communicate_oserror_kills_and_reaps_child(self):
+        class BrokenChild:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.reaped = False
+            async def communicate(self):
+                raise OSError("whisper pipe transport broke")
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = BrokenChild()
+        loop = asyncio.get_running_loop()
+        with self.assertRaisesRegex(OSError, "pipe transport broke"):
+            await _communicate_with_limits(child, stage_timeout=5,
+                                          deadline=loop.time()+10, stage="pipe-test")
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
