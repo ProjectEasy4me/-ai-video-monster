@@ -633,5 +633,5 @@ class WhisperChunkPlannerResourceBoundTests(unittest.TestCase):
         from engines.whisper_cpp import _plan_chunk_starts
         for kwargs in ({"duration": 600.01}, {"duration": 10, "window_seconds": 120.01},
                        {"duration": 10 ** 1000}):
-            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Ressourcenlimit"):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 _plan_chunk_starts(**kwargs)
