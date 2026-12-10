@@ -1058,3 +1058,19 @@ class VisionPreviewCutLowerBoundaryRegressionTests(unittest.TestCase):
         preview = vision_analysis._tracking_preview(samples, scene_changes=[2.0])
         self.assertEqual(preview["frames"][0]["scene_index"], 2)
         self.assertTrue(preview["frames"][0]["cut_before"])
+
+
+class VisionNmsLabelBucketRegressionTests(unittest.TestCase):
+    def test_class_bucketing_preserves_global_order_and_class_aware_suppression(self):
+        def box(label, confidence, coords):
+            return {"label": label, "confidence": confidence, "box": coords}
+        candidates = [
+            box("person", 0.95, [0.1, 0.1, 0.5, 0.5]),
+            box("car", 0.90, [0.1, 0.1, 0.5, 0.5]),
+            box("person", 0.85, [0.11, 0.11, 0.51, 0.51]),
+            box("person", 0.80, [0.6, 0.6, 0.8, 0.8]),
+            box("car", 0.80, [0.6, 0.6, 0.8, 0.8]),
+        ]
+        result = vision_analysis._nms(candidates, threshold=0.45)
+        self.assertEqual([item["label"] for item in result], ["person", "car", "person", "car"])
+        self.assertEqual([item["confidence"] for item in result], [0.95, 0.90, 0.80, 0.80])
