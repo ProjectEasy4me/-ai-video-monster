@@ -848,7 +848,7 @@ async def render_video(
                         if isinstance(raw_audio_duration, bool):
                             raise ValueError("boolean audio duration")
                         audio_duration = float(raw_audio_duration)
-                    except (TypeError, ValueError) as exc:
+                    except (OverflowError, TypeError, ValueError) as exc:
                         raise RuntimeError("Ungültige Dauer der Audio-Ausgabespur") from exc
                     if (
                         not math.isfinite(audio_duration)
@@ -868,7 +868,7 @@ async def render_video(
                         if isinstance(raw_video_duration, bool):
                             raise ValueError("boolean video duration")
                         video_duration = float(raw_video_duration)
-                    except (TypeError, ValueError) as exc:
+                    except (OverflowError, TypeError, ValueError) as exc:
                         raise RuntimeError("Ungültige Dauer der Video-Ausgabespur") from exc
                     if not math.isfinite(video_duration) or video_duration <= 0:
                         raise RuntimeError("Ungültige Dauer der Video-Ausgabespur")
