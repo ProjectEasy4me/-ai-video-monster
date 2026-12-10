@@ -169,11 +169,16 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
 
     # Stable tie-break by source index makes equal-score output reproducible.
     validated.sort(key=lambda pair: (-pair[1]["confidence"], pair[0]))
+    # Compare only against retained boxes of the same class. The former global
+    # kept-list scan was quadratic across unrelated labels; bucketing preserves
+    # the exact confidence/source ordering and class-aware suppression semantics.
     kept: list[dict[str, Any]] = []
+    kept_by_label: dict[str, list[dict[str, Any]]] = {}
     for _, candidate in validated:
-        if all(candidate["label"] != prior["label"] or _iou(candidate, prior) <= threshold
-               for prior in kept):
+        same_class = kept_by_label.setdefault(candidate["label"], [])
+        if all(_iou(candidate, prior) <= threshold for prior in same_class):
             kept.append(candidate)
+            same_class.append(candidate)
             if len(kept) >= MAX_DETECTIONS:
                 break
     return kept
