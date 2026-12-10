@@ -62,6 +62,10 @@ class VisionDecoderTests(unittest.TestCase):
         self.assertEqual(result[1]["label"], "car")
         self.assertTrue(all(0 <= item["composition_score"] <= 1 for item in result))
 
+    def test_rejects_fractional_tensor_dimensions_instead_of_truncating(self):
+        with self.assertRaisesRegex(ValueError, "gültigen Tensor"):
+            vision_analysis._decode_yolov8(_FakeTensor([], feature_count=84.5))
+
     def test_rejects_unsupported_model_output_shape(self):
         with self.assertRaisesRegex(ValueError, "YOLOv8-COCO-80"):
             vision_analysis._decode_yolov8(_FakeTensor([], feature_count=85))
