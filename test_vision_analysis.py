@@ -1278,3 +1278,36 @@ class VisionPreviewNumericOverflowTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 vision_analysis._tracking_preview([
                     {"timestamp_seconds": 0.0, "detections": [detection]}])
+
+
+class VisionTrackingPreviewTruncationMetadataTests(unittest.TestCase):
+    def test_preview_reports_total_visible_and_truncated_track_counts(self):
+        samples = []
+        for frame in range(8):
+            detections = []
+            for index in range(20):
+                detections.append({
+                    "track_id": f"track-{frame:02d}-{index:02d}",
+                    "label": "car", "category": "vehicle",
+                    "box": [0.1, 0.1, 0.2, 0.2],
+                    "velocity": [0.0, 0.0], "speed": 0.0,
+                    "confidence": 0.9,
+                })
+            samples.append({"timestamp_seconds": float(frame), "detections": detections})
+        preview = vision_analysis._tracking_preview(samples)
+        self.assertEqual(preview["track_count"], 160)
+        self.assertEqual(preview["returned_track_count"], vision_analysis.MAX_TRACKS)
+        self.assertTrue(preview["tracks_truncated"])
+        self.assertEqual(len(preview["tracks"]), preview["returned_track_count"])
+
+    def test_preview_marks_untruncated_track_list_explicitly(self):
+        preview = vision_analysis._tracking_preview([{
+            "timestamp_seconds": 0.0,
+            "detections": [{
+                "track_id": "single", "label": "car", "category": "vehicle",
+                "box": [0.1, 0.1, 0.2, 0.2],
+                "velocity": [0.0, 0.0], "speed": 0.0, "confidence": 0.9,
+            }],
+        }])
+        self.assertEqual(preview["returned_track_count"], 1)
+        self.assertFalse(preview["tracks_truncated"])
