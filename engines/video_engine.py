@@ -531,6 +531,8 @@ async def render_video(
         raise ValueError("expected_audio muss bool oder None sein")
     if remove_audio and expected_audio is True:
         raise ValueError("expected_audio=True widerspricht remove_audio=True")
+    if expected_audio is False and audio_filters and not remove_audio:
+        raise ValueError("Audiofilter widersprechen expected_audio=False ohne remove_audio=True")
     if fit_mode not in ("crop", "fit"):
         raise ValueError("fit_mode muss crop oder fit sein")
     if pad_color not in ("black", "white", "gray"):
