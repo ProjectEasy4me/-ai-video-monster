@@ -80,7 +80,13 @@ async def _communicate_with_limits(
         for task in done:
             task.result()
         result = await asyncio.gather(*readers)
-        await process.wait()
+        # EOF on both pipes does not prove the child exited: a native process
+        # can close descriptors and continue hanging. Bound reap by the same
+        # remaining stage/overall deadline instead of awaiting forever.
+        wait_budget = min(stage_timeout, deadline - loop.time())
+        if wait_budget <= 0:
+            raise asyncio.TimeoutError
+        await asyncio.wait_for(process.wait(), timeout=wait_budget)
         return result[0], result[1]
     except asyncio.CancelledError:
         await _terminate_subprocess(process)
