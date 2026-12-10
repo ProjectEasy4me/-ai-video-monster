@@ -518,27 +518,37 @@ def _tracking_preview(
             raw_speed = detection.get("speed", 0.0)
             if (not isinstance(velocity, list) or len(velocity) != 2
                     or any(isinstance(value, bool) or not isinstance(value, (int, float))
-                           or not math.isfinite(value) for value in velocity)
-                    or isinstance(raw_speed, bool) or not isinstance(raw_speed, (int, float))
-                    or not math.isfinite(raw_speed) or raw_speed < 0):
+                           for value in velocity)
+                    or isinstance(raw_speed, bool) or not isinstance(raw_speed, (int, float))):
                 raise ValueError("Tracking-Bewegungswerte müssen endlich und gültig sein.")
-            speed = float(raw_speed)
+            try:
+                velocity_values = [float(value) for value in velocity]
+                speed = float(raw_speed)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Tracking-Bewegungswerte müssen endlich und gültig sein.") from exc
+            if not all(math.isfinite(value) for value in velocity_values) or not math.isfinite(speed) or speed < 0:
+                raise ValueError("Tracking-Bewegungswerte müssen endlich und gültig sein.")
             raw_confidence = detection.get("confidence", 0.0)
-            if (isinstance(raw_confidence, bool) or not isinstance(raw_confidence, (int, float))
-                    or not math.isfinite(raw_confidence) or not 0 <= raw_confidence <= 1):
+            if isinstance(raw_confidence, bool) or not isinstance(raw_confidence, (int, float)):
+                raise ValueError("Tracking-Konfidenz muss zwischen 0 und 1 liegen.")
+            try:
+                confidence = float(raw_confidence)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Tracking-Konfidenz muss zwischen 0 und 1 liegen.") from exc
+            if not math.isfinite(confidence) or not 0 <= confidence <= 1:
                 raise ValueError("Tracking-Konfidenz muss zwischen 0 und 1 liegen.")
             center = [(float(box[0]) + float(box[2])) / 2,
                       (float(box[1]) + float(box[3])) / 2]
             point = {"timestamp_seconds": round(timestamp, 3),
                      "box": [round(float(x), 4) for x in box],
                      "center": [round(x, 4) for x in center],
-                     "velocity": [round(float(x), 4) for x in velocity],
+                     "velocity": [round(x, 4) for x in velocity_values],
                      "speed": round(speed, 4),
                      "tracking_status": detection.get("tracking_status", "unknown")}
             frame_items.append({"track_id": track_id,
                                 "label": str(detection.get("label", "object"))[:32],
                                 "box": point["box"],
-                                "confidence": round(float(detection.get("confidence", 0.0)), 3),
+                                "confidence": round(confidence, 3),
                                 "velocity": point["velocity"],
                                 "speed": point["speed"],
                                 "tracking_status": point["tracking_status"]})
