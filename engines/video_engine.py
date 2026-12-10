@@ -179,6 +179,13 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         except BaseException:
             await _terminate_subprocess(process)
             raise
+        # DEVNULL and some compatibility process adapters legitimately
+        # report None for an un-captured stream; normalize it before enforcing
+        # byte limits, while rejecting unexpected non-byte payloads.
+        stdout = b"" if stdout is None else stdout
+        stderr = b"" if stderr is None else stderr
+        if not isinstance(stdout, bytes) or not isinstance(stderr, bytes):
+            raise RuntimeError("FFmpeg/ffprobe lieferte ungültige Prozessausgabedaten")
         if len(stdout) > MAX_PROCESS_STDOUT_BYTES:
             raise RuntimeError("FFmpeg/ffprobe stdout überschreitet das 16-MiB-Ausgabelimit")
         if len(stderr) > MAX_PROCESS_STDERR_BYTES:
