@@ -911,3 +911,12 @@ class WhisperTextAmplificationGuardTests(unittest.TestCase):
         payload = json.dumps({"transcription":[{"tokens":tokens}]})
         with self.assertRaisesRegex(ValueError, "8192-Zeichen-Limit"):
             parse_whisper_cpp_full_json(payload, "en")
+
+
+class WhisperOverlapLexicalIdentityTests(unittest.TestCase):
+    def test_overlap_key_keeps_contractions_distinct_but_ignores_edge_punctuation(self):
+        from engines.whisper_cpp import _overlap_word_key
+        self.assertNotEqual(_overlap_word_key("we're"), _overlap_word_key("were"))
+        self.assertEqual(_overlap_word_key("we’re"), _overlap_word_key("we're"))
+        self.assertEqual(_overlap_word_key("(Hello!)"), _overlap_word_key("hello"))
+        self.assertEqual(_overlap_word_key("CAFÉ"), _overlap_word_key("café"))
