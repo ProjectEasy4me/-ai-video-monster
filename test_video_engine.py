@@ -1830,6 +1830,10 @@ class VideoAudioContractConsistencyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "widerspricht remove_audio"):
             await render_video(self.source, self.output, remove_audio=True, expected_audio=True)
 
+    async def test_audio_filters_cannot_claim_audio_absent_without_removal(self):
+        with self.assertRaisesRegex(ValueError, "Audiofilter widersprechen expected_audio=False"):
+            await render_video(self.source, self.output, audio_filters=["volume=0.5"], expected_audio=False)
+
     async def test_remove_audio_with_explicit_absent_audio_contract_is_valid(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
