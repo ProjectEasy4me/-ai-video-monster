@@ -105,11 +105,19 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
 
     candidates: list[dict[str, Any]] = []
     for row in matrix:
+        # Python bool is numeric for float(), but a boolean-valued tensor
+        # adapter is malformed data, not a legitimate 0/1 model confidence.
         try:
-            values = [float(value) for value in row]
+            raw_values = list(row)
+        except (TypeError, ValueError):
+            continue
+        if len(raw_values) != 84 or any(isinstance(value, bool) for value in raw_values):
+            continue
+        try:
+            values = [float(value) for value in raw_values]
         except (OverflowError, TypeError, ValueError) as exc:
             raise ValueError("Die Modellausgabe enthält nicht konvertierbare Zahlenwerte.") from exc
-        if len(values) != 84 or not all(math.isfinite(value) for value in values):
+        if not all(math.isfinite(value) for value in values):
             continue
         # Treat out-of-range class probabilities as invalid individually; a corrupt
         # high score must not mask another valid class in the same candidate row.
