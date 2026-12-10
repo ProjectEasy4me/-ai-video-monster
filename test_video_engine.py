@@ -38,6 +38,25 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
 
+    async def test_compat_adapter_normalizes_none_streams_and_rejects_nonbytes(self):
+        class Adapter:
+            stdout = None
+            stderr = None
+            returncode = 0
+            async def communicate(self):
+                return None, None
+            async def wait(self):
+                return 0
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=Adapter())):
+            self.assertEqual(await _run(["ffmpeg", "-version"]), "")
+
+        class InvalidAdapter(Adapter):
+            async def communicate(self):
+                return "not-bytes", b""
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=InvalidAdapter())):
+            with self.assertRaisesRegex(RuntimeError, "ungültige Prozessausgabedaten"):
+                await _run(["ffmpeg", "-version"])
+
     async def test_invalid_timeout_is_rejected_before_child_creation(self):
         for timeout in (True, 0, -1, float("nan"), float("inf"), 3601, 10**1000):
             with self.subTest(timeout=timeout), patch(
