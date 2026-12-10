@@ -1130,3 +1130,17 @@ class SceneTimestampParserBoundaryTests(unittest.TestCase):
         from engines.scene_analysis import _parse_scene_timestamps
         with self.assertRaisesRegex(ValueError, "Text"):
             _parse_scene_timestamps(None, 10.0, 10)
+
+
+class SceneMetricParserNumericOverflowRegressionTests(unittest.TestCase):
+    def test_blackdetect_parser_normalizes_overflowing_numeric_inputs(self):
+        from engines.scene_analysis import _parse_black_intervals
+        for duration, minimum in ((10 ** 1000, 0.12), (10.0, 10 ** 1000)):
+            with self.subTest(duration=repr(duration), minimum=repr(minimum)), self.assertRaises(ValueError):
+                _parse_black_intervals("", duration, minimum_seconds=minimum)
+
+    def test_signalstats_parser_rejects_bool_text_and_overflow_duration(self):
+        from engines.scene_analysis import _parse_visual_samples
+        for duration, log in ((True, ""), ("10", ""), (10 ** 1000, ""), (10.0, None)):
+            with self.subTest(duration=repr(duration), log=repr(log)), self.assertRaises(ValueError):
+                _parse_visual_samples(log, duration)
