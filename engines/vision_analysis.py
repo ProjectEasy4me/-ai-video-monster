@@ -448,11 +448,16 @@ def _tracking_preview(
     checked_cuts = []
     previous_cut = -1.0
     for cut in cuts:
-        if (isinstance(cut, bool) or not isinstance(cut, (int, float))
-                or not math.isfinite(cut) or cut < 0 or cut <= previous_cut):
+        if isinstance(cut, bool) or not isinstance(cut, (int, float)):
             raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
-        checked_cuts.append(float(cut))
-        previous_cut = float(cut)
+        try:
+            numeric_cut = float(cut)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.") from exc
+        if not math.isfinite(numeric_cut) or numeric_cut < 0 or numeric_cut <= previous_cut:
+            raise ValueError("Tracking-Szenenwechsel müssen endlich und aufsteigend sein.")
+        checked_cuts.append(numeric_cut)
+        previous_cut = numeric_cut
     checked_samples = []
     seen_timestamps = set()
     for sample in samples:
@@ -498,8 +503,15 @@ def _tracking_preview(
                 raise ValueError("Eine temporäre Track-ID darf pro Frame nur einmal vorkommen.")
             frame_track_ids.add(track_id)
             if any(isinstance(value, bool) or not isinstance(value, (int, float))
-                   or not math.isfinite(value) for value in box):
+                   for value in box):
                 raise ValueError("Tracking-Box muss aus endlichen Zahlen bestehen.")
+            try:
+                numeric_box = [float(value) for value in box]
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Tracking-Box muss aus endlichen Zahlen bestehen.") from exc
+            if not all(math.isfinite(value) for value in numeric_box):
+                raise ValueError("Tracking-Box muss aus endlichen Zahlen bestehen.")
+            box = numeric_box
             if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
                 raise ValueError("Tracking-Box muss gültig im normalisierten Bild liegen.")
             velocity = detection.get("velocity", [0.0, 0.0])
