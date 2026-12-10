@@ -132,6 +132,11 @@ def _timestamp_seconds(value: Any) -> float:
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.") from exc
         if any(not math.isfinite(part) or part < 0 for part in numbers):
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
+        # Decimal fields are parsed as float for fractional seconds; reject
+        # pathological magnitudes before hours/minutes multiplication can
+        # overflow into a non-finite intermediate.
+        if any(part > 1e12 for part in numbers):
+            raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
         if len(numbers) == 2 and numbers[1] >= 60:
             raise ValueError("whisper.cpp Zeitmarke hat ungültige Minuten.")
         if len(numbers) == 3 and (numbers[1] >= 60 or numbers[2] >= 60):
