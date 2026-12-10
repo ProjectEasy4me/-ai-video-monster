@@ -920,3 +920,20 @@ class WhisperOverlapLexicalIdentityTests(unittest.TestCase):
         self.assertEqual(_overlap_word_key("we’re"), _overlap_word_key("we're"))
         self.assertEqual(_overlap_word_key("(Hello!)"), _overlap_word_key("hello"))
         self.assertEqual(_overlap_word_key("CAFÉ"), _overlap_word_key("café"))
+
+class WhisperUnicodeTextNormalizationTests(unittest.TestCase):
+    def test_cli_token_word_is_normalized_to_nfc(self):
+        payload = json.dumps({"transcription": [{"tokens": [
+            {"text": "Cafe\u0301", "offsets": {"from": 100, "to": 500}},
+        ]}]})
+        result = parse_whisper_cpp_full_json(payload, "fr")
+        self.assertEqual(result.words[0].text, "Café")
+
+    def test_server_verbose_json_word_is_normalized_to_nfc(self):
+        payload = json.dumps({"language": "fr", "segments": [{
+            "start": 0.0, "end": 1.0,
+            "words": [{"word": "Cafe\u0301", "start": 0.1, "end": 0.5}],
+        }]})
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual(result.words[0].text, "Café")
+        self.assertEqual(result.language, "fr")
