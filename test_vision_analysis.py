@@ -1160,3 +1160,16 @@ class VisionNMSLabelBoundaryTests(unittest.TestCase):
     def test_nms_accepts_maximum_supported_label_length(self):
         candidate = {"label":"x"*64,"confidence":0.8,"box":[0.1,0.1,0.3,0.3]}
         self.assertEqual(len(vision_analysis._nms([candidate])), 1)
+
+
+class VisionNMSLabelNormalizationTests(unittest.TestCase):
+    def test_whitespace_labels_are_rejected_and_valid_labels_trimmed(self):
+        blank = {"label":" \t","confidence":0.99,"box":[0.1,0.1,0.3,0.3]}
+        padded = {"label":"  car  ","confidence":0.8,"box":[0.1,0.1,0.3,0.3]}
+        result = vision_analysis._nms([blank, padded])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["label"], "car")
+
+    def test_control_character_labels_are_rejected(self):
+        malformed = {"label":"car\\ntruck","confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
+        self.assertEqual(vision_analysis._nms([malformed]), [])
