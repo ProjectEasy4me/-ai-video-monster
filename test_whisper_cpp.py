@@ -842,6 +842,18 @@ class WhisperNoCapturedStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, (b"", b""))
 
 
+class WhisperClockMagnitudeBoundaryTests(unittest.TestCase):
+    def test_rejects_extreme_clock_fields_before_overflowing_arithmetic(self):
+        from engines.whisper_cpp import _timestamp_seconds
+        for value in ("1e309", "999999999999999999999999:00", "999999999999999999999999:00:00"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Zeitmarke"):
+                _timestamp_seconds(value)
+
+    def test_accepts_large_but_finite_clock_value_within_guard(self):
+        from engines.whisper_cpp import _timestamp_seconds
+        self.assertEqual(_timestamp_seconds("1000000000000"), 1000000000000.0)
+
+
 class WhisperTimestampTypeGuardTests(unittest.TestCase):
     def test_chunk_bounds_reject_boolean_and_string_timestamps(self):
         from engines.whisper_cpp import _validate_chunk_word_bounds
