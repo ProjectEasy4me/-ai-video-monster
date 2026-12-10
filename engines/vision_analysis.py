@@ -654,7 +654,7 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
             pairs=[]
             for i,old in enumerate(left):
                 for j,new in enumerate(right):
-                    if old.get("label")!=new.get("label") or not isinstance(old.get("track_id"),str) or not isinstance(new.get("track_id"),str): continue
+                    if (not isinstance(old.get("label"), str) or not isinstance(new.get("label"), str)\n                            or _canonical_track_label(old["label"]) != _canonical_track_label(new["label"])\n                            or not isinstance(old.get("track_id"), str) or not isinstance(new.get("track_id"), str)): continue
                     ab,bb=old.get("box"),new.get("box")
                     if not isinstance(ab,list) or not isinstance(bb,list) or len(ab)!=4 or len(bb)!=4: continue
                     # Normalize numeric inputs first: math.isfinite on enormous
