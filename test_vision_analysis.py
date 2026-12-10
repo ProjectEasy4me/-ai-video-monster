@@ -1185,3 +1185,23 @@ class VisionUnicodeClassCanonicalizationTests(unittest.TestCase):
         result = vision_analysis._nms([decomposed, lower, composed])
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["label"], "Café")
+
+
+class VisionUnicodeTrackingIdentityTests(unittest.TestCase):
+    def test_composed_and_decomposed_casefolded_labels_keep_track_identity(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [{"label":"Café","confidence":0.9,"box":[0.10,0.2,0.3,0.5]}]},
+            {"timestamp_seconds": 1.0, "detections": [{"label":"Cafe\u0301","confidence":0.9,"box":[0.11,0.2,0.31,0.5]}]},
+        ]
+        tracked = vision_analysis._track_detections(samples)
+        self.assertEqual(tracked[0]["detections"][0]["track_id"], tracked[1]["detections"][0]["track_id"])
+        self.assertEqual(tracked[1]["detections"][0]["tracking_status"], "matched")
+
+    def test_unicode_equivalent_same_frame_duplicates_are_suppressed(self):
+        samples = [{"timestamp_seconds": 0.0, "detections": [
+            {"label":"Café","confidence":0.9,"box":[0.1,0.2,0.4,0.5]},
+            {"label":"Cafe\u0301","confidence":0.8,"box":[0.105,0.2,0.405,0.5]},
+        ]}]
+        tracked = vision_analysis._track_detections(samples)[0]["detections"]
+        self.assertEqual(tracked[0]["tracking_status"], "new")
+        self.assertEqual(tracked[1]["tracking_status"], "duplicate_suppressed")
