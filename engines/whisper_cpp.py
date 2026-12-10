@@ -76,6 +76,11 @@ async def _communicate_with_limits(
         readers = [asyncio.create_task(read_bounded(stdout_reader, 16 * 1024**2, "stdout")),
                    asyncio.create_task(read_bounded(stderr_reader, 8 * 1024**2, "stderr"))]
         done, _ = await asyncio.wait(readers, timeout=effective, return_when=asyncio.FIRST_EXCEPTION)
+        # Preserve a completed reader's real error when its sibling remains
+        # blocked; otherwise output-limit failures are mislabeled as timeouts.
+        for task in done:
+            if not task.cancelled() and task.exception() is not None:
+                task.result()
         if len(done) != len(readers):
             # FIRST_EXCEPTION may return a successful EOF task while its sibling
             # pipe remains blocked; never gather an unfinished reader unboundedly.
