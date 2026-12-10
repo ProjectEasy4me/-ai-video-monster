@@ -61,6 +61,18 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.decode_verification_patcher.start()
         self.addCleanup(self.decode_verification_patcher.stop)
 
+    async def test_probe_normalizes_numeric_overflow_in_format_metadata(self):
+        cases = (
+            '{"format":{"duration":' + str(10**1000) + '},"streams":[]}',
+            '{"format":{"size":' + str(10**1000) + '},"streams":[]}',
+        )
+        for payload in cases:
+            async def fake_run(_command, timeout=1800):
+                return payload
+            with self.subTest(payload=payload[:80]), patch("engines.video_engine._run", side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, "FFprobe-(Videodauer|Dateigröße)"):
+                    await probe_video(self.source)
+
     async def test_probe_rejects_invalid_audio_sample_rate(self):
         async def fake_run(_command, timeout=1800):
             return '{"streams":[{"codec_type":"audio","sample_rate":"0","channels":2}]}'
