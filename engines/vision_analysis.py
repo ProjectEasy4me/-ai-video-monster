@@ -1158,7 +1158,9 @@ def _infer_frames(raw_frames: bytes, duration: float, session: Any,
         # interval even if a truncated input yields fewer frames than the cap.
         timestamp = index * duration / MAX_FRAMES
         samples.append({
-            "timestamp_seconds": round(timestamp, 3),
+            # Keep full precision internally: rounding to milliseconds aliases
+            # distinct samples for valid sub-8ms clips and breaks tracker ordering.
+            "timestamp_seconds": timestamp,
             "detections": detections,
             "composition_score": composition,
         })
