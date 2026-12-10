@@ -921,6 +921,15 @@ class WhisperOverlapLexicalIdentityTests(unittest.TestCase):
         self.assertEqual(_overlap_word_key("(Hello!)"), _overlap_word_key("hello"))
         self.assertEqual(_overlap_word_key("CAFÉ"), _overlap_word_key("café"))
 
+class WhisperApostropheVariantOverlapTests(unittest.TestCase):
+    def test_curly_and_modifier_apostrophes_preserve_contraction_identity(self):
+        from engines.whisper_cpp import _overlap_word_key
+        self.assertEqual(_overlap_word_key("we‘re"), _overlap_word_key("we're"))
+        self.assertEqual(_overlap_word_key("weʼre"), _overlap_word_key("we're"))
+        self.assertEqual(_overlap_word_key("we＇re"), _overlap_word_key("we're"))
+        self.assertNotEqual(_overlap_word_key("we‘re"), _overlap_word_key("were"))
+
+
 class WhisperUnicodeTextNormalizationTests(unittest.TestCase):
     def test_cli_token_word_is_normalized_to_nfc(self):
         payload = json.dumps({"transcription": [{"tokens": [
