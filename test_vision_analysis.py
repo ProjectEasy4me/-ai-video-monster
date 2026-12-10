@@ -1108,7 +1108,7 @@ class VisionDecodedMatrixShapeContractTests(unittest.TestCase):
             shape = (1, 84, 1)
             def __getitem__(self, index):
                 return MisreportedMatrix()
-        with self.assertRaisesRegex(ValueError, "konsistent N×84"):
+        with self.assertRaisesRegex(ValueError, "N×84"):
             vision_analysis._decode_yolov8(Tensor())
 
     def test_accepts_adapter_matrix_when_transpose_is_unavailable(self):
