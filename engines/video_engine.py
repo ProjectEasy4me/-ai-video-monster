@@ -199,10 +199,10 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             done, _ = await asyncio.wait(
                 readers, timeout=timeout, return_when=asyncio.FIRST_EXCEPTION
             )
-            if not done:
+            if len(done) != len(readers):
+                # A clean EOF on one pipe must not mask a stalled sibling.
                 raise asyncio.TimeoutError
-            # FIRST_EXCEPTION returns only after both streams complete when
-            # neither fails; output-limit exceptions wake it immediately.
+            # Output-limit exceptions wake FIRST_EXCEPTION immediately.
             for task in done:
                 task.result()
             stdout, stderr = await asyncio.gather(*readers)
