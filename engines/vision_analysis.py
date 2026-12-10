@@ -719,12 +719,14 @@ def _track_detections(
             first_box = first["box"]
             first_confidence = first.get("confidence")
             if first_confidence is not None:
+                if (isinstance(first_confidence, bool)
+                        or not isinstance(first_confidence, (int, float))):
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
                 try:
                     first_confidence = float(first_confidence)
                 except (OverflowError, TypeError, ValueError) as exc:
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.") from exc
-                if (isinstance(first.get("confidence"), bool)
-                        or not math.isfinite(first_confidence)
+                if (not math.isfinite(first_confidence)
                         or not 0.0 <= first_confidence <= 1.0):
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
             first_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
@@ -772,12 +774,14 @@ def _track_detections(
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
             confidence_value = detection.get("confidence")
             if confidence_value is not None:
+                if (isinstance(confidence_value, bool)
+                        or not isinstance(confidence_value, (int, float))):
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
                 try:
                     confidence_value = float(confidence_value)
                 except (OverflowError, TypeError, ValueError) as exc:
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.") from exc
-                if (isinstance(detection.get("confidence"), bool)
-                        or not math.isfinite(confidence_value)
+                if (not math.isfinite(confidence_value)
                         or not 0.0 <= confidence_value <= 1.0):
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
             box = detection["box"]
