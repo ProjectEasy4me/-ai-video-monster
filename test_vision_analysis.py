@@ -241,7 +241,14 @@ class VisionTrackingTests(unittest.TestCase):
                     {"label": "car", "box": [0.1, 0.1, 0.3, 0.3], "confidence": value}
                 ]}
                 with self.assertRaisesRegex(ValueError, "Konfidenz"):
-                    _track_detections([sample])
+                    vision_analysis._track_detections([sample])
+
+        huge = 10 ** 10000
+        sample = {"timestamp_seconds": 0.0, "detections": [
+            {"label": "car", "box": [0.1, 0.1, 0.3, 0.3], "confidence": huge}
+        ]}
+        with self.assertRaisesRegex(ValueError, "Konfidenz"):
+            vision_analysis._track_detections([sample])
 
     def test_tracker_rejects_malformed_sample_and_timestamp_types(self):
         invalid_samples = [
