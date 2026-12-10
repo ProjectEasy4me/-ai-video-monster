@@ -1843,3 +1843,20 @@ class VideoAudioContractConsistencyTests(unittest.IsolatedAsyncioTestCase):
         with patch("engines.video_engine._run", side_effect=fake_run), patch("engines.video_engine.probe_video", side_effect=fake_probe):
             result = await render_video(self.source, self.output, remove_audio=True, expected_audio=False)
         self.assertTrue(result["success"])
+
+
+class VideoFilterContainerContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_filter_arguments_must_be_lists_not_strings_or_tuples(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "input.mp4"
+            source.write_bytes(b"stub")
+            output = Path(temp) / "output.mp4"
+            for kwargs, message in (
+                ({"video_filters": "eq=contrast=1.1"}, "video_filters muss eine Liste sein"),
+                ({"audio_filters": ("volume=0.8",)}, "audio_filters muss eine Liste sein"),
+            ):
+                with self.subTest(kwargs=kwargs), patch("engines.video_engine._run") as run:
+                    with self.assertRaisesRegex(ValueError, message):
+                        await render_video(source, output, **kwargs)
+                    run.assert_not_awaited()
+            self.assertFalse(output.exists())
