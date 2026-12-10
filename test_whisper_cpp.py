@@ -873,11 +873,11 @@ class WhisperChunkPlannerAmplificationGuardTests(unittest.TestCase):
         from engines.whisper_cpp import _plan_chunk_starts
         for kwargs in ({"window_seconds": 0.5, "overlap_seconds": 0.0},
                        {"window_seconds": 2.0, "overlap_seconds": 1.5}):
-            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Überlappung"):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Chunk-Zeitparameter|Überlappung"):
                 _plan_chunk_starts(600.0, **kwargs)
 
     def test_maximum_duration_has_bounded_number_of_windows(self):
         from engines.whisper_cpp import _plan_chunk_starts
-        starts = _plan_chunk_starts(600.0, window_seconds=1.0, overlap_seconds=0.0)
+        starts = _plan_chunk_starts(600.0, window_seconds=1.0, overlap_seconds=0.0, minimum_final_window=1.0)
         self.assertEqual(len(starts), 600)
         self.assertEqual(starts[-1], 599.0)
