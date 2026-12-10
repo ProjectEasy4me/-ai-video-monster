@@ -119,8 +119,12 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
 
 def _iou(first: dict[str, Any], second: dict[str, Any]) -> float:
     a, b = first["box"], second["box"]
-    width = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    height = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    # Disjoint axis-aligned boxes cannot overlap; avoid intersection/union
+    # arithmetic (and its allocation) for the common separated-box case.
+    if a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]:
+        return 0.0
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
     intersection = width * height
     union = ((a[2] - a[0]) * (a[3] - a[1])
              + (b[2] - b[0]) * (b[3] - b[1]) - intersection)
