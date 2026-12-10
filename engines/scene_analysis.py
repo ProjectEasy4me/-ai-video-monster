@@ -63,11 +63,19 @@ def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float 
     """Parse, clamp, and merge FFmpeg blackdetect intervals."""
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Die Videodauer für die Schwarzbildanalyse ist ungültig.")
-    duration_value = float(duration)
+    try:
+        duration_value = float(duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die Videodauer für die Schwarzbildanalyse ist ungültig.") from exc
     if not math.isfinite(duration_value) or duration_value <= 0:
         raise ValueError("Die Videodauer für die Schwarzbildanalyse ist ungültig.")
-    if (isinstance(minimum_seconds, bool) or not isinstance(minimum_seconds, (int, float))
-            or not math.isfinite(minimum_seconds) or minimum_seconds < 0):
+    if isinstance(minimum_seconds, bool) or not isinstance(minimum_seconds, (int, float)):
+        raise ValueError("Die Mindestdauer für Schwarzbildintervalle ist ungültig.")
+    try:
+        minimum_value = float(minimum_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die Mindestdauer für Schwarzbildintervalle ist ungültig.") from exc
+    if not math.isfinite(minimum_value) or minimum_value < 0:
         raise ValueError("Die Mindestdauer für Schwarzbildintervalle ist ungültig.")
     intervals: list[tuple[float, float]] = []
     for match in _BLACK_INTERVAL.finditer(log):
@@ -79,8 +87,8 @@ def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float 
             continue
         start = max(0.0, min(duration_value, start))
         end = max(0.0, min(duration_value, end))
-        if (end > start and reported_duration >= float(minimum_seconds)
-                and end - start >= float(minimum_seconds)):
+        if (end > start and reported_duration >= minimum_value
+                and end - start >= minimum_value):
             intervals.append((start, end))
     merged: list[list[float]] = []
     for start, end in sorted(intervals):
@@ -94,8 +102,17 @@ def _parse_black_intervals(log: str, duration: float, *, minimum_seconds: float 
 
 def _parse_visual_samples(log: str, duration: float, limit: int = 600) -> list[dict[str, float]]:
     """Parse low-resolution FFmpeg brightness, saturation, and frame-difference samples."""
-    if not math.isfinite(duration) or duration <= 0 or type(limit) is not int or not 1 <= limit <= 600:
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Ungültige Grenzen für die visuelle Szenenbewertung.")
+    try:
+        duration_value = float(duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Ungültige Grenzen für die visuelle Szenenbewertung.") from exc
+    if (not math.isfinite(duration_value) or duration_value <= 0
+            or type(limit) is not int or not 1 <= limit <= 600
+            or not isinstance(log, str)):
+        raise ValueError("Ungültige Grenzen für die visuelle Szenenbewertung.")
+    duration = duration_value
     samples: list[dict[str, float]] = []
     current_time: float | None = None
     current: dict[str, float] = {}
