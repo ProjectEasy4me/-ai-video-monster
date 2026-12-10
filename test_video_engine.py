@@ -1885,3 +1885,24 @@ class VideoAttachedPictureMappingTests(unittest.TestCase):
         )
         self.assertIn("0:V:0", command)
         self.assertNotIn("0:v:0", command)
+
+
+class VideoSinglePipeStallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_eof_pipe_does_not_mask_other_pipe_timeout(self):
+        class EOFReader:
+            async def read(self, _size): return b""
+        class StalledReader:
+            async def read(self, _size): await asyncio.Event().wait()
+        class Child:
+            returncode = None
+            stdout = EOFReader()
+            stderr = StalledReader()
+            def __init__(self): self.reaped = False
+            def terminate(self): self.returncode = -15
+            def kill(self): self.returncode = -9
+            async def wait(self): self.reaped = True; return self.returncode
+        child = Child()
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(RuntimeError, "Rendering-Zeitlimit"):
+                await _run(["ffmpeg", "-version"], timeout=0.02)
+        self.assertTrue(child.reaped)
