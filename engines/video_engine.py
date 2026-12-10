@@ -273,7 +273,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
             if isinstance(raw_duration, bool):
                 raise ValueError("boolean duration")
             duration = float(raw_duration)
-        except (TypeError, ValueError) as exc:
+        except (OverflowError, TypeError, ValueError) as exc:
             raise RuntimeError("FFprobe-Videodauer ist ungültig") from exc
         if not math.isfinite(duration) or duration < 0:
             raise RuntimeError("FFprobe-Videodauer ist ungültig")
@@ -286,7 +286,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
             if not math.isfinite(size_number) or not size_number.is_integer():
                 raise ValueError("non-integer size")
             size = int(size_number)
-        except (TypeError, ValueError) as exc:
+        except (OverflowError, TypeError, ValueError) as exc:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig") from exc
         if size < 0:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig")
