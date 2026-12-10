@@ -207,7 +207,8 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
                 and 0.0 <= score <= 1.0):
             continue
         normalized = dict(candidate)
-        normalized["label"] = candidate["label"].strip()
+        # NFC unifies composed/decomposed spellings for class identity.
+        normalized["label"] = unicodedata.normalize("NFC", candidate["label"]).strip()
         normalized["box"] = list(coordinates)
         normalized["confidence"] = score
         validated.append((index, normalized))
@@ -220,7 +221,7 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
     kept: list[dict[str, Any]] = []
     kept_by_label: dict[str, list[dict[str, Any]]] = {}
     for _, candidate in validated:
-        same_class = kept_by_label.setdefault(candidate["label"], [])
+        same_class = kept_by_label.setdefault(candidate["label"].casefold(), [])
         if all(_iou(candidate, prior) <= threshold for prior in same_class):
             kept.append(candidate)
             same_class.append(candidate)
