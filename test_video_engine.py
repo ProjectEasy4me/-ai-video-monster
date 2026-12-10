@@ -260,7 +260,8 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("-xerror", command)
         self.assertIn("-err_detect", command)
         self.assertIn("explode", command)
-        self.assertIn("0:V:0", command)\n        self.assertNotIn("0:v:0", command)  # Exclude attached-picture streams
+        self.assertIn("0:V:0", command)
+        self.assertNotIn("0:v:0", command)  # Exclude attached-picture streams
         self.assertIn("0:a?", command)
         self.assertEqual(command[-2:], ["null", "-"])
 
