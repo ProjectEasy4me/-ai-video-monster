@@ -90,6 +90,12 @@ One two three
         self.assertEqual(len(cues), 1)
         self.assertEqual(cues[0].start_ms, 1200)
 
+    def test_cue_identifier_starting_with_note_is_not_metadata(self):
+        source = "WEBVTT\\n\\nNOTES-1\\n00:00:00.000 --> 00:00:01.000\\nCaption stays\\n"
+        cues = parse_vtt(source)
+        self.assertEqual(len(cues), 1)
+        self.assertEqual(cues[0].text, "Caption stays")
+
     def test_rejects_webvtt_header_prefix_without_delimiter(self):
         for header in ("WEBVTTmalformed", "WEBVTTX", " WEBVTTjunk "): 
             with self.subTest(header=header), self.assertRaisesRegex(ValueError, "WEBVTT"):
