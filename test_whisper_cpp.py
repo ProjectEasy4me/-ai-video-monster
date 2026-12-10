@@ -840,3 +840,17 @@ class WhisperNoCapturedStreamTests(unittest.IsolatedAsyncioTestCase):
             Adapter(), stage_timeout=5, deadline=loop.time() + 10, stage="devnull-test"
         )
         self.assertEqual(result, (b"", b""))
+
+
+class WhisperTimestampTypeGuardTests(unittest.TestCase):
+    def test_chunk_bounds_reject_boolean_and_string_timestamps(self):
+        from engines.whisper_cpp import _validate_chunk_word_bounds
+        invalid = (
+            RecognizedWord("bool-start", True, 0.2),
+            RecognizedWord("bool-end", 0.1, False),
+            RecognizedWord("string-start", "0.1", 0.2),
+            RecognizedWord("string-end", 0.1, "0.2"),
+        )
+        for word in invalid:
+            with self.subTest(word=word.text), self.assertRaisesRegex(ValueError, "außerhalb"):
+                _validate_chunk_word_bounds((word,), 2.0)
