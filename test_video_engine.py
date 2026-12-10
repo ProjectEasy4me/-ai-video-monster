@@ -1860,3 +1860,14 @@ class VideoFilterContainerContractTests(unittest.IsolatedAsyncioTestCase):
                         await render_video(source, output, **kwargs)
                     run.assert_not_awaited()
             self.assertFalse(output.exists())
+
+class VideoAttachedPictureMappingTests(unittest.TestCase):
+    def test_build_command_selects_real_video_not_attached_cover_art(self):
+        command = _build_command(
+            source=Path("input.mp4"), temporary=Path("render.mp4"),
+            filters=["fps=30"], audio_filters=[], width=1080, height=1920,
+            fps=30, speed=1.0, remove_audio=False, encoder="libx264",
+            crf=19, trim_start_seconds=0.0, trim_duration_seconds=None,
+        )
+        self.assertIn("0:V:0", command)
+        self.assertNotIn("0:v:0", command)
