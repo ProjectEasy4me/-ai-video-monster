@@ -714,3 +714,16 @@ class WhisperTimeoutReapingTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
+
+
+class WhisperClockSyntaxRegressionTests(unittest.TestCase):
+    def test_accepts_canonical_minute_and_hour_clock_fields(self):
+        from engines.whisper_cpp import _timestamp_seconds
+        self.assertAlmostEqual(_timestamp_seconds("01:02.500"), 62.5)
+        self.assertAlmostEqual(_timestamp_seconds("01:02:03.250"), 3723.25)
+
+    def test_rejects_fractional_or_exponent_nonfinal_clock_fields(self):
+        from engines.whisper_cpp import _timestamp_seconds
+        for value in ("1.5:02", "1e2:03", "01:2.5:03", "01:2e1:03"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Zeitmarke"):
+                _timestamp_seconds(value)
