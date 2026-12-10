@@ -1171,5 +1171,5 @@ class VisionNMSLabelNormalizationTests(unittest.TestCase):
         self.assertEqual(result[0]["label"], "car")
 
     def test_control_character_labels_are_rejected(self):
-        malformed = {"label":"car\\ntruck","confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
+        malformed = {"label":"car\ntruck","confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
         self.assertEqual(vision_analysis._nms([malformed]), [])
