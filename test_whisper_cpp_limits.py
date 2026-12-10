@@ -77,3 +77,24 @@ class WhisperCppResourceLimitTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WhisperReaderFailurePrecedenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stdout_limit_is_not_misreported_as_sibling_pipe_timeout(self):
+        class OverflowReader:
+            def __init__(self): self.total = 0
+            async def read(self, size):
+                self.total += size
+                return b"x" * size if self.total <= 16 * 1024**2 else b"x"
+        class BlockedReader:
+            async def read(self, _size): await asyncio.Event().wait()
+        class Child(FakeChild):
+            def __init__(self):
+                super().__init__(); self.stdout=OverflowReader(); self.stderr=BlockedReader()
+            def terminate(self): self.kill()
+        child = Child()
+        with self.assertRaisesRegex(RuntimeError, "stdout überschreitet"):
+            await _communicate_with_limits(child, stage_timeout=2,
+                deadline=asyncio.get_running_loop().time()+5, stage="output-cap")
+        self.assertTrue(child.killed)
+        self.assertTrue(child.reaped)
