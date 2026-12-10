@@ -170,6 +170,19 @@ class SceneTimestampTests(unittest.TestCase):
             [1.25, 2.5, 3.75],
         )
 
+    def test_rounded_timestamps_remain_strictly_increasing_and_positive(self):
+        log = """
+        pts_time:0.0004
+        pts_time:0.0012
+        pts_time:1.0001
+        pts_time:1.0002
+        pts_time:1.0011
+        """
+        self.assertEqual(
+            scene_analysis._parse_scene_timestamps(log, 2.0, 10),
+            [0.001, 1.0, 1.001],
+        )
+
     def test_respects_scene_limit(self):
         log = "\n".join(f"pts_time:{n}.000" for n in range(1, 6))
         self.assertEqual(
