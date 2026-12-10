@@ -488,8 +488,8 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 text = entry.get("word")
                 start, end = entry.get("start"), entry.get("end")
                 probability = entry.get("probability")
-                if not isinstance(text, str) or not text.strip():
-                    raise ValueError("whisper.cpp Server-Worteintrag enthält keinen gültigen Text.")
+                if not isinstance(text, str) or not text.strip() or len(text) > 4096:
+                    raise ValueError("whisper.cpp Server-Worteintrag enthält keinen gültigen Text (max. 4096 Zeichen).")
                 if (isinstance(start, bool) or isinstance(end, bool)
                     or not isinstance(start, (int, float)) or not isinstance(end, (int, float))):
                     raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
@@ -569,8 +569,8 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             if not isinstance(token, dict):
                 raise ValueError("whisper.cpp Token-Eintrag ist ungültig.")
             token_text = token.get("text")
-            if not isinstance(token_text, str):
-                raise ValueError("whisper.cpp Token enthält keinen gültigen Text.")
+            if not isinstance(token_text, str) or len(token_text) > 4096:
+                raise ValueError("whisper.cpp Token enthält keinen gültigen Text (max. 4096 Zeichen).")
             if not token_text or token_text.strip().startswith("[_"):
                 continue
             # Whisper token strings preserve leading spaces as word boundaries.
@@ -585,6 +585,8 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 current_start = start
             current_end = max(current_end, end)
             current_text += (" " if boundary and current_text else "") + text
+            if len(current_text) > 8192:
+                raise ValueError("whisper.cpp Worttext überschreitet das 8192-Zeichen-Limit.")
             # whisper.cpp full JSON exposes per-token probability as "p".
             # Preserve a conservative word-level mean instead of discarding it.
             current_confidence_token_count += 1
