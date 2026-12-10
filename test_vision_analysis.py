@@ -519,7 +519,7 @@ class VisionTrackingTests(unittest.TestCase):
     def test_scene_transition_matches_unicode_canonical_class_labels(self):
         samples = [
             {"timestamp_seconds": 1.0, "detections": [{"track_id":"old", "label":"Café", "box":[0.1,0.2,0.3,0.4]}]},
-            {"timestamp_seconds": 2.0, "detections": [{"track_id":"new", "label":"Cafe\\u0301", "box":[0.11,0.2,0.31,0.4]}]},
+            {"timestamp_seconds": 2.0, "detections": [{"track_id":"new", "label":"Cafe" + "\u0301", "box":[0.11,0.2,0.31,0.4]}]},
         ]
         report = vision_analysis._scene_transition_candidates(samples, [2.0])[0]
         self.assertEqual(report["candidate_count"], 1)
