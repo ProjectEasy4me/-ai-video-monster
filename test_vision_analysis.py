@@ -1187,6 +1187,15 @@ class VisionUnicodeClassCanonicalizationTests(unittest.TestCase):
         self.assertEqual(result[0]["label"], "Café")
 
 
+class VisionUnicodeCompatibilityCanonicalizationTests(unittest.TestCase):
+    def test_nfkc_equivalent_class_labels_share_nms_identity(self):
+        fullwidth = {"label":"ＣＡＲ","confidence":0.93,"box":[0.1,0.1,0.5,0.5]}
+        ascii_label = {"label":"CAR","confidence":0.81,"box":[0.11,0.1,0.51,0.5]}
+        result = vision_analysis._nms([ascii_label, fullwidth])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["label"], "CAR")
+
+
 class VisionUnicodeTrackingIdentityTests(unittest.TestCase):
     def test_composed_and_decomposed_casefolded_labels_keep_track_identity(self):
         samples = [
