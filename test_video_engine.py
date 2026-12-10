@@ -1658,6 +1658,13 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             await render_video(self.source, self.output, fit_mode="stretch")
 
 
+    async def test_probe_converts_deeply_nested_json_into_controlled_runtime_error(self):
+        nested = '{"streams":[],"unexpected":' + '[' * 1200 + '0' + ']' * 1200 + '}'
+        with patch("engines.video_engine._run", new=AsyncMock(return_value=nested)):
+            with self.assertRaisesRegex(RuntimeError, "ungültige Metadaten"):
+                await probe_video(self.source)
+
+
 class VideoUnexpectedTransportFailureTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_reaps_child_when_communicate_raises_unexpected_oserror(self):
         class BrokenChild:
