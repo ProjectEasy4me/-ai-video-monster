@@ -1096,3 +1096,29 @@ class VisionNmsLabelBucketRegressionTests(unittest.TestCase):
         result = vision_analysis._nms(candidates, threshold=0.45)
         self.assertEqual([item["label"] for item in result], ["person", "car", "person", "car"])
         self.assertEqual([item["confidence"] for item in result], [0.95, 0.90, 0.80, 0.80])
+
+
+class VisionDecodedMatrixShapeContractTests(unittest.TestCase):
+    def test_rejects_inconsistent_matrix_shape_even_if_rows_look_valid(self):
+        class MisreportedMatrix:
+            shape = (1, 83)
+            def __iter__(self):
+                return iter([[160.0, 160.0, 20.0, 20.0] + [0.0] * 80])
+        class Tensor:
+            shape = (1, 84, 1)
+            def __getitem__(self, index):
+                return MisreportedMatrix()
+        with self.assertRaisesRegex(ValueError, "konsistent N×84"):
+            vision_analysis._decode_yolov8(Tensor())
+
+    def test_accepts_consistent_transposed_and_channel_last_shapes(self):
+        row = [160.0, 160.0, 40.0, 40.0] + [0.0] * 80
+        class Matrix:
+            shape = (1, 84)
+            def __iter__(self):
+                return iter([row])
+        class Tensor:
+            shape = (1, 84, 1)
+            def __getitem__(self, index):
+                return Matrix()
+        self.assertEqual(len(vision_analysis._decode_yolov8(Tensor())), 0)

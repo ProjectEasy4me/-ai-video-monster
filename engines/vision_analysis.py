@@ -75,7 +75,16 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
         matrix = output[0]
     else:
         raise ValueError("Erwartet wird ein YOLOv8-COCO-80-Modell mit 84 Ausgabewerten.")
-    if matrix.shape[0] > 10000:
+    try:
+        matrix_shape = tuple(matrix.shape)
+        if (len(matrix_shape) != 2 or matrix_shape[1] != 84
+                or isinstance(matrix_shape[0], bool)
+                or not isinstance(matrix_shape[0], int)
+                or matrix_shape[0] != (shape[2] if shape[1] == 84 else shape[1])):
+            raise ValueError("inconsistent decoded matrix shape")
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Die dekodierte YOLO-Matrix muss konsistent N×84 sein.") from exc
+    if matrix_shape[0] > 10000:
         raise ValueError("Die Modellausgabe überschreitet das Kandidatenlimit.")
 
     candidates: list[dict[str, Any]] = []

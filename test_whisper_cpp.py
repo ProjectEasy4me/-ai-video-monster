@@ -866,3 +866,18 @@ class WhisperTimestampTypeGuardTests(unittest.TestCase):
         for word in invalid:
             with self.subTest(word=word.text), self.assertRaisesRegex(ValueError, "außerhalb"):
                 _validate_chunk_word_bounds((word,), 2.0)
+
+
+class WhisperChunkPlannerAmplificationGuardTests(unittest.TestCase):
+    def test_rejects_subsecond_windows_and_near_total_overlap(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        for kwargs in ({"window_seconds": 0.5, "overlap_seconds": 0.0},
+                       {"window_seconds": 2.0, "overlap_seconds": 1.5}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "Überlappung"):
+                _plan_chunk_starts(600.0, **kwargs)
+
+    def test_maximum_duration_has_bounded_number_of_windows(self):
+        from engines.whisper_cpp import _plan_chunk_starts
+        starts = _plan_chunk_starts(600.0, window_seconds=1.0, overlap_seconds=0.0)
+        self.assertEqual(len(starts), 600)
+        self.assertEqual(starts[-1], 599.0)

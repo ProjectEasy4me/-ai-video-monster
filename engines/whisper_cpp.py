@@ -169,9 +169,11 @@ def _plan_chunk_starts(
     if any(not math.isfinite(value) for value in values):
         raise ValueError("Chunkplanung benötigt endliche Zeitwerte.")
     duration, window_seconds, overlap_seconds, minimum_final_window = values
-    if duration <= 0 or duration > 600 or window_seconds <= 0 or window_seconds > 120 or overlap_seconds < 0:
-        raise ValueError("Chunk-Zeitparameter liegen außerhalb des 600-s/120-s Ressourcenlimits.")
-    if overlap_seconds >= window_seconds or not 0 < minimum_final_window <= window_seconds:
+    if duration <= 0 or duration > 600 or window_seconds < 1.0 or window_seconds > 120 or overlap_seconds < 0:
+        raise ValueError("Chunk-Zeitparameter liegen außerhalb des 600-s/1–120-s Ressourcenlimits.")
+    # Keep the stride >= 1 s so a valid-looking near-total overlap cannot
+    # amplify a 10-minute input into hundreds of thousands of subprocesses.
+    if overlap_seconds >= window_seconds or window_seconds - overlap_seconds < 1.0 or not 0 < minimum_final_window <= window_seconds:
         raise ValueError("Ungültige Überlappung oder Mindestfenstergröße.")
     stride = window_seconds - overlap_seconds
     starts = [0.0]
