@@ -130,6 +130,14 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "Samplerate"):
                 await probe_video(self.source)
 
+    async def test_probe_converts_overflowing_audio_sample_rate_to_runtime_error(self):
+        async def fake_run(_command, timeout=1800):
+            return '{"streams":[{"codec_type":"audio","sample_rate":1e999,"channels":2}]}'
+
+        with patch("engines.video_engine._run", side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, "Samplerate"):
+                await probe_video(self.source)
+
     async def test_probe_rejects_invalid_audio_channel_metadata(self):
         cases = (
             '{"streams":[{"codec_type":"audio","sample_rate":"48000","channels":0}]}',
