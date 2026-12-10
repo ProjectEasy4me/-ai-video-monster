@@ -90,6 +90,11 @@ One two three
         self.assertEqual(len(cues), 1)
         self.assertEqual(cues[0].start_ms, 1200)
 
+    def test_rejects_webvtt_header_prefix_without_delimiter(self):
+        for header in ("WEBVTTmalformed", "WEBVTTX", " WEBVTTjunk "): 
+            with self.subTest(header=header), self.assertRaisesRegex(ValueError, "WEBVTT"):
+                parse_vtt(header + "\\n\\n00:00:00.000 --> 00:00:01.000\\nCaption")
+
     def test_rejects_bad_webvtt_header_overlap_and_size(self):
         with self.assertRaisesRegex(ValueError, "WEBVTT"):
             parse_vtt("not webvtt")
