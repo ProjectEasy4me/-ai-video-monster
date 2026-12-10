@@ -697,7 +697,7 @@ class VisionSceneAggregationTests(unittest.TestCase):
              "tracking_status": "confirmed-ish", "confidence": 0.95, "speed": 0.9},
             {"category": "vehicle", "label": "car", "track_id": "",
              "tracking_status": "matched", "confidence": 0.95, "speed": 0.9},
-            {"category": "vehicle", "label": "car", "track_id": "bad\\ntrack",
+            {"category": "vehicle", "label": "car", "track_id": "x" * 65,
              "tracking_status": "matched", "confidence": 0.95, "speed": 0.9},
         ]
         result = vision_analysis._scene_vision_scores(segments, [{
