@@ -1109,3 +1109,24 @@ class TemporalHookEvidenceTests(unittest.TestCase):
         report = scene_analysis.format_tiktok_cut_plan(plan)
         self.assertIn("Hook-Beiträge:", report)
         self.assertIn("Entscheidung: scene_boundary", report)
+
+
+class SceneTimestampParserBoundaryTests(unittest.TestCase):
+    def test_rejects_invalid_duration_and_limit_before_parsing(self):
+        from engines.scene_analysis import _parse_scene_timestamps
+        for duration in (True, 0, -1, float("nan"), float("inf"), 10 ** 1000):
+            with self.subTest(duration=duration), self.assertRaises(ValueError):
+                _parse_scene_timestamps("pts_time:1.0", duration, 10)
+        for limit in (True, 0, -1, 101, 1.5):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                _parse_scene_timestamps("pts_time:1.0", 10.0, limit)
+
+    def test_parser_ignores_out_of_range_and_nonfinite_timestamps(self):
+        from engines.scene_analysis import _parse_scene_timestamps
+        log = "pts_time:nan pts_time:inf pts_time:10.0 pts_time:1.0 pts_time:2.0"
+        self.assertEqual(_parse_scene_timestamps(log, 10.0, 10), [1.0, 2.0])
+
+    def test_rejects_non_text_ffmpeg_log(self):
+        from engines.scene_analysis import _parse_scene_timestamps
+        with self.assertRaisesRegex(ValueError, "Text"):
+            _parse_scene_timestamps(None, 10.0, 10)
