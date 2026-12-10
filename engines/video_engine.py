@@ -565,6 +565,12 @@ async def render_video(
     ):
         raise ValueError("Ungültiger Endzeitpunkt für den Schnitt")
 
+    # Require the documented container type rather than silently iterating
+    # strings/tuples into filter fragments; reject before creating output dirs.
+    if video_filters is not None and not isinstance(video_filters, list):
+        raise ValueError("video_filters muss eine Liste sein")
+    if audio_filters is not None and not isinstance(audio_filters, list):
+        raise ValueError("audio_filters muss eine Liste sein")
     vf = list(video_filters or [])
     af = list(audio_filters or [])
 
