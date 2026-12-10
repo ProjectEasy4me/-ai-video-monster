@@ -70,7 +70,22 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
             "Das lokale Modell lieferte keinen gültigen Tensor mit YOLOv8-COCO-80-Dimensionen."
         ) from exc
     if len(shape) == 3 and shape[0] == 1 and shape[1] == 84:
-        matrix = output[0].T
+        sample = output[0]
+        expected_candidates = shape[2]
+        # NumPy/ONNX matrices expose .T, but light-weight adapters and test
+        # doubles may already provide an N×84 view. Prefer the transpose only
+        # when its reported shape satisfies the decoder contract.
+        try:
+            transposed = sample.T
+            transposed_shape = tuple(transposed.shape)
+        except (AttributeError, TypeError, ValueError):
+            transposed, transposed_shape = None, ()
+        if transposed is not None and transposed_shape == (expected_candidates, 84):
+            matrix = transposed
+        elif tuple(getattr(sample, "shape", ())) == (expected_candidates, 84):
+            matrix = sample
+        else:
+            raise ValueError("Die YOLO-Ausgabe kann nicht sicher in N×84 dekodiert werden.")
     elif len(shape) == 3 and shape[0] == 1 and shape[2] == 84:
         matrix = output[0]
     else:
