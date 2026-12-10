@@ -718,13 +718,15 @@ def _track_detections(
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
             first_box = first["box"]
             first_confidence = first.get("confidence")
-            if first_confidence is not None and (
-                isinstance(first_confidence, bool)
-                or not isinstance(first_confidence, (int, float))
-                or not math.isfinite(first_confidence)
-                or not 0.0 <= first_confidence <= 1.0
-            ):
-                raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
+            if first_confidence is not None:
+                try:
+                    first_confidence = float(first_confidence)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.") from exc
+                if (isinstance(first.get("confidence"), bool)
+                        or not math.isfinite(first_confidence)
+                        or not 0.0 <= first_confidence <= 1.0):
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
             first_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
                                and math.isfinite(v) for v in first_box)
                            and 0 <= first_box[0] < first_box[2] <= 1
@@ -769,13 +771,15 @@ def _track_detections(
                     or len(detection["box"]) != 4):
                 raise ValueError("Ein Tracking-Treffer enthält ungültige Geometrie.")
             confidence_value = detection.get("confidence")
-            if confidence_value is not None and (
-                isinstance(confidence_value, bool)
-                or not isinstance(confidence_value, (int, float))
-                or not math.isfinite(confidence_value)
-                or not 0.0 <= confidence_value <= 1.0
-            ):
-                raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
+            if confidence_value is not None:
+                try:
+                    confidence_value = float(confidence_value)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.") from exc
+                if (isinstance(detection.get("confidence"), bool)
+                        or not math.isfinite(confidence_value)
+                        or not 0.0 <= confidence_value <= 1.0):
+                    raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
             box = detection["box"]
             if any(isinstance(v, bool) or not isinstance(v, (int, float))
                    or not math.isfinite(v) for v in box):
