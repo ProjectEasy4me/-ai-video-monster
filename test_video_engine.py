@@ -1414,7 +1414,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.output.exists())
 
     async def test_render_rejects_invalid_video_stream_duration(self):
-        for invalid_duration in ("nan", "0", True, "unknown"):
+        for invalid_duration in ("nan", "0", True, "unknown", 10 ** 10000):
             async def fake_run(command, timeout=1800):
                 Path(command[-1]).write_bytes(b"x" * 2048)
                 return ""
