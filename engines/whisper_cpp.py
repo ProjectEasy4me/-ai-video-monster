@@ -70,7 +70,13 @@ def _timestamp_seconds(value: Any) -> float:
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.") from exc
     elif isinstance(value, str):
         parts = value.split(":")
-        if not 1 <= len(parts) <= 3 or any(not part for part in parts):
+        # Colon-formatted clocks are HH:MM:SS(.fraction) or MM:SS(.fraction).
+        # Do not silently accept exponent notation or fractional hour/minute
+        # fields, which can turn malformed CLI timestamps into huge offsets.
+        if (not 1 <= len(parts) <= 3
+                or any(not part for part in parts)
+                or any(not part.isdigit() for part in parts[:-1])
+                or not __import__("re").fullmatch(r"\\d+(?:\\.\\d+)?", parts[-1])):
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
         try:
             numbers = [float(part) for part in parts]
