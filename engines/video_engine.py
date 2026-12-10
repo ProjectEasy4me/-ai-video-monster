@@ -140,6 +140,7 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         raise ValueError("Ein FFmpeg-Prozessargument überschreitet das 64-KiB-Limit")
     if sum(argument_sizes) > MAX_COMMAND_TOTAL_BYTES:
         raise ValueError("FFmpeg-Prozessargumente überschreiten das Gesamtlimit von 256 KiB")
+    started_at = asyncio.get_running_loop().time()
     process = await asyncio.create_subprocess_exec(
         *command,
         stdout=asyncio.subprocess.PIPE,
@@ -198,7 +199,12 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             for task in done:
                 task.result()
             stdout, stderr = await asyncio.gather(*readers)
-            await process.wait()
+            # Native tools may close both pipes but leave the process alive;
+            # bound the final wait by the original command timeout.
+            remaining = timeout - (asyncio.get_running_loop().time() - started_at)
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            await asyncio.wait_for(process.wait(), timeout=remaining)
         except asyncio.TimeoutError:
             await _terminate_subprocess(process)
             for task in readers:
