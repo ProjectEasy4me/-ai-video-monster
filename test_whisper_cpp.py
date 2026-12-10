@@ -784,3 +784,25 @@ class WhisperCompatibilityOutputLimitTests(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertTrue(child.terminated)
             self.assertTrue(child.reaped)
+
+
+class WhisperNoCapturedStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_none_streams_from_devnull_are_normalized_to_empty_bytes(self):
+        from engines.whisper_cpp import _communicate_with_limits
+        loop = asyncio.get_running_loop()
+        class Adapter:
+            stdout = None
+            stderr = None
+            returncode = 0
+            async def communicate(self):
+                return None, None
+            async def wait(self):
+                return 0
+            def terminate(self):
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+        result = await _communicate_with_limits(
+            Adapter(), stage_timeout=5, deadline=loop.time() + 10, stage="devnull-test"
+        )
+        self.assertEqual(result, (b"", b""))
