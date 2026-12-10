@@ -1060,6 +1060,22 @@ class VisionPreviewCutLowerBoundaryRegressionTests(unittest.TestCase):
         self.assertTrue(preview["frames"][0]["cut_before"])
 
 
+class VisionIoUDisjointFastPathTests(unittest.TestCase):
+    def test_disjoint_horizontal_vertical_and_touching_boxes_have_zero_iou(self):
+        def box(coords):
+            return {"label": "person", "confidence": 0.9, "box": coords}
+        base = box([0.1, 0.1, 0.3, 0.3])
+        for other in ([0.4, 0.1, 0.6, 0.3], [0.1, 0.4, 0.3, 0.6],
+                      [0.3, 0.1, 0.5, 0.3], [0.1, 0.3, 0.3, 0.5]):
+            with self.subTest(other=other):
+                self.assertEqual(vision_analysis._iou(base, box(other)), 0.0)
+
+    def test_overlapping_box_iou_remains_exact(self):
+        a = {"label": "person", "confidence": 0.9, "box": [0.0, 0.0, 0.5, 0.5]}
+        b = {"label": "person", "confidence": 0.8, "box": [0.25, 0.25, 0.75, 0.75]}
+        self.assertAlmostEqual(vision_analysis._iou(a, b), 1.0 / 7.0)
+
+
 class VisionNmsLabelBucketRegressionTests(unittest.TestCase):
     def test_class_bucketing_preserves_global_order_and_class_aware_suppression(self):
         def box(label, confidence, coords):
