@@ -1670,28 +1670,35 @@ class VideoUnexpectedTransportFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
 
-    async def test_native_tool_stdout_and_stderr_are_size_capped(self):
+    async def test_native_tool_stdout_and_stderr_are_size_capped_while_reading(self):
         from engines.video_engine import MAX_PROCESS_STDOUT_BYTES, MAX_PROCESS_STDERR_BYTES
+
+        def stream(payload):
+            reader = asyncio.StreamReader()
+            reader.feed_data(payload)
+            reader.feed_eof()
+            return reader
 
         class CompletedChild:
             returncode = 0
-            async def communicate(self):
-                return (b"x" * (MAX_PROCESS_STDOUT_BYTES + 1), b"")
+            def __init__(self, stdout, stderr):
+                self.stdout, self.stderr = stdout, stderr
+            def terminate(self):
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                return self.returncode
 
-        with patch("engines.video_engine.asyncio.create_subprocess_exec",
-                   new=AsyncMock(return_value=CompletedChild())):
-            with self.assertRaisesRegex(RuntimeError, "stdout.*16-MiB"):
-                await _run(["ffprobe", "-version"])
-
-        class CompletedChildWithHugeStderr:
-            returncode = 0
-            async def communicate(self):
-                return (b"", b"x" * (MAX_PROCESS_STDERR_BYTES + 1))
-
-        with patch("engines.video_engine.asyncio.create_subprocess_exec",
-                   new=AsyncMock(return_value=CompletedChildWithHugeStderr())):
-            with self.assertRaisesRegex(RuntimeError, "stderr.*8-MiB"):
-                await _run(["ffmpeg", "-version"])
+        for stdout, stderr, expected in (
+            (b"x" * (MAX_PROCESS_STDOUT_BYTES + 1), b"", "stdout.*16-MiB"),
+            (b"", b"x" * (MAX_PROCESS_STDERR_BYTES + 1), "stderr.*8-MiB"),
+        ):
+            child = CompletedChild(stream(stdout), stream(stderr))
+            with patch("engines.video_engine.asyncio.create_subprocess_exec",
+                       new=AsyncMock(return_value=child)):
+                with self.assertRaisesRegex(RuntimeError, expected):
+                    await _run(["ffprobe", "-version"])
 
 
 if __name__ == "__main__":

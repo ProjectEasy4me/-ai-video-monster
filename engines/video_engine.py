@@ -133,27 +133,80 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         stderr=asyncio.subprocess.PIPE,
     )
 
-    try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(), timeout=timeout
-        )
-    except asyncio.TimeoutError:
-        await _terminate_subprocess(process)
-        raise RuntimeError("Rendering-Zeitlimit überschritten")
-    except asyncio.CancelledError:
-        # Timeout und Shutdown verwenden denselben abgesicherten Reaper.
-        await _terminate_subprocess(process)
-        raise
-    except BaseException:
-        # Broken pipes, transport failures and unexpected communicate errors
-        # must not leave a native FFmpeg/ffprobe child running in the background.
-        await _terminate_subprocess(process)
-        raise
+    async def read_bounded(reader, limit: int, stream_name: str) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            # Read at most one byte beyond the limit; never accumulate an
+            # unbounded native-tool pipe in communicate() before checking it.
+            chunk = await reader.read(min(64 * 1024, limit - total + 1))
+            if not chunk:
+                return b"".join(chunks)
+            total += len(chunk)
+            if total > limit:
+                raise RuntimeError(
+                    f"FFmpeg/ffprobe {stream_name} überschreitet das "
+                    f"{limit // (1024 * 1024)}-MiB-Ausgabelimit"
+                )
+            chunks.append(chunk)
 
-    if len(stdout) > MAX_PROCESS_STDOUT_BYTES:
-        raise RuntimeError("FFmpeg/ffprobe stdout überschreitet das 16-MiB-Ausgabelimit")
-    if len(stderr) > MAX_PROCESS_STDERR_BYTES:
-        raise RuntimeError("FFmpeg/ffprobe stderr überschreitet das 8-MiB-Ausgabelimit")
+    stdout_reader, stderr_reader = getattr(process, "stdout", None), getattr(process, "stderr", None)
+    if stdout_reader is None or stderr_reader is None:
+        # Compatibility for lightweight process adapters; real asyncio
+        # subprocesses created above always expose bounded StreamReaders.
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            await _terminate_subprocess(process)
+            raise RuntimeError("Rendering-Zeitlimit überschritten")
+        except asyncio.CancelledError:
+            await _terminate_subprocess(process)
+            raise
+        except BaseException:
+            await _terminate_subprocess(process)
+            raise
+        if len(stdout) > MAX_PROCESS_STDOUT_BYTES:
+            raise RuntimeError("FFmpeg/ffprobe stdout überschreitet das 16-MiB-Ausgabelimit")
+        if len(stderr) > MAX_PROCESS_STDERR_BYTES:
+            raise RuntimeError("FFmpeg/ffprobe stderr überschreitet das 8-MiB-Ausgabelimit")
+    else:
+        readers = [
+            asyncio.create_task(read_bounded(stdout_reader, MAX_PROCESS_STDOUT_BYTES, "stdout")),
+            asyncio.create_task(read_bounded(stderr_reader, MAX_PROCESS_STDERR_BYTES, "stderr")),
+        ]
+        try:
+            done, _ = await asyncio.wait(
+                readers, timeout=timeout, return_when=asyncio.FIRST_EXCEPTION
+            )
+            if not done:
+                raise asyncio.TimeoutError
+            # FIRST_EXCEPTION returns only after both streams complete when
+            # neither fails; output-limit exceptions wake it immediately.
+            for task in done:
+                task.result()
+            stdout, stderr = await asyncio.gather(*readers)
+            await process.wait()
+        except asyncio.TimeoutError:
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise RuntimeError("Rendering-Zeitlimit überschritten")
+        except asyncio.CancelledError:
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise
+        except BaseException:
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise
 
     if process.returncode != 0:
         raise RuntimeError(
