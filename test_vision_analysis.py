@@ -516,6 +516,15 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(report["candidate_count"],1)
         self.assertEqual(report["candidates"][0]["decision"],"candidate_only_not_identity")
 
+    def test_scene_transition_matches_unicode_canonical_class_labels(self):
+        samples = [
+            {"timestamp_seconds": 1.0, "detections": [{"track_id":"old", "label":"Café", "box":[0.1,0.2,0.3,0.4]}]},
+            {"timestamp_seconds": 2.0, "detections": [{"track_id":"new", "label":"Cafe\\u0301", "box":[0.11,0.2,0.31,0.4]}]},
+        ]
+        report = vision_analysis._scene_transition_candidates(samples, [2.0])[0]
+        self.assertEqual(report["candidate_count"], 1)
+        self.assertEqual(report["candidates"][0]["previous_track_id"], "old")
+
     def test_scene_transition_ambiguous_multiple_objects_is_not_linked(self):
         left=[{"track_id":"old-a","label":"car","box":[0.1,0.1,0.3,0.3]},{"track_id":"old-b","label":"car","box":[0.1,0.1,0.3,0.3]}]
         right=[{"track_id":"new-a","label":"car","box":[0.1,0.1,0.3,0.3]}]
