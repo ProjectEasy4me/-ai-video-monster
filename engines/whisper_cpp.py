@@ -59,6 +59,14 @@ async def _communicate_with_limits(
             # Compatibility adapters may not expose StreamReaders, but must
             # still honor the same post-communication output ceilings.
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=effective)
+            # asyncio.Process.communicate() returns None for streams explicitly
+            # redirected to DEVNULL; normalize that legitimate no-output case.
+            if stdout is None:
+                stdout = b""
+            if stderr is None:
+                stderr = b""
+            if not isinstance(stdout, bytes) or not isinstance(stderr, bytes):
+                raise RuntimeError("whisper.cpp lieferte ungültige Prozessausgabedaten.")
             if len(stdout) > 16 * 1024**2:
                 raise RuntimeError("whisper.cpp stdout überschreitet das 16-MiB-Limit.")
             if len(stderr) > 8 * 1024**2:
