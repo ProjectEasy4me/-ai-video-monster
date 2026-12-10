@@ -321,7 +321,7 @@ def _shift_word(word: RecognizedWord, offset_seconds: float) -> RecognizedWord:
 
 def _overlap_word_key(text: str) -> str:
     """Normalize spelling/punctuation without conflating contractions and words."""
-    normalized = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    normalized = unicodedata.normalize("NFKC", text).casefold().translate(str.maketrans({"‘": "'", "’": "'", "ʼ": "'", "＇": "'"}))
     # Keep internal apostrophes (we're != were), but ignore edge punctuation.
     return "".join(
         character for index, character in enumerate(normalized)
