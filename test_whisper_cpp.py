@@ -750,3 +750,37 @@ class WhisperClockSyntaxRegressionTests(unittest.TestCase):
         for value in ("1.5:02", "1e2:03", "01:2.5:03", "01:2e1:03"):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Zeitmarke"):
                 _timestamp_seconds(value)
+
+
+class WhisperCompatibilityOutputLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_communicate_only_adapter_obeys_stdout_and_stderr_caps(self):
+        from engines.whisper_cpp import _communicate_with_limits
+        loop = asyncio.get_running_loop()
+        for stdout, stderr, message in (
+            (b"x" * (16 * 1024**2 + 1), b"", "stdout.*16-MiB"),
+            (b"", b"x" * (8 * 1024**2 + 1), "stderr.*8-MiB"),
+        ):
+            class Adapter:
+                stdout = None
+                stderr = None
+                returncode = None
+                def __init__(self):
+                    self.terminated = False
+                    self.reaped = False
+                async def communicate(self):
+                    return stdout, stderr
+                def terminate(self):
+                    self.terminated = True
+                    self.returncode = -15
+                def kill(self):
+                    self.returncode = -9
+                async def wait(self):
+                    self.reaped = True
+                    return self.returncode
+            child = Adapter()
+            with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                await _communicate_with_limits(
+                    child, stage_timeout=5, deadline=loop.time() + 10, stage="test-adapter"
+                )
+            self.assertTrue(child.terminated)
+            self.assertTrue(child.reaped)
