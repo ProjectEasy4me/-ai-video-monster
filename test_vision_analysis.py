@@ -91,14 +91,15 @@ class VisionDecoderTests(unittest.TestCase):
         self.assertEqual(result[0]["label"], "person")
         self.assertEqual(result[0]["confidence"], 0.82)
 
-    def test_invalid_high_class_score_does_not_hide_valid_class(self):
-        row = [160, 160, 40, 40] + [0.0] * 80
-        row[4] = 0.82
-        row[5] = 1.7
-        result = vision_analysis._decode_yolov8(_FakeTensor([row]))
+    def test_boolean_model_row_is_skipped_without_masking_valid_detection(self):
+        malformed = [160, 160, 40, 40] + [0.0] * 80
+        malformed[4] = True  # bool converts to 1.0, but isn't a model score
+        valid = [160, 160, 40, 40] + [0.0] * 80
+        valid[4 + 2] = 0.88
+        result = vision_analysis._decode_yolov8(_FakeTensor([malformed, valid]))
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["label"], "person")
-        self.assertEqual(result[0]["confidence"], 0.82)
+        self.assertEqual(result[0]["label"], "car")
+        self.assertEqual(result[0]["confidence"], 0.88)
 
     def test_decoder_rejects_raw_boxes_outside_model_canvas(self):
         result = vision_analysis._decode_yolov8(self._output([
