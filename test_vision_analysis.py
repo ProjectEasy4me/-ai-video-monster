@@ -216,8 +216,8 @@ class VisionTrackingTests(unittest.TestCase):
 
     def test_tracker_rejects_overflowing_box_coordinates_without_overflow_error(self):
         huge = 10 ** 10000
-        for box in ([0.1, 0.1, huge, 0.3], [0.1, 0.1, 0.3, -huge]):
-            with self.subTest(box_endpoint=str(box[-1])[:24]):
+        for index, box in enumerate(([0.1, 0.1, huge, 0.3], [0.1, 0.1, 0.3, -huge])):
+            with self.subTest(box_case=index):
                 sample = {"timestamp_seconds": 0.0, "detections": [
                     {"label": "car", "box": box, "confidence": 0.9}
                 ]}
