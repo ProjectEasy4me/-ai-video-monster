@@ -1111,6 +1111,32 @@ class VisionDecodedMatrixShapeContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "konsistent N×84"):
             vision_analysis._decode_yolov8(Tensor())
 
+    def test_accepts_adapter_matrix_when_transpose_is_unavailable(self):
+        row = [160.0, 160.0, 40.0, 40.0] + [0.0] * 80
+        class Matrix:
+            shape = (1, 84)
+            def __iter__(self):
+                return iter([row])
+        class Tensor:
+            shape = (1, 84, 1)
+            def __getitem__(self, index):
+                return Matrix()
+        # Some inference adapters return an already-oriented matrix without
+        # NumPy's .T attribute; decode it by validated shape, not duck-typed T.
+        self.assertEqual(len(vision_analysis._decode_yolov8(Tensor())), 0)
+
+    def test_rejects_adapter_matrix_with_ambiguous_shape_controlled(self):
+        class Matrix:
+            shape = (2, 83)
+            def __iter__(self):
+                return iter([])
+        class Tensor:
+            shape = (1, 84, 2)
+            def __getitem__(self, index):
+                return Matrix()
+        with self.assertRaisesRegex(ValueError, "N×84"):
+            vision_analysis._decode_yolov8(Tensor())
+
     def test_accepts_consistent_transposed_and_channel_last_shapes(self):
         row = [160.0, 160.0, 40.0, 40.0] + [0.0] * 80
         class Matrix:
