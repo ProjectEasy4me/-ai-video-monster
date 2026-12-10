@@ -279,8 +279,16 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
     previous_start = -1.0
     for word in words:
         try:
-            start, end = float(word.start_seconds), float(word.end_seconds)
-        except (OverflowError, TypeError, ValueError, AttributeError) as exc:
+            raw_start, raw_end = word.start_seconds, word.end_seconds
+        except AttributeError as exc:
+            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.") from exc
+        if (isinstance(raw_start, bool) or isinstance(raw_end, bool)
+                or not isinstance(raw_start, (int, float))
+                or not isinstance(raw_end, (int, float))):
+            raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.")
+        try:
+            start, end = float(raw_start), float(raw_end)
+        except (OverflowError, TypeError, ValueError) as exc:
             raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks.") from exc
         if (not math.isfinite(start) or not math.isfinite(end)
             or start < 0 or end <= start
