@@ -525,6 +525,16 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(report["candidate_count"], 1)
         self.assertEqual(report["candidates"][0]["previous_track_id"], "old")
 
+    def test_scene_transition_filters_malformed_entries_before_detection_cap(self):
+        left = [{"bad": True} for _ in range(vision_analysis.MAX_DETECTIONS)]
+        left.append({"track_id": "old", "label": "car", "box": [0.1, 0.2, 0.3, 0.4]})
+        right = [{"track_id": "new", "label": "car", "box": [0.11, 0.2, 0.31, 0.4]}]
+        samples = [{"timestamp_seconds": 1.0, "detections": left},
+                   {"timestamp_seconds": 2.0, "detections": right}]
+        report = vision_analysis._scene_transition_candidates(samples, [2.0])[0]
+        self.assertEqual(report["candidate_count"], 1)
+        self.assertEqual(report["candidates"][0]["previous_track_id"], "old")
+
     def test_scene_transition_ambiguous_multiple_objects_is_not_linked(self):
         left=[{"track_id":"old-a","label":"car","box":[0.1,0.1,0.3,0.3]},{"track_id":"old-b","label":"car","box":[0.1,0.1,0.3,0.3]}]
         right=[{"track_id":"new-a","label":"car","box":[0.1,0.1,0.3,0.3]}]
