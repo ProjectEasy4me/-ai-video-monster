@@ -647,10 +647,13 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
             raw_right=rs[0].get("detections",[])
             # Malformed detector payloads are treated as no evidence, not
             # allowed to crash the whole scene-transition report.
-            left=raw_left[:MAX_DETECTIONS] if isinstance(raw_left,list) else []
-            right=raw_right[:MAX_DETECTIONS] if isinstance(raw_right,list) else []
-            left=[item for item in left if isinstance(item,dict)]
-            right=[item for item in right if isinstance(item,dict)]
+            # Filter malformed rows before applying the cap: otherwise an
+            # adversarial/buggy detector can crowd valid detections out of the
+            # bounded window simply by placing junk first.
+            left=[item for item in raw_left if isinstance(item,dict)] if isinstance(raw_left,list) else []
+            right=[item for item in raw_right if isinstance(item,dict)] if isinstance(raw_right,list) else []
+            left=left[:MAX_DETECTIONS]
+            right=right[:MAX_DETECTIONS]
             pairs=[]
             for i,old in enumerate(left):
                 for j,new in enumerate(right):
