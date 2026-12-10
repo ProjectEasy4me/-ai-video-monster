@@ -325,7 +325,7 @@ def parse_vtt(source: str | bytes, *, max_bytes: int = MAX_VTT_BYTES) -> list[Cu
     """Parse bounded WebVTT cues; ignore metadata blocks and reject invalid timing."""
     text = _decode_subtitle(source, max_bytes).replace("\r\n", "\n").replace("\r", "\n")
     lines = text.split("\n")
-    if not lines or not lines[0].strip().startswith("WEBVTT"):
+    if not lines or not re.fullmatch(r"WEBVTT(?:[ \t].*)?", lines[0].strip()):
         raise ValueError("WebVTT-Datei muss mit WEBVTT beginnen.")
     blocks = re.split(r"\n\s*\n", "\n".join(lines[1:]).strip())
     cues: list[Cue] = []
