@@ -663,6 +663,29 @@ class WhisperPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.reaped)
 
 
+
+class WhisperBoundedPipeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_stdout_and_stderr_are_stream_capped_and_reaped(self):
+        class Reader:
+            def __init__(self, payload): self.payload, self.offset = payload, 0
+            async def read(self, size):
+                chunk=self.payload[self.offset:self.offset+size]; self.offset+=len(chunk); return chunk
+        class Child:
+            returncode=None
+            def __init__(self, out, err): self.stdout=Reader(out); self.stderr=Reader(err); self.reaped=False
+            def terminate(self): self.returncode=-15
+            def kill(self): self.returncode=-9
+            async def wait(self): self.reaped=True; return self.returncode
+        loop=asyncio.get_running_loop()
+        child=Child(b"x"*(16*1024**2+1),b"")
+        with self.assertRaisesRegex(RuntimeError,"stdout.*16-MiB"):
+            await _communicate_with_limits(child,stage_timeout=10,deadline=loop.time()+20,stage="bounded-test")
+        self.assertTrue(child.reaped)
+        child=Child(b"",b"x"*(8*1024**2+1))
+        with self.assertRaisesRegex(RuntimeError,"stderr.*8-MiB"):
+            await _communicate_with_limits(child,stage_timeout=10,deadline=loop.time()+20,stage="bounded-test")
+        self.assertTrue(child.reaped)
+
 class WhisperTimeoutReapingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_timeout_uses_shared_terminate_and_reap_path(self):
         class TimedChild:

@@ -41,22 +41,49 @@ async def _communicate_with_limits(
         await _terminate_subprocess(process)
         raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).")
     effective = min(float(stage_timeout), remaining)
+    async def read_bounded(reader, limit: int, stream_name: str) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await reader.read(min(64 * 1024, limit - total + 1))
+            if not chunk:
+                return b"".join(chunks)
+            total += len(chunk)
+            if total > limit:
+                raise RuntimeError(f"whisper.cpp {stream_name} überschreitet das {limit // (1024 * 1024)}-MiB-Limit.")
+            chunks.append(chunk)
+
     try:
-        return await asyncio.wait_for(process.communicate(), timeout=effective)
+        stdout_reader, stderr_reader = getattr(process, "stdout", None), getattr(process, "stderr", None)
+        if stdout_reader is None or stderr_reader is None:
+            # Test adapters and legacy process wrappers may expose communicate only.
+            return await asyncio.wait_for(process.communicate(), timeout=effective)
+        readers = [asyncio.create_task(read_bounded(stdout_reader, 16 * 1024**2, "stdout")),
+                   asyncio.create_task(read_bounded(stderr_reader, 8 * 1024**2, "stderr"))]
+        done, _ = await asyncio.wait(readers, timeout=effective, return_when=asyncio.FIRST_EXCEPTION)
+        if not done:
+            raise asyncio.TimeoutError
+        for task in done:
+            task.result()
+        result = await asyncio.gather(*readers)
+        await process.wait()
+        return result[0], result[1]
     except asyncio.CancelledError:
-        # Use the shared shielded reaper: a second cancellation during cleanup
-        # must not leave the native inference process orphaned.
         await _terminate_subprocess(process)
         raise
     except asyncio.TimeoutError as exc:
         await _terminate_subprocess(process)
+        for task in locals().get("readers", []):
+            if not task.done(): task.cancel()
+        await asyncio.gather(*locals().get("readers", []), return_exceptions=True)
         if loop.time() >= deadline:
             raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).") from exc
         raise RuntimeError(f"whisper.cpp-Stufenzeitlimit überschritten ({stage}, {stage_timeout:g}s).") from exc
     except BaseException:
-        # Pipe/transport errors are not just a failed inference: the native
-        # process must be stopped and reaped before its exception escapes.
         await _terminate_subprocess(process)
+        for task in locals().get("readers", []):
+            if not task.done(): task.cancel()
+        await asyncio.gather(*locals().get("readers", []), return_exceptions=True)
         raise
 
 
