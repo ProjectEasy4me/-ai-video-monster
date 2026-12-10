@@ -1817,6 +1817,15 @@ class VideoCommandResourceGuardTests(unittest.IsolatedAsyncioTestCase):
 
 
 class VideoAudioContractConsistencyTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.source = Path(self.tempdir.name) / "input.mp4"
+        self.output = Path(self.tempdir.name) / "output.mp4"
+        self.source.write_bytes(b"source")
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
     async def test_remove_audio_cannot_claim_audio_is_expected(self):
         with self.assertRaisesRegex(ValueError, "widerspricht remove_audio"):
             await render_video(self.source, self.output, remove_audio=True, expected_audio=True)
