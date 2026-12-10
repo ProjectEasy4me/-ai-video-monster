@@ -582,8 +582,13 @@ def _predicted_box(track: dict[str, Any], timestamp: float) -> list[float]:
             center_x + width / 2, center_y + height / 2]
 
 
+def _canonical_track_label(label: str) -> str:
+    """Compare detector classes independent of Unicode composition/case."""
+    return unicodedata.normalize("NFKC", label).strip().casefold()
+
+
 def _track_score(previous: dict[str, Any], detection: dict[str, Any]) -> float | None:
-    if previous["label"] != detection["label"]:
+    if _canonical_track_label(previous["label"]) != _canonical_track_label(detection["label"]):
         return None
     old_box, new_box = previous["box"], detection["box"]
     overlap = _iou({"box": old_box}, {"box": new_box})
@@ -787,7 +792,7 @@ def _track_detections(
             for second_index in range(first_index + 1, len(detections)):
                 second = detections[second_index]
                 if (not first_valid or not isinstance(second, dict)
-                        or first["label"] != second.get("label")
+                        or _canonical_track_label(first["label"]) != _canonical_track_label(second.get("label", ""))
                         or not isinstance(second.get("box"), list) or len(second["box"]) != 4):
                     continue
                 second_box = second["box"]
