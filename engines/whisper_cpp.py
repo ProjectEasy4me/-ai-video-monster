@@ -320,9 +320,15 @@ def _shift_word(word: RecognizedWord, offset_seconds: float) -> RecognizedWord:
 
 
 def _overlap_word_key(text: str) -> str:
-    """Canonicalize Unicode spelling before comparing overlap duplicates."""
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    return "".join(character for character in normalized if character.isalnum())
+    """Normalize spelling/punctuation without conflating contractions and words."""
+    normalized = unicodedata.normalize("NFKC", text).casefold().replace("\\u2019", "'")
+    # Keep internal apostrophes (we're != were), but ignore edge punctuation.
+    return "".join(
+        character for index, character in enumerate(normalized)
+        if character.isalnum()
+        or (character == "'" and index > 0 and index + 1 < len(normalized)
+            and normalized[index - 1].isalnum() and normalized[index + 1].isalnum())
+    )
 
 
 def _find_overlap_duplicate(
