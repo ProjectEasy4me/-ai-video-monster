@@ -1170,6 +1170,8 @@ class VisionNMSLabelNormalizationTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["label"], "car")
 
-    def test_control_character_labels_are_rejected(self):
-        malformed = {"label":"car\ntruck","confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
-        self.assertEqual(vision_analysis._nms([malformed]), [])
+    def test_ascii_and_unicode_control_character_labels_are_rejected(self):
+        for label in ("car\ntruck", "car\u0085truck", "car\x7ftruck"):
+            malformed = {"label":label,"confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
+            with self.subTest(label=label):
+                self.assertEqual(vision_analysis._nms([malformed]), [])
