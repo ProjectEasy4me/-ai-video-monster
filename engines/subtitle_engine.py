@@ -342,7 +342,10 @@ def parse_vtt(source: str | bytes, *, max_bytes: int = MAX_VTT_BYTES) -> list[Cu
         if len(timing) != 2:
             raise ValueError("Ungültige WebVTT-Zeitzeile.")
         start_text = timing[0].strip()
-        end_text = timing[1].strip().split()[0]
+        end_tokens = timing[1].strip().split()
+        if not end_tokens:
+            raise ValueError("WebVTT-Zeitzeile enthält keine Endzeit.")
+        end_text = end_tokens[0]
         def parse_time(value: str) -> int:
             parts = value.split(":")
             if len(parts) == 2:

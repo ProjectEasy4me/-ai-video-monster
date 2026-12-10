@@ -84,6 +84,10 @@ One two three
         durations = [int(value) for value in __import__("re").findall(r"\\kf(\d+)", ass)]
         self.assertEqual(sum(durations), 5)
 
+    def test_empty_webvtt_end_timestamp_raises_value_error_not_index_error(self):
+        with self.assertRaisesRegex(ValueError, "Endzeit"):
+            parse_vtt("WEBVTT\\n\\n00:00.000 -->   \\nCaption\\n")
+
     def test_accepts_webvtt_minute_timestamp_and_skips_notes(self):
         source = "WEBVTT\n\nNOTE metadata ignored\nnot a cue\n\n00:01.200 --> 00:02.500\nWord timing\n"
         cues = parse_vtt(source)
