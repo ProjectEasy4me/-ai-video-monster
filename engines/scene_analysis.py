@@ -42,7 +42,8 @@ def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float
     if not isinstance(log, str):
         raise ValueError("FFmpeg showinfo muss als Text vorliegen.")
     timestamps: list[float] = []
-    previous = -1.0
+    previous_source = -1.0
+    previous_output = -1.0
     for match in _TIMESTAMP.finditer(log):
         try:
             timestamp = float(match.group(1))
@@ -50,10 +51,21 @@ def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float
             continue
         if not math.isfinite(timestamp) or not 0 <= timestamp < duration_value:
             continue
-        if timestamp <= previous + 1e-6:
+        if timestamp <= previous_source + 1e-6:
             continue
-        timestamps.append(round(timestamp, 3))
-        previous = timestamp
+        # The public report is millisecond-precision. Distinct source cuts can
+        # collapse to the same rounded value (or to 0.000), which then violates
+        # the report's strict ordering and can create an invalid scene boundary.
+        reported_timestamp = round(timestamp, 3)
+        if reported_timestamp <= previous_output:
+            previous_source = timestamp
+            continue
+        if reported_timestamp <= 0.0:
+            previous_source = timestamp
+            continue
+        timestamps.append(reported_timestamp)
+        previous_source = timestamp
+        previous_output = reported_timestamp
         if len(timestamps) >= limit:
             break
     return timestamps
