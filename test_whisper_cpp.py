@@ -890,3 +890,24 @@ class WhisperChunkPlannerAmplificationGuardTests(unittest.TestCase):
         starts = _plan_chunk_starts(600.0, window_seconds=1.0, overlap_seconds=0.0, minimum_final_window=1.0)
         self.assertEqual(len(starts), 600)
         self.assertEqual(starts[-1], 599.0)
+
+
+class WhisperTextAmplificationGuardTests(unittest.TestCase):
+    def test_server_word_rejects_oversized_text(self):
+        from engines.whisper_cpp import parse_whisper_cpp_full_json
+        payload = json.dumps({"language":"en","segments":[{"start":0,"end":1,"words":[{"word":"x"*4097,"start":0.1,"end":0.2}]}]})
+        with self.assertRaisesRegex(ValueError, "4096 Zeichen"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_cli_token_rejects_oversized_text_before_word_assembly(self):
+        from engines.whisper_cpp import parse_whisper_cpp_full_json
+        payload = json.dumps({"transcription":[{"tokens":[{"text":"x"*4097,"offsets":{"from":100,"to":200}}]}]})
+        with self.assertRaisesRegex(ValueError, "4096 Zeichen"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_many_tokens_cannot_amplify_one_word_beyond_assembly_cap(self):
+        from engines.whisper_cpp import parse_whisper_cpp_full_json
+        tokens = [{"text":"x"*1024,"offsets":{"from":100,"to":200}} for _ in range(9)]
+        payload = json.dumps({"transcription":[{"tokens":tokens}]})
+        with self.assertRaisesRegex(ValueError, "8192-Zeichen-Limit"):
+            parse_whisper_cpp_full_json(payload, "en")
