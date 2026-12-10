@@ -1861,6 +1861,19 @@ class VideoFilterContainerContractTests(unittest.IsolatedAsyncioTestCase):
                     run.assert_not_awaited()
             self.assertFalse(output.exists())
 
+class VideoDecodeValidationStreamMappingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_decode_validation_maps_primary_video_without_attached_pictures(self):
+        from engines.video_engine import _verify_render_decode
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "render.mp4"
+            source.write_bytes(b"fixture")
+            with patch("engines.video_engine._run", new=AsyncMock(return_value="")) as run:
+                await _verify_render_decode(source)
+            command = run.await_args.args[0]
+            self.assertIn("0:V:0", command)
+            self.assertNotIn("0:v:0", command)
+
+
 class VideoAttachedPictureMappingTests(unittest.TestCase):
     def test_build_command_selects_real_video_not_attached_cover_art(self):
         command = _build_command(
