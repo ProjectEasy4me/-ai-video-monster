@@ -1092,6 +1092,18 @@ class VisionTimestampSamplingTests(unittest.TestCase):
             samples = vision_analysis._infer_frames(raw, 12.0, session, "input", "output")
         self.assertEqual([sample["timestamp_seconds"] for sample in samples], [0.0, 1.5, 3.0])
 
+    def test_submillisecond_clip_keeps_distinct_sample_times_through_tracker(self):
+        raw = bytes(vision_analysis.FRAME_BYTES * vision_analysis.MAX_FRAMES)
+        session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
+        with patch.object(vision_analysis, "_decode_yolov8", return_value=[]):
+            samples = vision_analysis._infer_frames(
+                raw, 0.004, session, "input", "output"
+            )
+        times = [sample["timestamp_seconds"] for sample in samples]
+        self.assertEqual(len(times), vision_analysis.MAX_FRAMES)
+        self.assertEqual(len(set(times)), vision_analysis.MAX_FRAMES)
+        self.assertAlmostEqual(times[-1], 0.0035)
+
     def test_single_sample_is_timestamped_at_zero(self):
         raw = bytes(vision_analysis.FRAME_BYTES)
         session = type("Session", (), {"run": lambda self, names, feed: [object()]})()
