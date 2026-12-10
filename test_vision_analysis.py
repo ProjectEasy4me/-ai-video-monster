@@ -214,6 +214,16 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(next_detection["tracking_status"], "matched")
         self.assertEqual(next_detection["track_id"], "obj-001")
 
+    def test_tracker_rejects_overflowing_box_coordinates_without_overflow_error(self):
+        huge = 10 ** 10000
+        for box in ([0.1, 0.1, huge, 0.3], [0.1, 0.1, 0.3, -huge]):
+            with self.subTest(box_endpoint=str(box[-1])[:24]):
+                sample = {"timestamp_seconds": 0.0, "detections": [
+                    {"label": "car", "box": box, "confidence": 0.9}
+                ]}
+                with self.assertRaisesRegex(ValueError, "Koordinaten"):
+                    vision_analysis._track_detections([sample])
+
     def test_tracker_rejects_overflowing_confidence(self):
         malformed = self._detection(box=[0.201, 0.2, 0.501, 0.5])
         malformed["confidence"] = 10 ** 1000
