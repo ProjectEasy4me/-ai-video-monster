@@ -77,7 +77,7 @@ def _timestamp_seconds(value: Any) -> float:
         if (not 1 <= len(parts) <= 3
                 or any(not part for part in parts)
                 or any(not part.isdigit() for part in parts[:-1])
-                or not re.fullmatch(r"\\d+(?:\\.\\d+)?", parts[-1])):
+                or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", parts[-1])):
             raise ValueError("whisper.cpp lieferte eine ungültige Zeitmarke.")
         try:
             numbers = [float(part) for part in parts]
