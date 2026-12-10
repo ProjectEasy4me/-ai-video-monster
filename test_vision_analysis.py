@@ -1264,3 +1264,17 @@ class VisionUnicodeTrackingIdentityTests(unittest.TestCase):
         tracked = vision_analysis._track_detections(samples)[0]["detections"]
         self.assertEqual(tracked[0]["tracking_status"], "new")
         self.assertEqual(tracked[1]["tracking_status"], "duplicate_suppressed")
+
+
+class VisionPreviewNumericOverflowTests(unittest.TestCase):
+    def test_preview_rejects_overflowing_velocity_speed_and_confidence_as_value_error(self):
+        huge = 10 ** 10000
+        base = {"track_id": "trk-1", "label": "car", "category": "vehicle",
+                "box": [0.1, 0.1, 0.3, 0.3], "confidence": 0.9,
+                "velocity": [0.0, 0.0], "speed": 0.0}
+        for field, value in (("velocity", [huge, 0.0]), ("speed", huge),
+                             ("confidence", huge)):
+            detection = dict(base, **{field: value})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                vision_analysis._tracking_preview([
+                    {"timestamp_seconds": 0.0, "detections": [detection]}])
