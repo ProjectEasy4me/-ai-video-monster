@@ -1670,6 +1670,29 @@ class VideoUnexpectedTransportFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
 
+    async def test_native_tool_stdout_and_stderr_are_size_capped(self):
+        from engines.video_engine import MAX_PROCESS_STDOUT_BYTES, MAX_PROCESS_STDERR_BYTES
+
+        class CompletedChild:
+            returncode = 0
+            async def communicate(self):
+                return (b"x" * (MAX_PROCESS_STDOUT_BYTES + 1), b"")
+
+        with patch("engines.video_engine.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=CompletedChild())):
+            with self.assertRaisesRegex(RuntimeError, "stdout.*16-MiB"):
+                await _run(["ffprobe", "-version"])
+
+        class CompletedChildWithHugeStderr:
+            returncode = 0
+            async def communicate(self):
+                return (b"", b"x" * (MAX_PROCESS_STDERR_BYTES + 1))
+
+        with patch("engines.video_engine.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=CompletedChildWithHugeStderr())):
+            with self.assertRaisesRegex(RuntimeError, "stderr.*8-MiB"):
+                await _run(["ffmpeg", "-version"])
+
 
 if __name__ == "__main__":
     unittest.main()

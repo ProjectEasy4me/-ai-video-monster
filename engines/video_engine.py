@@ -17,6 +17,10 @@ from typing import Any
 FFMPEG = "ffmpeg"
 FFPROBE = "ffprobe"
 
+# Bound captured native-tool output before handing it to JSON parsers or callers.
+MAX_PROCESS_STDOUT_BYTES = 16 * 1024 * 1024
+MAX_PROCESS_STDERR_BYTES = 8 * 1024 * 1024
+
 logger = logging.getLogger(__name__)
 
 # Nur vollständige, vom Prompt-Parser erzeugte Filter sind erlaubt.
@@ -145,6 +149,11 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         # must not leave a native FFmpeg/ffprobe child running in the background.
         await _terminate_subprocess(process)
         raise
+
+    if len(stdout) > MAX_PROCESS_STDOUT_BYTES:
+        raise RuntimeError("FFmpeg/ffprobe stdout überschreitet das 16-MiB-Ausgabelimit")
+    if len(stderr) > MAX_PROCESS_STDERR_BYTES:
+        raise RuntimeError("FFmpeg/ffprobe stderr überschreitet das 8-MiB-Ausgabelimit")
 
     if process.returncode != 0:
         raise RuntimeError(
