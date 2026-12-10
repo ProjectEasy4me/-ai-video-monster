@@ -8,6 +8,36 @@ from engines.video_engine import render_video, probe_video, _run, _build_command
 
 
 class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_child_wait_after_pipe_eof_is_bounded_and_reaped(self):
+        class EOFReader:
+            async def read(self, _size):
+                return b""
+        class Child:
+            stdout = EOFReader()
+            stderr = EOFReader()
+            returncode = None
+            def __init__(self):
+                self.stopped = asyncio.Event()
+                self.terminated = False
+                self.reaped = False
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+                self.stopped.set()
+            def kill(self):
+                self.returncode = -9
+                self.stopped.set()
+            async def wait(self):
+                await self.stopped.wait()
+                self.reaped = True
+                return self.returncode
+        child = Child()
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(RuntimeError, "Rendering-Zeitlimit"):
+                await _run(["ffmpeg", "-version"], timeout=0.02)
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
+
     async def test_invalid_timeout_is_rejected_before_child_creation(self):
         for timeout in (True, 0, -1, float("nan"), float("inf"), 3601, 10**1000):
             with self.subTest(timeout=timeout), patch(
