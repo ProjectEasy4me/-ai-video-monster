@@ -1028,3 +1028,18 @@ class VisionTimestampSamplingTests(unittest.TestCase):
              patch.object(vision_analysis, "_track_detections", side_effect=lambda samples, cuts: samples):
             samples = vision_analysis._infer_frames(raw, 12.0, session, "input", "output")
         self.assertEqual(samples[0]["timestamp_seconds"], 0.0)
+
+
+class VisionPreviewCutLowerBoundaryRegressionTests(unittest.TestCase):
+    def test_rejects_cut_marker_before_first_observed_frame(self):
+        samples = [{"timestamp_seconds": 2.0, "detections": []},
+                   {"timestamp_seconds": 3.0, "detections": []}]
+        with self.assertRaisesRegex(ValueError, "vor den Bildzeitstempeln"):
+            vision_analysis._tracking_preview(samples, scene_changes=[1.5])
+
+    def test_accepts_cut_marker_equal_to_first_observed_frame(self):
+        samples = [{"timestamp_seconds": 2.0, "detections": []},
+                   {"timestamp_seconds": 3.0, "detections": []}]
+        preview = vision_analysis._tracking_preview(samples, scene_changes=[2.0])
+        self.assertEqual(preview["frames"][0]["scene_index"], 2)
+        self.assertTrue(preview["frames"][0]["cut_before"])
