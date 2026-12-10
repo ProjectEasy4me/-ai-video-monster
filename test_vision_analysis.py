@@ -1175,3 +1175,13 @@ class VisionNMSLabelNormalizationTests(unittest.TestCase):
             malformed = {"label":label,"confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
             with self.subTest(label=label):
                 self.assertEqual(vision_analysis._nms([malformed]), [])
+
+
+class VisionUnicodeClassCanonicalizationTests(unittest.TestCase):
+    def test_nms_suppresses_unicode_canonical_and_case_equivalent_class_labels(self):
+        composed = {"label":"Café","confidence":0.91,"box":[0.1,0.1,0.5,0.5]}
+        decomposed = {"label":"Cafe\u0301","confidence":0.82,"box":[0.11,0.1,0.51,0.5]}
+        lower = {"label":"café","confidence":0.75,"box":[0.12,0.1,0.52,0.5]}
+        result = vision_analysis._nms([decomposed, lower, composed])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["label"], "Café")
