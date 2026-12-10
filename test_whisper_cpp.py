@@ -686,6 +686,40 @@ class WhisperBoundedPipeTests(unittest.IsolatedAsyncioTestCase):
             await _communicate_with_limits(child,stage_timeout=10,deadline=loop.time()+20,stage="bounded-test")
         self.assertTrue(child.reaped)
 
+class WhisperPipeEOFChildHangTests(unittest.IsolatedAsyncioTestCase):
+    async def test_child_wait_after_pipe_eof_is_bounded_and_reaped(self):
+        from engines.whisper_cpp import _communicate_with_limits
+        loop = asyncio.get_running_loop()
+        class EOFReader:
+            async def read(self, _size):
+                return b""
+        class Child:
+            stdout = EOFReader()
+            stderr = EOFReader()
+            returncode = None
+            def __init__(self):
+                self.stopped = asyncio.Event()
+                self.terminated = False
+                self.reaped = False
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+                self.stopped.set()
+            def kill(self):
+                self.returncode = -9
+                self.stopped.set()
+            async def wait(self):
+                await self.stopped.wait()
+                self.reaped = True
+                return self.returncode
+        child = Child()
+        with self.assertRaisesRegex(RuntimeError, "Stufenzeitlimit"):
+            await _communicate_with_limits(
+                child, stage_timeout=0.02, deadline=loop.time()+5, stage="eof-hang"
+            )
+        self.assertTrue(child.terminated)
+        self.assertTrue(child.reaped)
+
 class WhisperTimeoutReapingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_timeout_uses_shared_terminate_and_reap_path(self):
         class TimedChild:
