@@ -199,6 +199,11 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             done, _ = await asyncio.wait(
                 readers, timeout=timeout, return_when=asyncio.FIRST_EXCEPTION
             )
+            # Surface the reader's original error (notably output-limit
+            # violations) before treating a pending sibling as a timeout.
+            for task in done:
+                if not task.cancelled() and task.exception() is not None:
+                    task.result()
             if len(done) != len(readers):
                 # A clean EOF on one pipe must not mask a stalled sibling.
                 raise asyncio.TimeoutError
