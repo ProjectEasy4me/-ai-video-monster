@@ -1814,3 +1814,19 @@ class VideoCommandResourceGuardTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                     await _run(command)
         spawn.assert_not_awaited()
+
+
+class VideoAudioContractConsistencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_remove_audio_cannot_claim_audio_is_expected(self):
+        with self.assertRaisesRegex(ValueError, "widerspricht remove_audio"):
+            await render_video(self.source, self.output, remove_audio=True, expected_audio=True)
+
+    async def test_remove_audio_with_explicit_absent_audio_contract_is_valid(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+        async def fake_probe(_path):
+            return {"format":{"duration":"4"},"streams":[{"codec_type":"video","width":1080,"height":1920,"avg_frame_rate":"30/1"}]}
+        with patch("engines.video_engine._run", side_effect=fake_run), patch("engines.video_engine.probe_video", side_effect=fake_probe):
+            result = await render_video(self.source, self.output, remove_audio=True, expected_audio=False)
+        self.assertTrue(result["success"])
