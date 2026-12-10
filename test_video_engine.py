@@ -1729,3 +1729,20 @@ class VideoPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
                 await _run(["ffmpeg", "-version"], timeout=5)
         self.assertTrue(child.terminated)
         self.assertTrue(child.reaped)
+
+
+class VideoCommandResourceGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_argument_count_size_and_total_are_rejected_before_spawn(self):
+        from engines.video_engine import _run
+        spawn = AsyncMock()
+        cases = (
+            (["ffmpeg"] + ["x"] * 512, "512-Argument-Limit"),
+            (["ffmpeg", "x" * (64 * 1024 + 1)], "64-KiB-Limit"),
+            (["ffmpeg"] + ["x" * 60_000] * 5, "Gesamtlimit von 256 KiB"),
+            (["ffmpeg", "\\ud800"], "gültiges UTF-8"),
+        )
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=spawn):
+            for command, message in cases:
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    await _run(command)
+        spawn.assert_not_awaited()
