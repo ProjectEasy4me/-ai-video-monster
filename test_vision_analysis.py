@@ -1148,3 +1148,15 @@ class VisionDecodedMatrixShapeContractTests(unittest.TestCase):
             def __getitem__(self, index):
                 return Matrix()
         self.assertEqual(len(vision_analysis._decode_yolov8(Tensor())), 0)
+
+
+class VisionNMSLabelBoundaryTests(unittest.TestCase):
+    def test_nms_discards_empty_and_oversized_labels(self):
+        valid = {"label":"car","confidence":0.9,"box":[0.1,0.1,0.3,0.3]}
+        empty = {"label":"","confidence":0.99,"box":[0.1,0.1,0.3,0.3]}
+        oversized = {"label":"x"*65,"confidence":0.98,"box":[0.1,0.1,0.3,0.3]}
+        self.assertEqual(vision_analysis._nms([empty, oversized, valid]), [valid])
+
+    def test_nms_accepts_maximum_supported_label_length(self):
+        candidate = {"label":"x"*64,"confidence":0.8,"box":[0.1,0.1,0.3,0.3]}
+        self.assertEqual(len(vision_analysis._nms([candidate])), 1)
