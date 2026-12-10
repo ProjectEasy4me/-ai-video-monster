@@ -234,6 +234,15 @@ class VisionTrackingTests(unittest.TestCase):
                     {"timestamp_seconds": 0.0, "detections": [self._detection(label)]},
                 ])
 
+    def test_tracker_rejects_invalid_optional_confidence(self):
+        for value in (True, float("nan"), float("inf"), -0.01, 1.01, "0.8"):
+            with self.subTest(value=value):
+                sample = {"timestamp_seconds": 0.0, "detections": [
+                    {"label": "car", "box": [0.1, 0.1, 0.3, 0.3], "confidence": value}
+                ]}
+                with self.assertRaisesRegex(ValueError, "Konfidenz"):
+                    _track_detections([sample])
+
     def test_tracker_rejects_malformed_sample_and_timestamp_types(self):
         invalid_samples = [
             None, [], {"detections": []},
