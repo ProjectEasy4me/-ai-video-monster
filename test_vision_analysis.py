@@ -690,6 +690,26 @@ class VisionSceneAggregationTests(unittest.TestCase):
         self.assertGreater(measured["average_track_speed"], 0)
 
     
+    def test_unknown_tracking_status_and_malformed_ids_do_not_inflate_motion(self):
+        segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 5.0}]
+        detections = [
+            {"category": "vehicle", "label": "car", "track_id": "obj-001",
+             "tracking_status": "confirmed-ish", "confidence": 0.95, "speed": 0.9},
+            {"category": "vehicle", "label": "car", "track_id": "",
+             "tracking_status": "matched", "confidence": 0.95, "speed": 0.9},
+            {"category": "vehicle", "label": "car", "track_id": "bad\\ntrack",
+             "tracking_status": "matched", "confidence": 0.95, "speed": 0.9},
+        ]
+        result = vision_analysis._scene_vision_scores(segments, [{
+            "timestamp_seconds": 1.0, "composition_score": 0.8,
+            "detections": detections,
+        }])[1]
+        self.assertEqual(result["uncertain_detections"], 3)
+        self.assertEqual(result["tracking_reliability"], 0.0)
+        self.assertEqual(result["average_track_speed"], 0.0)
+        self.assertEqual(result["tracks"], [])
+
+
     def test_out_of_range_confidence_is_uncertain_and_excluded_from_reliability_and_motion(self):
         segments = [{"index": 1, "start_seconds": 0.0, "end_seconds": 5.0}]
         samples = [{

@@ -343,20 +343,29 @@ def _scene_vision_scores(
                 )
                 if confidence_valid:
                     confidence_values.append(confidence_number)
+                track_id_valid = (
+                    isinstance(track_id, str) and 1 <= len(track_id) <= 64
+                    and track_id.strip() == track_id
+                    and not any(unicodedata.category(char) in {"Cc", "Cf"} for char in track_id)
+                )
+                # Only statuses emitted by the tracker are evidence. Unknown
+                # provider/adaptor values must not silently count as a confirmed
+                # trajectory or contribute motion vectors.
+                status_valid = status in ("new", "matched")
                 uncertain = (
-                    status in ("ambiguous", "capacity")
-                    or not isinstance(track_id, str)
+                    not status_valid
+                    or not track_id_valid
                     or confidence_number is None
                     or confidence_number < 0.55
                     or confidence_number > 1.0
                 )
                 if uncertain:
                     uncertain_count += 1
-                if status == "matched" and isinstance(track_id, str) and not uncertain:
+                if status == "matched" and track_id_valid and not uncertain:
                     matched_count += 1
-                # A nominal match with malformed/low confidence is not evidence:
-                # exclude it from reliability and motion aggregates alike.
-                if uncertain or not isinstance(track_id, str) or status in ("ambiguous", "capacity"):
+                # A nominal match with malformed status/ID or low confidence is
+                # not evidence: exclude it from reliability and motion aggregates.
+                if uncertain or not track_id_valid or not status_valid:
                     continue
                 track_key = (track_id, category, detection["label"])
                 item = tracks.setdefault(track_key, {
