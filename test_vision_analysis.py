@@ -1314,9 +1314,8 @@ class VisionTrackingPreviewTruncationMetadataTests(unittest.TestCase):
 
 
     def test_malformed_later_label_raises_validation_error_not_unicode_typeerror(self):
-        valid = self._detection(box=[0.2, 0.2, 0.5, 0.5])
-        malformed = self._detection(box=[0.201, 0.2, 0.501, 0.5])
-        malformed["label"] = 17
+        valid = {"label": "car", "box": [0.2, 0.2, 0.5, 0.5], "confidence": 0.9}
+        malformed = {"label": 17, "box": [0.201, 0.2, 0.501, 0.5], "confidence": 0.8}
         with self.assertRaisesRegex(ValueError, "ungültige Geometrie"):
             vision_analysis._track_detections([
                 {"timestamp_seconds": 0.0, "detections": [valid, malformed]},
