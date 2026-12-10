@@ -19,6 +19,7 @@ MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
 MAX_JSON_SEGMENTS = 10_000
 MAX_JSON_ENTRIES = 100_000
+MAX_INFERENCE_CHUNKS = 600
 
 
 class _DuplicateJSONKeyError(ValueError):
@@ -185,7 +186,11 @@ def _plan_chunk_starts(
         if next_start <= starts[-1] or next_start >= duration:
             break
         starts.append(next_start)
-    # The preceding window must reach the next window start; shift the tail
+    # The worst permitted configuration (1 s stride over a 10-minute source)
+    # still has a hard, explicit cap on spawned FFmpeg/Whisper subprocesses.
+    if len(starts) > MAX_INFERENCE_CHUNKS:
+        raise ValueError("Chunkplanung überschreitet das Limit von 600 Inferenz-Fenstern.")
+    # The preceding window must reach the next window start; shift the tail must reach the next window start; shift the tail
     # backward if minimum-tail policy would otherwise create an uncovered gap.
     if len(starts) > 1:
         last = starts[-1]
