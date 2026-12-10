@@ -185,7 +185,7 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
     for index, candidate in enumerate(candidates):
         if (not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str)
                 or not candidate["label"].strip() or len(candidate["label"]) > 64
-                or any(unicodedata.category(char) == "Cc" for char in candidate["label"])):
+                or any(unicodedata.category(char) in {"Cc", "Cf"} for char in candidate["label"])):
             continue
         box = candidate.get("box")
         if not isinstance(box, (list, tuple)) or len(box) != 4:
