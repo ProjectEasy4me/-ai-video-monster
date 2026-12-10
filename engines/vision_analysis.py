@@ -54,9 +54,17 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
         raise ValueError("Die Detektions-Konfidenz muss endlich zwischen 0 und 1 liegen.")
     try:
         raw_shape = tuple(output.shape)
-        if any(isinstance(value, bool) or int(value) != value for value in raw_shape):
-            raise ValueError("non-integral tensor dimension")
-        shape = tuple(int(value) for value in raw_shape)
+        if len(raw_shape) != 3 or len(raw_shape) > 3:
+            raise ValueError("unexpected tensor rank")
+        shape_values = []
+        for value in raw_shape:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError("invalid tensor dimension type")
+            numeric = float(value)
+            if not math.isfinite(numeric) or not numeric.is_integer() or numeric <= 0:
+                raise ValueError("invalid tensor dimension")
+            shape_values.append(int(numeric))
+        shape = tuple(shape_values)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError("Das lokale Modell lieferte keinen gültigen Tensor.") from exc
     if len(shape) == 3 and shape[0] == 1 and shape[1] == 84:
