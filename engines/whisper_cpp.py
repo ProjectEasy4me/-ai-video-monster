@@ -56,8 +56,14 @@ async def _communicate_with_limits(
     try:
         stdout_reader, stderr_reader = getattr(process, "stdout", None), getattr(process, "stderr", None)
         if stdout_reader is None or stderr_reader is None:
-            # Test adapters and legacy process wrappers may expose communicate only.
-            return await asyncio.wait_for(process.communicate(), timeout=effective)
+            # Compatibility adapters may not expose StreamReaders, but must
+            # still honor the same post-communication output ceilings.
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=effective)
+            if len(stdout) > 16 * 1024**2:
+                raise RuntimeError("whisper.cpp stdout überschreitet das 16-MiB-Limit.")
+            if len(stderr) > 8 * 1024**2:
+                raise RuntimeError("whisper.cpp stderr überschreitet das 8-MiB-Limit.")
+            return stdout, stderr
         readers = [asyncio.create_task(read_bounded(stdout_reader, 16 * 1024**2, "stdout")),
                    asyncio.create_task(read_bounded(stderr_reader, 8 * 1024**2, "stderr"))]
         done, _ = await asyncio.wait(readers, timeout=effective, return_when=asyncio.FIRST_EXCEPTION)
