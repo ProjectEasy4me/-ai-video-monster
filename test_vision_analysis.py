@@ -203,18 +203,13 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(next_detection["tracking_status"], "matched")
         self.assertEqual(next_detection["track_id"], "obj-001")
 
-    def test_duplicate_suppression_handles_overflowing_confidence(self):
-        strongest = self._detection(box=[0.2, 0.2, 0.5, 0.5])
-        strongest["confidence"] = 0.91
+    def test_tracker_rejects_overflowing_confidence(self):
         malformed = self._detection(box=[0.201, 0.2, 0.501, 0.5])
         malformed["confidence"] = 10 ** 1000
-        result = vision_analysis._track_detections([
-            {"timestamp_seconds": 0.0, "detections": [strongest, malformed]},
-        ])
-        detections = result[0]["detections"]
-        self.assertEqual(detections[0]["tracking_status"], "new")
-        self.assertEqual(detections[1]["tracking_status"], "duplicate_suppressed")
-        self.assertEqual(detections[0]["track_id"], "obj-001")
+        with self.assertRaisesRegex(ValueError, "Konfidenz"):
+            vision_analysis._track_detections([
+                {"timestamp_seconds": 0.0, "detections": [malformed]},
+            ])
 
     def test_keeps_temporary_id_for_same_object_between_samples(self):
         samples = [
