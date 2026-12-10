@@ -149,6 +149,15 @@ class ChunkPlannerRegressionTests(unittest.TestCase):
                 self.assertLessEqual(duration - starts[-1], 120.0)
                 self.assertGreaterEqual(duration - starts[-1], min(15.0, duration) - 1e-9)
 
+    def test_chunk_planner_caps_worst_case_subprocess_fanout_at_600(self):
+        from engines.whisper_cpp import _plan_chunk_starts, MAX_INFERENCE_CHUNKS
+        starts = _plan_chunk_starts(
+            600, window_seconds=1, overlap_seconds=0, minimum_final_window=1
+        )
+        self.assertEqual(len(starts), MAX_INFERENCE_CHUNKS)
+        self.assertEqual(starts[-1], 599.0)
+        self.assertTrue(all(right - left == 1 for left, right in zip(starts, starts[1:])))
+
     def test_chunk_planner_rejects_nonfinite_and_invalid_overlap_parameters(self):
         from engines.whisper_cpp import _plan_chunk_starts
         for duration in (float("nan"), float("inf"), 0, -1):
