@@ -524,7 +524,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                         candidate = math.nan
                     if math.isfinite(candidate) and 0 <= candidate <= 1:
                         confidence = candidate
-                server_words.append(RecognizedWord(text.strip(), start_seconds, end_seconds, confidence))
+                server_words.append(RecognizedWord(unicodedata.normalize("NFC", text.strip()), start_seconds, end_seconds, confidence))
                 if len(server_words) > 500:
                     raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
         if not server_words:
@@ -557,7 +557,7 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
 
     def flush() -> None:
         nonlocal current_text, current_start, current_end, current_probabilities, current_confidence_token_count
-        text = current_text.strip()
+        text = unicodedata.normalize("NFC", current_text.strip())
         if text and current_start is not None and current_end > current_start:
             probability = (sum(value * weight for value, weight in current_probabilities)
                            / sum(weight for _value, weight in current_probabilities)
