@@ -752,6 +752,24 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
         reports.append({"cut_seconds":round(float(cut),3),"candidate_count":len(suggestions),"candidates":suggestions[:MAX_DETECTIONS],"warning":"Visuelle Ähnlichkeit beweist keine Identität."})
     return reports
 
+def _finite_box_values(box: Any) -> tuple[float, float, float, float] | None:
+    """Convert box coordinates safely; huge Python integers must not leak OverflowError."""
+    if not isinstance(box, list) or len(box) != 4:
+        return None
+    values: list[float] = []
+    for value in box:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            numeric = float(value)
+        except (OverflowError, TypeError, ValueError):
+            return None
+        if not math.isfinite(numeric):
+            return None
+        values.append(numeric)
+    return tuple(values)
+
+
 def _track_detections(
     samples: list[dict[str, Any]],
     scene_changes: list[float] | None = None,
@@ -840,10 +858,10 @@ def _track_detections(
                 if (not math.isfinite(first_confidence)
                         or not 0.0 <= first_confidence <= 1.0):
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
-            first_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
-                               and math.isfinite(v) for v in first_box)
-                           and 0 <= first_box[0] < first_box[2] <= 1
-                           and 0 <= first_box[1] < first_box[3] <= 1)
+            first_values = _finite_box_values(first_box)
+            first_valid = (first_values is not None
+                           and 0 <= first_values[0] < first_values[2] <= 1
+                           and 0 <= first_values[1] < first_values[3] <= 1)
             for second_index in range(first_index + 1, len(detections)):
                 second = detections[second_index]
                 if (not first_valid or not isinstance(second, dict)
@@ -851,10 +869,10 @@ def _track_detections(
                         or not isinstance(second.get("box"), list) or len(second["box"]) != 4):
                     continue
                 second_box = second["box"]
-                second_valid = (all(not isinstance(v, bool) and isinstance(v, (int, float))
-                                    and math.isfinite(v) for v in second_box)
-                                and 0 <= second_box[0] < second_box[2] <= 1
-                                and 0 <= second_box[1] < second_box[3] <= 1)
+                second_values = _finite_box_values(second_box)
+                second_valid = (second_values is not None
+                                and 0 <= second_values[0] < second_values[2] <= 1
+                                and 0 <= second_values[1] < second_values[3] <= 1)
                 if second_valid and _iou({"box": first_box}, {"box": second_box}) >= 0.92:
                     first_conf = first.get("confidence", 0.0)
                     second_conf = second.get("confidence", 0.0)
@@ -896,9 +914,10 @@ def _track_detections(
                         or not 0.0 <= confidence_value <= 1.0):
                     raise ValueError("Tracking-Konfidenz muss endlich zwischen 0 und 1 liegen.")
             box = detection["box"]
-            if any(isinstance(v, bool) or not isinstance(v, (int, float))
-                   or not math.isfinite(v) for v in box):
+            box_values = _finite_box_values(box)
+            if box_values is None:
                 raise ValueError("Eine Tracking-Box enthält ungültige Koordinaten.")
+            box = list(box_values)
             if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
                 raise ValueError("Eine Tracking-Box liegt außerhalb des Bildes.")
             if detection_index in duplicate_indices:
