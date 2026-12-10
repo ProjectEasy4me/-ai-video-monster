@@ -4,6 +4,7 @@ import asyncio
 import math
 import os
 import stat
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -184,7 +185,7 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
     for index, candidate in enumerate(candidates):
         if (not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str)
                 or not candidate["label"].strip() or len(candidate["label"]) > 64
-                or any(ord(char) < 32 or ord(char) == 127 for char in candidate["label"])):
+                or any(unicodedata.category(char) == "Cc" for char in candidate["label"])):
             continue
         box = candidate.get("box")
         if not isinstance(box, (list, tuple)) or len(box) != 4:
