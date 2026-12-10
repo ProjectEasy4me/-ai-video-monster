@@ -28,12 +28,27 @@ _VISUAL_VALUE = re.compile(r"lavfi\.signalstats\.(YAVG|SATAVG|YDIF)=([-+0-9.eE]+
 
 
 def _parse_scene_timestamps(log: str, duration: float, limit: int) -> list[float]:
-    """Extract unique, in-range timestamps emitted by FFmpeg showinfo."""
+    """Extract bounded, strictly increasing timestamps emitted by FFmpeg showinfo."""
+    if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or isinstance(limit, bool) or not isinstance(limit, int)
+            or not 1 <= limit <= MAX_SCENES):
+        raise ValueError("Ungültige Grenzen für die Szenen-Zeitstempel.")
+    try:
+        duration_value = float(duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die Szenen-Dauer muss endlich und positiv sein.") from exc
+    if not math.isfinite(duration_value) or duration_value <= 0:
+        raise ValueError("Die Szenen-Dauer muss endlich und positiv sein.")
+    if not isinstance(log, str):
+        raise ValueError("FFmpeg showinfo muss als Text vorliegen.")
     timestamps: list[float] = []
     previous = -1.0
     for match in _TIMESTAMP.finditer(log):
-        timestamp = float(match.group(1))
-        if not math.isfinite(timestamp) or not 0 <= timestamp < duration:
+        try:
+            timestamp = float(match.group(1))
+        except (OverflowError, TypeError, ValueError):
+            continue
+        if not math.isfinite(timestamp) or not 0 <= timestamp < duration_value:
             continue
         if timestamp <= previous + 1e-6:
             continue
