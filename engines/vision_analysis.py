@@ -585,10 +585,16 @@ def _tracking_preview(
         item["net_displacement"] = round(displacement, 4)
         item["trajectory_straightness"] = round(straightness, 3)
         item["trajectory_pattern"] = "stationary" if path_length < 0.01 else ("linear" if straightness >= 0.85 else "curving")
+    visible_tracks = sorted(
+        tracks.values(),
+        key=lambda x: (x["scene_index"], x["track_id"], x["category"], x["label"]),
+    )[:MAX_TRACKS]
     return {"scope": "temporary_within_scene_only",
             "identity_warning": "Temporäre geometrische Track-IDs; keine bestätigte Objekt- oder Personenidentität.",
             "frame_count": len(frames), "track_count": len(tracks),
-            "frames": frames, "tracks": sorted(tracks.values(), key=lambda x: (x["scene_index"], x["track_id"], x["category"], x["label"]))[:MAX_TRACKS]}
+            "returned_track_count": len(visible_tracks),
+            "tracks_truncated": len(tracks) > len(visible_tracks),
+            "frames": frames, "tracks": visible_tracks}
 
 
 # Tracking is deliberately conservative: IDs are temporary within one scene/video.
