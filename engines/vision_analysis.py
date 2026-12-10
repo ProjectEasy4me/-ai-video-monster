@@ -182,7 +182,8 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
         raise ValueError("NMS überschreitet das Limit von 10.000 Rohkandidaten.")
     validated: list[tuple[int, dict[str, Any]]] = []
     for index, candidate in enumerate(candidates):
-        if not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str):
+        if (not isinstance(candidate, dict) or not isinstance(candidate.get("label"), str)
+                or not candidate["label"] or len(candidate["label"]) > 64):
             continue
         box = candidate.get("box")
         if not isinstance(box, (list, tuple)) or len(box) != 4:
