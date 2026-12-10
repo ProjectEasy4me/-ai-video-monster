@@ -66,7 +66,9 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
             shape_values.append(int(numeric))
         shape = tuple(shape_values)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("Das lokale Modell lieferte keinen gültigen Tensor.") from exc
+        raise ValueError(
+            "Das lokale Modell lieferte keinen gültigen Tensor mit YOLOv8-COCO-80-Dimensionen."
+        ) from exc
     if len(shape) == 3 and shape[0] == 1 and shape[1] == 84:
         matrix = output[0].T
     elif len(shape) == 3 and shape[0] == 1 and shape[2] == 84:
