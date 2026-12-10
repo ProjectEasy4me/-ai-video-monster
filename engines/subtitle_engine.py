@@ -332,7 +332,7 @@ def parse_vtt(source: str | bytes, *, max_bytes: int = MAX_VTT_BYTES) -> list[Cu
     previous_end = -1
     for block in blocks:
         raw = block.strip()
-        if not raw or raw.startswith(("NOTE", "STYLE", "REGION")):
+        if not raw or re.match(r"^(?:NOTE|STYLE|REGION)(?:[ \t]|$)", raw):
             continue
         rows = raw.split("\n")
         timing_index = next((i for i, row in enumerate(rows[:2]) if "-->" in row), -1)
