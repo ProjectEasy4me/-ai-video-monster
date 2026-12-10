@@ -362,7 +362,7 @@ async def _verify_render_decode(path: str | Path) -> None:
         "-xerror",
         "-err_detect", "explode",
         "-i", str(source),
-        "-map", "0:v:0",
+        "-map", "0:V:0",
         "-map", "0:a?",
         "-f", "null",
         "-",
