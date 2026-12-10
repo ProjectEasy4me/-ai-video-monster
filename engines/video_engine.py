@@ -400,8 +400,10 @@ def _build_command(
         command.extend(["-t", f"{trim_duration_seconds:.3f}".rstrip("0").rstrip(".")])
     command.extend(["-i", str(source)])
 
+    # Uppercase V excludes attached-picture streams (e.g. MP4 cover art),
+    # which FFmpeg's lowercase v selector may otherwise choose as the first video.
     command.extend([
-        "-map", "0:v:0",
+        "-map", "0:V:0",
         "-vf", ",".join(filters),
     ])
 
