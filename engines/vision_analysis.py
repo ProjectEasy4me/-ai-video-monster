@@ -880,9 +880,14 @@ def _track_detections(
                            and 0 <= first_values[1] < first_values[3] <= 1)
             for second_index in range(first_index + 1, len(detections)):
                 second = detections[second_index]
+                second_label = second.get("label") if isinstance(second, dict) else None
                 if (not first_valid or not isinstance(second, dict)
-                        or _canonical_track_label(first["label"]) != _canonical_track_label(second.get("label", ""))
-                        or not isinstance(second.get("box"), list) or len(second["box"]) != 4):
+                        or not isinstance(second_label, str) or not second_label
+                        or len(second_label) > 64
+                        or _canonical_track_label(first["label"]) != _canonical_track_label(second_label)
+                        or not isinstance(second.get("box"), list) or len(second.get("box")) != 4):
+                    # Let the authoritative per-detection validation below
+                    # report malformed later rows without crashing label normalization.
                     continue
                 second_box = second["box"]
                 second_values = _finite_box_values(second_box)
