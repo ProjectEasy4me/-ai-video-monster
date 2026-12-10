@@ -332,7 +332,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
                     sample_rate = int(raw_sample_rate)
                     if str(sample_rate) != str(raw_sample_rate) or sample_rate <= 0:
                         raise ValueError("invalid sample rate")
-                except (TypeError, ValueError) as exc:
+                except (OverflowError, TypeError, ValueError) as exc:
                     raise RuntimeError("FFprobe-Audio-Samplerate ist ungültig") from exc
             if "channels" in stream and (
                 type(stream["channels"]) is not int or stream["channels"] <= 0
@@ -835,7 +835,7 @@ async def render_video(
                             sample_rate = int(raw_sample_rate)
                             if str(sample_rate) != str(raw_sample_rate) or sample_rate <= 0:
                                 raise ValueError("invalid sample rate")
-                        except (TypeError, ValueError) as exc:
+                        except (OverflowError, TypeError, ValueError) as exc:
                             raise RuntimeError("Ungültige Samplerate der Audio-Ausgabespur") from exc
                         if sample_rate != 48000:
                             raise RuntimeError(
