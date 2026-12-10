@@ -1914,3 +1914,25 @@ class VideoSinglePipeStallTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "Rendering-Zeitlimit"):
                 await _run(["ffmpeg", "-version"], timeout=0.02)
         self.assertTrue(child.reaped)
+
+
+class VideoReaderFailurePrecedenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stdout_limit_is_not_misreported_as_sibling_pipe_timeout(self):
+        class OverflowReader:
+            def __init__(self): self.total = 0
+            async def read(self, size):
+                self.total += size
+                return b"x" * size if self.total <= 16 * 1024**2 else b"x"
+        class BlockedReader:
+            async def read(self, _size): await asyncio.Event().wait()
+        class Child:
+            returncode = None
+            stdout = OverflowReader()
+            stderr = BlockedReader()
+            def terminate(self): self.returncode = -15
+            def kill(self): self.returncode = -9
+            async def wait(self): return self.returncode
+        child = Child()
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(RuntimeError, "stdout überschreitet"):
+                await _run(["ffmpeg", "-version"], timeout=2)
