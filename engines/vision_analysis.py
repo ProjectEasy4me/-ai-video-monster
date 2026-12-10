@@ -650,8 +650,29 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
             # Filter malformed rows before applying the cap: otherwise an
             # adversarial/buggy detector can crowd valid detections out of the
             # bounded window simply by placing junk first.
-            left=[item for item in raw_left if isinstance(item,dict)] if isinstance(raw_left,list) else []
-            right=[item for item in raw_right if isinstance(item,dict)] if isinstance(raw_right,list) else []
+            def usable_detection(item: Any) -> bool:
+                if not isinstance(item, dict):
+                    return False
+                label, track_id, box = item.get("label"), item.get("track_id"), item.get("box")
+                if (not isinstance(label, str) or not label.strip()
+                        or not isinstance(track_id, str) or not track_id.strip()
+                        or not isinstance(box, list) or len(box) != 4):
+                    return False
+                values = []
+                for value in box:
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        return False
+                    try:
+                        value = float(value)
+                    except (OverflowError, TypeError, ValueError):
+                        return False
+                    if not math.isfinite(value):
+                        return False
+                    values.append(value)
+                return 0 <= values[0] < values[2] <= 1 and 0 <= values[1] < values[3] <= 1
+
+            left=[item for item in raw_left if usable_detection(item)] if isinstance(raw_left,list) else []
+            right=[item for item in raw_right if usable_detection(item)] if isinstance(raw_right,list) else []
             left=left[:MAX_DETECTIONS]
             right=right[:MAX_DETECTIONS]
             pairs=[]
