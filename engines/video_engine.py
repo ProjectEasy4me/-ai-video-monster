@@ -20,6 +20,9 @@ FFPROBE = "ffprobe"
 # Bound captured native-tool output before handing it to JSON parsers or callers.
 MAX_PROCESS_STDOUT_BYTES = 16 * 1024 * 1024
 MAX_PROCESS_STDERR_BYTES = 8 * 1024 * 1024
+MAX_COMMAND_ARGUMENTS = 512
+MAX_COMMAND_ARGUMENT_BYTES = 64 * 1024
+MAX_COMMAND_TOTAL_BYTES = 256 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +130,16 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
             or any(not isinstance(argument, str) or not argument or "\x00" in argument
                    for argument in command)):
         raise ValueError("FFmpeg-Prozessargumente müssen eine nichtleere Stringliste ohne NUL sein")
+    if len(command) > MAX_COMMAND_ARGUMENTS:
+        raise ValueError("FFmpeg-Prozessargumente überschreiten das 512-Argument-Limit")
+    try:
+        argument_sizes = [len(argument.encode("utf-8")) for argument in command]
+    except UnicodeEncodeError as exc:
+        raise ValueError("FFmpeg-Prozessargumente müssen gültiges UTF-8 enthalten") from exc
+    if any(size > MAX_COMMAND_ARGUMENT_BYTES for size in argument_sizes):
+        raise ValueError("Ein FFmpeg-Prozessargument überschreitet das 64-KiB-Limit")
+    if sum(argument_sizes) > MAX_COMMAND_TOTAL_BYTES:
+        raise ValueError("FFmpeg-Prozessargumente überschreiten das Gesamtlimit von 256 KiB")
     process = await asyncio.create_subprocess_exec(
         *command,
         stdout=asyncio.subprocess.PIPE,
