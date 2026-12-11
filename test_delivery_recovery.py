@@ -118,6 +118,46 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertIsNone(job["delivery_heartbeat_at"])
         self.assertIn("manuelle Prüfung", job["delivery_error"])
 
+
+    def test_lock_delayed_heartbeat_uses_timestamp_after_lock_acquisition(self):
+        import contextlib
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+
+        job_id = self._claim_delivery()
+        entered = threading.Event()
+        release = threading.Event()
+        clock = {"now": 1000.0}
+        original_transaction = database.transaction
+
+        @contextlib.contextmanager
+        def delayed_transaction():
+            entered.set()
+            self.assertTrue(release.wait(timeout=10))
+            with original_transaction() as connection:
+                yield connection
+
+        with patch("engines.database.transaction", delayed_transaction), patch(
+            "engines.database.time.time", side_effect=lambda: clock["now"]
+        ):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                heartbeat = pool.submit(
+                    database.heartbeat_delivery, job_id, self.lease_owner
+                )
+                self.assertTrue(entered.wait(timeout=10))
+                # Model a writer lock queue lasting longer than the stale
+                # cutoff, then allow the heartbeat to acquire its transaction.
+                clock["now"] = 2000.0
+                release.set()
+                heartbeat.result(timeout=10)
+
+        self.assertEqual(database.recover_stale_deliveries(120), 0)
+        current = database.get_job(job_id)
+        self.assertEqual(current["delivery_status"], "sending")
+        self.assertEqual(current["delivery_worker_id"], self.lease_owner)
+        self.assertEqual(current["delivery_heartbeat_at"], 2000.0)
+
     def test_fresh_delivery_is_not_recovered(self):
         job_id = self._claim_delivery()
 

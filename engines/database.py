@@ -842,8 +842,10 @@ def heartbeat_delivery(job_id, worker_id):
     """Aktualisiert den Heartbeat eines Versand-Workers."""
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
-    now = time.time()
     with transaction() as db:
+        # Timestamp only after acquiring SQLite's write lock. Capturing it
+        # before BEGIN can make a lock-delayed heartbeat stale immediately.
+        now = time.time()
         result = db.execute(
             "UPDATE jobs SET delivery_heartbeat_at=?, updated_at=? "
             "WHERE id=? AND delivery_status='sending' "
@@ -860,10 +862,11 @@ def recover_stale_deliveries(timeout_seconds: int = 120):
     """Markiert verwaiste Uploads als unklar statt sie blind erneut zu senden."""
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise ValueError("Timeout muss eine positive ganze Zahl sein")
-    now = time.time()
-    cutoff = now - timeout_seconds
-
     with transaction() as db:
+        # Compute the cutoff after lock acquisition so queued recovery cannot
+        # act on a stale pre-lock snapshot of wall-clock time.
+        now = time.time()
+        cutoff = now - timeout_seconds
         result = db.execute(
             "UPDATE jobs SET delivery_status='failed', next_delivery_at=NULL, "
             "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
