@@ -512,7 +512,10 @@ async def render_video(
             raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
 
     source = raw_source.resolve()
-    output = raw_output.resolve()
+    # Resolve only the parent directory, never the leaf: a concurrent symlink
+    # swap at the output name must be replaced as a directory entry, not followed
+    # to an attacker-selected target.
+    output = raw_output.parent.resolve() / raw_output.name
 
     if source == output:
         raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein")

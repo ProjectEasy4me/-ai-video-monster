@@ -221,6 +221,48 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 await probe_video(link)
             run.assert_not_awaited()
 
+    async def test_output_leaf_symlink_swap_during_lstat_never_overwrites_target(self):
+        import os
+        import stat
+
+        victim = Path(self.temp_dir.name) / "victim.mp4"
+        victim.write_bytes(b"must-survive")
+        self.output.write_bytes(b"prior-output")
+        original_lstat = Path.lstat
+        swapped = {"done": False}
+
+        def racing_lstat(path, *args, **kwargs):
+            result = original_lstat(path, *args, **kwargs)
+            if path == self.output and not swapped["done"] and stat.S_ISREG(result.st_mode):
+                swapped["done"] = True
+                self.output.unlink()
+                self.output.symlink_to(victim)
+            return result
+
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"rendered-video" * 256)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "4"},
+                "streams": [{
+                    "codec_type": "video", "width": 1080, "height": 1920,
+                    "avg_frame_rate": "30/1", "duration": "4",
+                }],
+            }
+
+        with patch.object(Path, "lstat", racing_lstat), patch(
+            "engines.video_engine._run", side_effect=fake_run
+        ), patch("engines.video_engine.probe_video", side_effect=fake_probe):
+            result = await render_video(self.source, self.output)
+
+        self.assertTrue(swapped["done"])
+        self.assertTrue(result["success"])
+        self.assertEqual(victim.read_bytes(), b"must-survive")
+        self.assertFalse(self.output.is_symlink())
+        self.assertTrue(self.output.is_file())
+
     async def test_render_uses_unique_temporary_output_paths(self):
         paths = []
 
