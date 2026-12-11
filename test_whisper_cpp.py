@@ -991,3 +991,32 @@ class WhisperCliServerDifferentialFixtures(unittest.TestCase):
         for payload in payloads:
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 parse_whisper_cpp_full_json(json.dumps(payload), "de")
+
+
+class WhisperNestedMalformedAndUnicodeDifferentialTests(unittest.TestCase):
+    def test_deeply_nested_malformed_server_json_fails_as_controlled_value_error(self):
+        payload = '{"segments":' + ("[" * 1200) + '{"words":[]}' + ("]" * 1200) + "}"
+        with self.assertRaisesRegex(ValueError, "gültiges JSON"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_duplicate_keys_nested_in_server_word_object_are_rejected(self):
+        payload = '{"segments":[{"start":0,"end":1,"words":[{"word":"a","start":0.1,"start":0.2,"end":0.3}]}]}'
+        with self.assertRaisesRegex(ValueError, "doppelte Objekt-Schlüssel"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_cli_and_server_unicode_composed_and_decomposed_forms_are_equivalent(self):
+        cli = {"transcription":[{"tokens":[
+            {"text":" Cafe\\u0301", "offsets":{"from":100,"to":450}},
+            {"text":" 東京", "offsets":{"from":500,"to":900}},
+        ]}]}
+        server = {"language":"fr", "segments":[{"start":0.0,"end":1.0,"words":[
+            {"word":"Café","start":0.1,"end":0.45},
+            {"word":"東京","start":0.5,"end":0.9},
+        ]}]}
+        cli_result = parse_whisper_cpp_full_json(json.dumps(cli, ensure_ascii=False), "fr")
+        server_result = parse_whisper_cpp_full_json(json.dumps(server, ensure_ascii=False), "en")
+        self.assertEqual([word.text for word in cli_result.words], [word.text for word in server_result.words])
+        self.assertEqual([word.text for word in cli_result.words], ["Café", "東京"])
+        self.assertEqual([(word.start_seconds, word.end_seconds) for word in cli_result.words],
+                         [(word.start_seconds, word.end_seconds) for word in server_result.words])
+        self.assertEqual(cli_result.language, server_result.language)

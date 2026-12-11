@@ -757,3 +757,54 @@ def _claim_delivery_after_barrier(db_path, worker_id, barrier, result_queue):
     barrier.wait(timeout=20)
     claimed = database.claim_next_delivery(worker_id)
     result_queue.put(None if claimed is None else claimed["id"])
+
+
+class SQLiteCrashRollbackAndCancelClaimRaceTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "rollback-race.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_baseexception_inside_transaction_rolls_back_before_connection_close(self):
+        job_id = database.create_job(12001, "transaction rollback sentinel")
+        class SimulatedProcessCrash(BaseException):
+            pass
+        with self.assertRaises(SimulatedProcessCrash):
+            with database.transaction() as connection:
+                connection.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
+                raise SimulatedProcessCrash()
+        self.assertEqual(database.get_job(job_id)["status"], "queued")
+
+    def test_cancel_and_claim_race_has_one_serializable_winner(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        for iteration in range(20):
+            job_id = database.create_job(12002, f"cancel-claim race {iteration}")
+            barrier = threading.Barrier(2)
+            def cancel():
+                barrier.wait(timeout=10)
+                return database.cancel_job(job_id, 12002)
+            def claim():
+                barrier.wait(timeout=10)
+                return database.claim_next_job(f"race-worker-{iteration}")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                cancelled_future = pool.submit(cancel)
+                claimed_future = pool.submit(claim)
+                cancelled = cancelled_future.result(timeout=20)
+                claimed = claimed_future.result(timeout=20)
+            state = database.get_job(job_id)
+            if cancelled:
+                self.assertIsNone(claimed)
+                self.assertEqual(state["status"], "cancelled")
+                self.assertIsNone(state["worker_id"])
+            else:
+                self.assertFalse(cancelled)
+                self.assertIsNotNone(claimed)
+                self.assertEqual(claimed["id"], job_id)
+                self.assertEqual(state["status"], "processing")
+                self.assertEqual(state["worker_id"], claimed["worker_id"])
