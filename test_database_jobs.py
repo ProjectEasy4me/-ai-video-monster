@@ -827,7 +827,7 @@ class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
         import time
         job_id = database.create_job(13001, "Crash recovery sentinel")
         marker = Path(self.temp_dir.name) / "writer-ready"
-        script = "\\n".join((
+        script = chr(10).join((
             "import pathlib,sqlite3,sys,time",
             "conn=sqlite3.connect(sys.argv[1],timeout=5)",
             "conn.execute('BEGIN IMMEDIATE')",
