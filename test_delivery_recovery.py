@@ -128,7 +128,8 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         job_id = self._claim_delivery()
         entered = threading.Event()
         release = threading.Event()
-        clock = {"now": 1000.0}
+        base_time = time.time()
+        clock = {"now": base_time}
         original_transaction = database.transaction
 
         @contextlib.contextmanager
@@ -148,15 +149,16 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 self.assertTrue(entered.wait(timeout=10))
                 # Model a writer lock queue lasting longer than the stale
                 # cutoff, then allow the heartbeat to acquire its transaction.
-                clock["now"] = 2000.0
+                clock["now"] = base_time + 200.0
                 release.set()
                 heartbeat.result(timeout=10)
 
-        self.assertEqual(database.recover_stale_deliveries(120), 0)
+        with patch("engines.database.time.time", side_effect=lambda: clock["now"]):
+            self.assertEqual(database.recover_stale_deliveries(120), 0)
         current = database.get_job(job_id)
         self.assertEqual(current["delivery_status"], "sending")
         self.assertEqual(current["delivery_worker_id"], self.lease_owner)
-        self.assertEqual(current["delivery_heartbeat_at"], 2000.0)
+        self.assertEqual(current["delivery_heartbeat_at"], base_time + 200.0)
 
     def test_fresh_delivery_is_not_recovered(self):
         job_id = self._claim_delivery()
