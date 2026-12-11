@@ -684,6 +684,47 @@ def _claim_after_barrier(db_path, worker_id, barrier, result_queue):
 
 
 class MultiprocessClaimStressTests(unittest.TestCase):
+    def test_simultaneous_processes_claim_distinct_delivery_leases_without_duplicates(self):
+        import multiprocessing
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("Linux fork context unavailable")
+        ctx = multiprocessing.get_context("fork")
+        with tempfile.TemporaryDirectory() as temp:
+            original = database.DB_PATH
+            database.DB_PATH = Path(temp) / "delivery-claims.sqlite3"
+            try:
+                database.initialize()
+                count = 8
+                expected = set()
+                for i in range(count):
+                    job_id = database.create_job(9100 + i, f"delivery-race-{i}")
+                    database.claim_next_job(f"render-{i}")
+                    output = Path(temp) / f"race-{i}.mp4"
+                    output.write_bytes(b"fixture")
+                    database.complete_job_and_queue_delivery(
+                        job_id, f"render-{i}", str(output)
+                    )
+                    expected.add(job_id)
+                barrier, queue = ctx.Barrier(count), ctx.Queue()
+                processes = [
+                    ctx.Process(target=_claim_delivery_after_barrier,
+                        args=(str(database.DB_PATH), f"delivery-claim-{i}", barrier, queue))
+                    for i in range(count)
+                ]
+                for process in processes:
+                    process.start()
+                claimed = [queue.get(timeout=40) for _ in processes]
+                for process in processes:
+                    process.join(timeout=40)
+                    self.assertEqual(process.exitcode, 0)
+                self.assertEqual(len(claimed), count)
+                self.assertEqual(len(set(claimed)), count)
+                self.assertEqual(set(claimed), expected)
+                leases = [database.get_job(job_id)["delivery_worker_id"] for job_id in claimed]
+                self.assertEqual(len(set(leases)), count)
+            finally:
+                database.DB_PATH = original
+
     def test_simultaneous_processes_claim_distinct_jobs_without_duplicates(self):
         import multiprocessing
         if "fork" not in multiprocessing.get_all_start_methods():
@@ -709,3 +750,10 @@ class MultiprocessClaimStressTests(unittest.TestCase):
                 self.assertEqual(set(claimed), expected)
             finally:
                 database.DB_PATH = original
+
+
+def _claim_delivery_after_barrier(db_path, worker_id, barrier, result_queue):
+    database.DB_PATH = Path(db_path)
+    barrier.wait(timeout=20)
+    claimed = database.claim_next_delivery(worker_id)
+    result_queue.put(None if claimed is None else claimed["id"])
