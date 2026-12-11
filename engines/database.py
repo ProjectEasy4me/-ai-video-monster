@@ -746,6 +746,10 @@ def claim_next_delivery(worker_id: str):
         if row is None:
             return None
 
+        # Fence each claim, not merely each worker process: after stale recovery
+        # and an explicit retry, a late coroutine from the prior attempt must not
+        # be able to finish or mutate the new lease from the same process.
+        lease_owner = f"{worker_id}:{uuid.uuid4().hex}"
         result = db.execute("""
             UPDATE jobs
             SET delivery_status = 'sending',
@@ -755,7 +759,7 @@ def claim_next_delivery(worker_id: str):
                 updated_at = ?
             WHERE id = ?
               AND delivery_status = 'pending'
-        """, (worker_id, now, now, row["id"]))
+        """, (lease_owner, now, now, row["id"]))
 
         if result.rowcount != 1:
             return None

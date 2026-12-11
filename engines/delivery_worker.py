@@ -138,8 +138,9 @@ class DeliveryWorker:
 
     async def _deliver(self, job: dict):
         job_id = job["id"]
+        lease_owner = job["delivery_worker_id"]
         heartbeat = asyncio.create_task(
-            self._heartbeat_loop(job_id)
+            self._heartbeat_loop(job_id, lease_owner)
         )
         sent = False
         send_started = False
@@ -158,7 +159,7 @@ class DeliveryWorker:
             await self.sender(job)
             sent = True
 
-            database.finish_delivery(job_id, self.worker_id)
+            database.finish_delivery(job_id, lease_owner)
             logger.info("Video versendet: %s", job_id)
 
             # Das Original bleibt bis zur sieben Tage spaeteren
@@ -169,7 +170,7 @@ class DeliveryWorker:
                 try:
                     database.fail_delivery(
                         job_id,
-                        self.worker_id,
+                        lease_owner,
                         (
                             "Versandstatus nach Abbruch unklar; "
                             "manuelle Prüfung vor erneutem Senden erforderlich"
@@ -195,7 +196,7 @@ class DeliveryWorker:
                         # blindly retry this ambiguous outcome: it can duplicate.
                         database.fail_delivery(
                             job_id,
-                            self.worker_id,
+                            lease_owner,
                             (
                                 f"{type(exc).__name__}: Versandantwort unklar; "
                                 "manuelle Prüfung vor erneutem Senden erforderlich"
@@ -206,7 +207,7 @@ class DeliveryWorker:
                     else:
                         database.fail_delivery(
                             job_id,
-                            self.worker_id,
+                            lease_owner,
                             f"{type(exc).__name__}: {exc}",
                             _delivery_retry_delay(job.get("delivery_attempts", 1)),
                             retry_on_error=not isinstance(exc, PermanentDeliveryError),
@@ -219,7 +220,7 @@ class DeliveryWorker:
                 try:
                     database.fail_delivery(
                         job_id,
-                        self.worker_id,
+                        lease_owner,
                         (
                             "Telegram-Versand wurde gestartet und war "
                             "erfolgreich, aber der Abschluss konnte nicht "
@@ -251,13 +252,13 @@ class DeliveryWorker:
             except asyncio.CancelledError:
                 pass
 
-    async def _heartbeat_loop(self, job_id: str):
+    async def _heartbeat_loop(self, job_id: str, lease_owner: str):
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
             try:
                 database.heartbeat_delivery(
                     job_id,
-                    self.worker_id,
+                    lease_owner,
                 )
             except database.WorkerOwnershipError:
                 logger.warning(

@@ -55,6 +55,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         )
         claimed = database.claim_next_delivery("old-delivery-worker")
         self.assertEqual(claimed["delivery_status"], "sending")
+        self.lease_owner = claimed["delivery_worker_id"]
         return job_id
 
     def test_queue_delivery_cannot_reset_pending_retry_attempts(self):
@@ -158,7 +159,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     database.queue_delivery(job_id)
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, "old-delivery-worker", "temporary"
+                        job_id, self.lease_owner, "temporary"
                     )
 
     def test_fail_delivery_rejects_non_string_errors(self):
@@ -167,7 +168,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             with self.subTest(error=error):
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, "old-delivery-worker", error
+                        job_id, self.lease_owner, error
                     )
         self.assertEqual(
             database.get_job(job_id)["delivery_status"], "sending"
@@ -178,9 +179,9 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         for invalid_id in ("", " ", None, 123):
             with self.subTest(job_id=invalid_id):
                 with self.assertRaises(ValueError):
-                    database.finish_delivery(invalid_id, "old-delivery-worker")
+                    database.finish_delivery(invalid_id, self.lease_owner)
                 with self.assertRaises(ValueError):
-                    database.heartbeat_delivery(invalid_id, "old-delivery-worker")
+                    database.heartbeat_delivery(invalid_id, self.lease_owner)
         self.assertEqual(
             database.get_job(job_id)["delivery_status"], "sending"
         )
@@ -191,7 +192,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             with self.subTest(delay=delay):
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, "old-delivery-worker", "temporary", delay
+                        job_id, self.lease_owner, "temporary", delay
                     )
         self.assertEqual(
             database.get_job(job_id)["delivery_status"], "sending"
@@ -203,7 +204,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             with self.subTest(is_extreme=delay > 60):
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, "old-delivery-worker", "temporary", delay
+                        job_id, self.lease_owner, "temporary", delay
                     )
         self.assertEqual(
             database.get_job(job_id)["delivery_status"], "sending"
@@ -213,7 +214,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         job_id = self._claim_delivery()
         database.fail_delivery(
             job_id,
-            "old-delivery-worker",
+            self.lease_owner,
             "Telegram rejected the request",
             10,
             retry_on_error=False,
@@ -230,7 +231,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
                         job_id,
-                        "old-delivery-worker",
+                        self.lease_owner,
                         "temporary",
                         10,
                         retry_on_error=value,
@@ -278,6 +279,26 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
 
 
+    def test_old_claim_cannot_mutate_retried_lease_from_same_worker(self):
+        job_id = self._claim_delivery()
+        stale_owner = self.lease_owner
+        self.assertEqual(database.recover_stale_deliveries(120), 1)
+        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
+        new_claim = database.claim_next_delivery("old-delivery-worker")
+        self.assertNotEqual(stale_owner, new_claim["delivery_worker_id"])
+        self.assertEqual(new_claim["delivery_worker_id"].split(":")[0], "old-delivery-worker")
+
+        for operation in (
+            lambda: database.heartbeat_delivery(job_id, stale_owner),
+            lambda: database.finish_delivery(job_id, stale_owner),
+            lambda: database.fail_delivery(job_id, stale_owner, "late failure"),
+        ):
+            with self.assertRaises(database.WorkerOwnershipError):
+                operation()
+        current = database.get_job(job_id)
+        self.assertEqual(current["delivery_status"], "sending")
+        self.assertEqual(current["delivery_worker_id"], new_claim["delivery_worker_id"])
+
     def test_barrier_race_heartbeat_vs_stale_recovery_is_fenced(self):
         import threading
         from concurrent.futures import ThreadPoolExecutor
@@ -288,7 +309,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             barrier = threading.Barrier(2)
             def heartbeat():
                 barrier.wait(timeout=10)
-                try: return database.heartbeat_delivery(job_id, "old-delivery-worker")
+                try: return database.heartbeat_delivery(job_id, self.lease_owner)
                 except Exception as exc: return exc
             def recover():
                 barrier.wait(timeout=10)
@@ -305,7 +326,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 self.assertEqual(recovered, 0)
                 self.assertFalse(isinstance(heartbeat_result, Exception))
                 self.assertEqual(current["delivery_status"], "sending")
-                self.assertEqual(current["delivery_worker_id"], "old-delivery-worker")
+                self.assertEqual(current["delivery_worker_id"], self.lease_owner)
 
 if __name__ == "__main__":
     unittest.main()
