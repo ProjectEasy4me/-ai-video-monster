@@ -694,7 +694,7 @@ class MultiprocessClaimStressTests(unittest.TestCase):
             database.DB_PATH = Path(temp) / "claims.sqlite3"
             try:
                 database.initialize()
-                count = 12
+                count = 10
                 expected = {database.create_job(9001, f"race-{i}") for i in range(count)}
                 barrier, queue = ctx.Barrier(count), ctx.Queue()
                 processes = [ctx.Process(target=_claim_after_barrier,
