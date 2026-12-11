@@ -811,6 +811,16 @@ class SQLiteCrashRollbackAndCancelClaimRaceTests(unittest.TestCase):
 
 
 class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "crash-busy.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
     def test_killed_writer_transaction_is_rolled_back_on_reopen(self):
         import subprocess
         import sys
