@@ -358,7 +358,7 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(side_effect=[None, None]),
             ),
         ):
-            await asyncio.wait_for(worker._heartbeat_loop("job-123"), timeout=1)
+            await asyncio.wait_for(worker._heartbeat_loop("job-123", "lease-token"), timeout=1)
 
         self.assertEqual(heartbeat.call_count, 2)
 
