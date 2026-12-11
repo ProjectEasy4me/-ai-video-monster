@@ -1006,7 +1006,7 @@ class WhisperNestedMalformedAndUnicodeDifferentialTests(unittest.TestCase):
 
     def test_cli_and_server_unicode_composed_and_decomposed_forms_are_equivalent(self):
         cli = {"transcription":[{"tokens":[
-            {"text":" Cafe\\u0301", "offsets":{"from":100,"to":450}},
+            {"text":" Café", "offsets":{"from":100,"to":450}},
             {"text":" 東京", "offsets":{"from":500,"to":900}},
         ]}]}
         server = {"language":"fr", "segments":[{"start":0.0,"end":1.0,"words":[
