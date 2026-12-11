@@ -513,3 +513,56 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class CancellationResistantSenderTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.old_db_path = database.DB_PATH
+        self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
+        database.DB_PATH = Path(self.temp_dir.name) / "resistant.sqlite3"
+        database.initialize()
+
+    async def test_parent_cancel_bounds_join_and_marks_delivery_manual(self):
+        output = Path(self.temp_dir.name) / "ready.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "Cancellation-resistant sender")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        cancellation_seen = asyncio.Event()
+
+        async def resistant_sender(_job):
+            started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cancellation_seen.set()
+                # Adversarial fixture: third-party sender suppresses cancellation
+                # and remains active until explicitly released.
+                await release.wait()
+
+        worker = DeliveryWorker(resistant_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+        task = asyncio.create_task(worker._deliver(job))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=3.0)
+
+        self.assertTrue(cancellation_seen.is_set())
+        row = database.get_job(job_id)
+        self.assertEqual(row["delivery_status"], "failed")
+        self.assertIsNone(row["delivery_worker_id"])
+        self.assertIsNone(row["next_delivery_at"])
+        self.assertIn("manuelle Prüfung", row["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+
+        # Release the deliberately cancellation-resistant test coroutine so
+        # the test loop has no pending task on teardown.
+        release.set()
+        await asyncio.sleep(0)

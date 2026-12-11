@@ -21,6 +21,31 @@ class PermanentDeliveryError(RuntimeError):
     """A delivery failure that cannot succeed by retrying unchanged."""
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
+SENDER_CANCEL_GRACE_SECONDS = 1.0
+
+
+async def _cancel_sender_bounded(sender_task: asyncio.Task) -> bool:
+    """Cancel an in-flight sender, but don't let cancellation-resistant code wedge the worker forever.
+
+    A sender that suppresses CancelledError cannot be forcibly stopped by asyncio.
+    We bound the join and rely on the delivery row being marked ambiguous/manual
+    (never automatically retried) by the caller before relinquishing ownership.
+    """
+    if sender_task.done():
+        await asyncio.gather(sender_task, return_exceptions=True)
+        return True
+    sender_task.cancel()
+    done, _ = await asyncio.wait(
+        {sender_task}, timeout=SENDER_CANCEL_GRACE_SECONDS
+    )
+    if not done:
+        logger.error(
+            "Telegram-Sender ignoriert Cancellation; Ergebnis bleibt unklar, "
+            "keine automatische Wiederholung zulässig"
+        )
+        return False
+    await asyncio.gather(sender_task, return_exceptions=True)
+    return True
 
 
 def _delivery_retry_delay(attempts: int) -> int:
@@ -166,8 +191,7 @@ class DeliveryWorker:
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if lease_wait_task in done and lease_lost.is_set():
-                    sender_task.cancel()
-                    await asyncio.gather(sender_task, return_exceptions=True)
+                    await _cancel_sender_bounded(sender_task)
                     raise database.WorkerOwnershipError(
                         "Versand-Lease während des Uploads verloren; Sender lokal abgebrochen"
                     )
@@ -193,8 +217,7 @@ class DeliveryWorker:
             # sender before releasing the lease; otherwise it can finish in
             # the background after an owner retry and create a duplicate send.
             if sender_task is not None and not sender_task.done():
-                sender_task.cancel()
-                await asyncio.gather(sender_task, return_exceptions=True)
+                await _cancel_sender_bounded(sender_task)
             if not sent:
                 try:
                     database.fail_delivery(
