@@ -875,3 +875,61 @@ class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
             if blocker.in_transaction:
                 blocker.rollback()
             blocker.close()
+
+
+class SchemaVersionIntegrityTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "schema.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_duplicate_schema_versions_fail_closed_and_rollback_migration(self):
+        with database.transaction() as db:
+            db.execute("INSERT INTO schema_version(version) VALUES (1)")
+            db.execute("INSERT INTO schema_version(version) VALUES (3)")
+        with self.assertRaisesRegex(database.DatabaseError, "genau ein Eintrag"):
+            database.initialize()
+        with database._connect() as db:
+            self.assertEqual(
+                [row["version"] for row in db.execute(
+                    "SELECT version FROM schema_version ORDER BY rowid"
+                )],
+                [2, 1, 3],
+            )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+            self.assertNotIn("delivery_status", columns)
+
+    def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):
+        for value in (0, 3, "future", 2.5):
+            with self.subTest(version=value):
+                with database.transaction() as db:
+                    db.execute("DELETE FROM schema_version")
+                    db.execute("INSERT INTO schema_version(version) VALUES (?)", (value,))
+                with self.assertRaisesRegex(database.DatabaseError, "Unbekannte oder ungültige"):
+                    database.initialize()
+                with database._connect() as db:
+                    stored = db.execute("SELECT version FROM schema_version").fetchone()[0]
+                    self.assertEqual(stored, value)
+
+    def test_concurrent_initialization_serializes_to_one_schema_version(self):
+        import concurrent.futures
+        import threading
+        barrier = threading.Barrier(8)
+
+        def initialize_at_once():
+            barrier.wait(timeout=10)
+            database.initialize()
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(initialize_at_once) for _ in range(8)]
+            for future in futures:
+                future.result(timeout=30)
+
+        with database._connect() as db:
+            rows = db.execute("SELECT version FROM schema_version").fetchall()
+        self.assertEqual([row["version"] for row in rows], [2])

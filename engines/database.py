@@ -142,22 +142,29 @@ def initialize() -> None:
             )
         """)
 
-        version = db.execute(
-            "SELECT version FROM schema_version LIMIT 1"
-        ).fetchone()
+        versions = db.execute(
+            "SELECT version FROM schema_version ORDER BY rowid"
+        ).fetchall()
 
-        if version is None:
+        if not versions:
             db.execute(
                 "INSERT INTO schema_version(version) VALUES (?)",
                 (1,),
             )
+            versions = db.execute(
+                "SELECT version FROM schema_version ORDER BY rowid"
+            ).fetchall()
 
-        current = db.execute(
-            "SELECT version FROM schema_version LIMIT 1"
-        ).fetchone()["version"]
+        # This table is a singleton, but its legacy schema has no key or
+        # CHECK constraint. Refuse ambiguous/corrupt state before any DDL
+        # migration can rewrite every row and accidentally downgrade a newer
+        # version hidden behind an older duplicate.
+        if len(versions) != 1:
+            raise DatabaseError("Ungültige schema_version: genau ein Eintrag erforderlich")
 
-        if current > 2:
-            raise DatabaseError("Unbekannte Datenbankversion")
+        current = versions[0]["version"]
+        if type(current) is not int or current not in (1, 2):
+            raise DatabaseError("Unbekannte oder ungültige Datenbankversion")
 
         columns = {
             row["name"]
