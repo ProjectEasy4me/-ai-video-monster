@@ -145,6 +145,7 @@ class DeliveryWorker:
         )
         sent = False
         send_started = False
+        sender_task: asyncio.Task | None = None
         original = Path(job["output_path"])
         compressed = None
 
@@ -187,6 +188,13 @@ class DeliveryWorker:
             # mutate that attempt's row from this late coroutine.
             logger.warning("Versand-Lease verloren; keine Statusänderung durch alten Owner: %s", job_id)
         except asyncio.CancelledError:
+            # asyncio.wait() does not cancel its children when this parent
+            # coroutine is cancelled. Stop and reap the in-flight Telegram
+            # sender before releasing the lease; otherwise it can finish in
+            # the background after an owner retry and create a duplicate send.
+            if sender_task is not None and not sender_task.done():
+                sender_task.cancel()
+                await asyncio.gather(sender_task, return_exceptions=True)
             if not sent:
                 try:
                     database.fail_delivery(

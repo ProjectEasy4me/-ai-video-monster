@@ -41,10 +41,14 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         )
 
         started = asyncio.Event()
+        sender_cancelled = asyncio.Event()
 
         async def blocked_sender(_job):
             started.set()
-            await asyncio.Event().wait()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                sender_cancelled.set()
 
         worker = DeliveryWorker(blocked_sender)
         job = database.claim_next_delivery(worker.worker_id)
@@ -53,6 +57,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
+        self.assertTrue(sender_cancelled.is_set(), "parent cancellation must cancel/reap the active sender")
 
         updated = database.get_job(job_id)
         self.assertEqual(updated["delivery_status"], "failed")
