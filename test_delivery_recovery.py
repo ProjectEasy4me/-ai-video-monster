@@ -277,5 +277,35 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertEqual(database.get_job(job_id)["delivery_status"], "failed")
 
 
+
+    def test_barrier_race_heartbeat_vs_stale_recovery_is_fenced(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        for _ in range(8):
+            job_id = self._claim_delivery()
+            with database.transaction() as db:
+                db.execute("UPDATE jobs SET delivery_heartbeat_at=0 WHERE id=?", (job_id,))
+            barrier = threading.Barrier(2)
+            def heartbeat():
+                barrier.wait(timeout=10)
+                try: return database.heartbeat_delivery(job_id, "old-delivery-worker")
+                except Exception as exc: return exc
+            def recover():
+                barrier.wait(timeout=10)
+                return database.recover_stale_deliveries(120)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                hb, rc = pool.submit(heartbeat), pool.submit(recover)
+                heartbeat_result, recovered = hb.result(timeout=20), rc.result(timeout=20)
+            current = database.get_job(job_id)
+            if recovered == 1:
+                self.assertIsInstance(heartbeat_result, Exception)
+                self.assertEqual(current["delivery_status"], "failed")
+                self.assertIsNone(current["delivery_worker_id"])
+            else:
+                self.assertEqual(recovered, 0)
+                self.assertFalse(isinstance(heartbeat_result, Exception))
+                self.assertEqual(current["delivery_status"], "sending")
+                self.assertEqual(current["delivery_worker_id"], "old-delivery-worker")
+
 if __name__ == "__main__":
     unittest.main()

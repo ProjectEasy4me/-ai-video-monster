@@ -968,3 +968,26 @@ class WhisperUnicodeTextNormalizationTests(unittest.TestCase):
         result = parse_whisper_cpp_full_json(payload, "en")
         self.assertEqual(result.words[0].text, "Café")
         self.assertEqual(result.language, "fr")
+
+class WhisperCliServerDifferentialFixtures(unittest.TestCase):
+    def test_equivalent_cli_milliseconds_and_server_seconds_normalize_identically(self):
+        cli = {"transcription": [{"tokens": [
+            {"text": " Hallo", "offsets": {"from": 1250, "to": 1600}, "p": 0.9},
+            {"text": " [_EOT_]", "offsets": {"from": 1600, "to": 1600}, "p": 1.0}]}]}
+        server = {"language": "de", "segments": [{"start": 1.0, "end": 1.8,
+            "words": [{"word": "Hallo", "start": 1.25, "end": 1.6, "probability": 0.9}]}]}
+        a, b = parse_whisper_cpp_full_json(json.dumps(cli), "de"), parse_whisper_cpp_full_json(json.dumps(server), "de")
+        self.assertEqual([w.text for w in a.words], [w.text for w in b.words])
+        self.assertAlmostEqual(a.words[0].start_seconds, b.words[0].start_seconds)
+        self.assertAlmostEqual(a.words[0].end_seconds, b.words[0].end_seconds)
+        self.assertEqual(a.language, b.language)
+
+    def test_locale_decimal_comma_and_missing_timestamp_fields_fail_closed(self):
+        payloads = (
+            {"segments": [{"words": [{"word": "locale", "start": "1,25", "end": "1,60"}]}]},
+            {"segments": [{"words": [{"word": "missing-start", "end": 1.6}]}]},
+            {"segments": [{"words": [{"word": "missing-end", "start": 1.25}]}]},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                parse_whisper_cpp_full_json(json.dumps(payload), "de")
