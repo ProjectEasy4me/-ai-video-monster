@@ -784,11 +784,11 @@ class SQLiteCrashRollbackAndCancelClaimRaceTests(unittest.TestCase):
         import threading
         from concurrent.futures import ThreadPoolExecutor
         for iteration in range(20):
-            job_id = database.create_job(12002, f"cancel-claim race {iteration}")
+            job_id = database.create_job(12002 + iteration, f"cancel-claim race {iteration}")
             barrier = threading.Barrier(2)
             def cancel():
                 barrier.wait(timeout=10)
-                return database.cancel_job(job_id, 12002)
+                return database.cancel_job(job_id, 12002 + iteration)
             def claim():
                 barrier.wait(timeout=10)
                 return database.claim_next_job(f"race-worker-{iteration}")
