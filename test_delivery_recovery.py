@@ -161,6 +161,43 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         self.assertEqual(current["delivery_worker_id"], self.lease_owner)
         self.assertEqual(current["delivery_heartbeat_at"], base_time + 200.0)
 
+    def test_lock_delayed_failure_starts_retry_backoff_after_lock_acquisition(self):
+        import contextlib
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+
+        job_id = self._claim_delivery()
+        entered = threading.Event()
+        release = threading.Event()
+        base_time = time.time()
+        clock = {"now": base_time}
+        original_transaction = database.transaction
+
+        @contextlib.contextmanager
+        def delayed_transaction():
+            entered.set()
+            self.assertTrue(release.wait(timeout=10))
+            with original_transaction() as connection:
+                yield connection
+
+        with patch("engines.database.transaction", delayed_transaction), patch(
+            "engines.database.time.time", side_effect=lambda: clock["now"]
+        ):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                failure = pool.submit(
+                    database.fail_delivery, job_id, self.lease_owner,
+                    "temporary", retry_delay_seconds=30,
+                )
+                self.assertTrue(entered.wait(timeout=10))
+                clock["now"] = base_time + 200.0
+                release.set()
+                failure.result(timeout=10)
+
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertEqual(job["next_delivery_at"], base_time + 230.0)
+
     def test_fresh_delivery_is_not_recovered(self):
         job_id = self._claim_delivery()
 

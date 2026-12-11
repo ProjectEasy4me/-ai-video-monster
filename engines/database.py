@@ -818,8 +818,10 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60, retry_on_err
         raise ValueError(
             "retry_delay_seconds muss eine ganze Zahl zwischen 0 und 60 Sekunden sein"
         )
-    now = time.time()
     with transaction() as db:
+        # Retry delay starts after obtaining the write lock; otherwise lock
+        # contention can consume the entire backoff before it is persisted.
+        now = time.time()
         row = db.execute(
             "SELECT delivery_attempts, max_delivery_attempts FROM jobs "
             "WHERE id=? AND delivery_status='sending' AND delivery_worker_id=?",
