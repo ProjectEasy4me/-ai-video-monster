@@ -1332,3 +1332,24 @@ class VisionTrackingPreviewTruncationMetadataTests(unittest.TestCase):
             vision_analysis._track_detections([
                 {"timestamp_seconds": 0.0, "detections": [valid, malformed]},
             ])
+
+
+
+class VisionRawScoreAndPermutationRegressionTests(unittest.TestCase):
+    def test_decoder_uses_unrounded_raw_score_before_nms(self):
+        rows = []
+        for confidence, center_x in ((0.9001, 160), (0.9004, 161)):
+            row = [center_x, 160, 100, 100] + [0.0] * 80
+            row[6] = confidence
+            rows.append(row)
+        result = vision_analysis._decode_yolov8(_FakeTensor(rows))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["box"], [0.3469, 0.3438, 0.6594, 0.6562])
+        self.assertEqual(result[0]["confidence"], 0.9)
+
+    def test_equal_score_nms_selection_is_permutation_invariant(self):
+        left = {"label": "bus", "confidence": 0.8, "box": [0.1, 0.1, 0.5, 0.5]}
+        right = {"label": "bus", "confidence": 0.8, "box": [0.11, 0.1, 0.51, 0.5]}
+        self.assertEqual(vision_analysis._nms([left, right]),
+                         vision_analysis._nms([right, left]))
+        self.assertEqual(vision_analysis._nms([left, right]), [left])

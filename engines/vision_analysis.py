@@ -152,12 +152,15 @@ def _decode_yolov8(output: Any, *, confidence: float = DEFAULT_CONFIDENCE) -> li
         candidates.append({
             "label": COCO_CLASSES[class_id],
             "category": _category(class_id),
-            "confidence": round(score, 3),
+            "confidence": score,  # preserve raw score until NMS
             "box": [round(left, 4), round(top, 4), round(right, 4), round(bottom, 4)],
             "composition_score": round(composition, 3),
         })
-    candidates.sort(key=lambda item: item["confidence"], reverse=True)
-    return _nms(candidates)[:MAX_DETECTIONS]
+    decoded = _nms(candidates)[:MAX_DETECTIONS]
+    # Confidence rounding is presentation-only; suppression used raw scores.
+    for item in decoded:
+        item["confidence"] = round(item["confidence"], 3)
+    return decoded
 
 
 def _iou(first: dict[str, Any], second: dict[str, Any]) -> float:
@@ -221,8 +224,12 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
         normalized["confidence"] = score
         validated.append((index, normalized))
 
-    # Stable tie-break by source index makes equal-score output reproducible.
-    validated.sort(key=lambda pair: (-pair[1]["confidence"], pair[0]))
+    # Canonical class/geometry tie-break makes equal-score NMS invariant to
+    # candidate row permutation; source index only resolves identical boxes.
+    validated.sort(key=lambda pair: (
+        -pair[1]["confidence"], pair[1]["label"].casefold(),
+        tuple(pair[1]["box"]), pair[0],
+    ))
     # Compare only against retained boxes of the same class. The former global
     # kept-list scan was quadratic across unrelated labels; bucketing preserves
     # the exact confidence/source ordering and class-aware suppression semantics.
