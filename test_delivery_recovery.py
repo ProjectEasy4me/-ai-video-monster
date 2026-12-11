@@ -159,7 +159,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     database.queue_delivery(job_id)
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, self.lease_owner, "temporary"
+                        job_id, valid-owner-token, "temporary"
                     )
 
     def test_fail_delivery_rejects_non_string_errors(self):
@@ -282,6 +282,8 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
     def test_old_claim_cannot_mutate_retried_lease_from_same_worker(self):
         job_id = self._claim_delivery()
         stale_owner = self.lease_owner
+        with database.transaction() as db:
+            db.execute("UPDATE jobs SET delivery_heartbeat_at=0 WHERE id=?", (job_id,))
         self.assertEqual(database.recover_stale_deliveries(120), 1)
         self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
         new_claim = database.claim_next_delivery("old-delivery-worker")
