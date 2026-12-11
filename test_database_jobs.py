@@ -902,6 +902,74 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 [2, 1, 3],
             )
 
+    def test_historical_v1_database_migrates_in_place_and_preserves_jobs(self):
+        import sqlite3
+
+        legacy_path = Path(self.temp_dir.name) / "historical-v1.sqlite3"
+        database.DB_PATH = legacy_path
+        connection = sqlite3.connect(legacy_path)
+        try:
+            connection.executescript("""
+                CREATE TABLE jobs (
+                    id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    prompt TEXT NOT NULL,
+                    input_path TEXT NOT NULL,
+                    output_path TEXT,
+                    worker_id TEXT,
+                    heartbeat_at REAL,
+                    priority INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    error TEXT,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    started_at REAL,
+                    finished_at REAL
+                );
+                CREATE TABLE schema_version (version INTEGER NOT NULL);
+                INSERT INTO schema_version(version) VALUES (1);
+                INSERT INTO jobs(
+                    id,user_id,status,prompt,input_path,created_at,updated_at
+                ) VALUES (
+                    'legacy-v1-preserve', 44001, 'queued',
+                    'historical queued job', '/tmp/legacy-input.mp4', 100, 100
+                );
+            """)
+            connection.commit()
+        finally:
+            connection.close()
+
+        database.initialize()
+
+        with database._connect() as migrated:
+            version = migrated.execute(
+                "SELECT version FROM schema_version"
+            ).fetchone()[0]
+            columns = {
+                row["name"] for row in migrated.execute(
+                    "PRAGMA table_info(jobs)"
+                ).fetchall()
+            }
+            row = migrated.execute(
+                "SELECT * FROM jobs WHERE id='legacy-v1-preserve'"
+            ).fetchone()
+
+        self.assertEqual(version, 2)
+        self.assertTrue({
+            "delivery_status", "delivery_attempts", "max_delivery_attempts",
+            "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
+            "delivery_error",
+        }.issubset(columns))
+        self.assertEqual(row["user_id"], 44001)
+        self.assertEqual(row["status"], "queued")
+        self.assertEqual(row["prompt"], "historical queued job")
+        self.assertEqual(row["delivery_status"], "not_ready")
+        self.assertEqual(row["delivery_attempts"], 0)
+        self.assertEqual(row["max_delivery_attempts"], 5)
+
+
     def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):
         for value in (0, 3, "future", 2.5):
             with self.subTest(version=value):
