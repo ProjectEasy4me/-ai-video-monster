@@ -442,6 +442,14 @@ class DeliveryHeartbeatLongUploadLeaseTests(unittest.IsolatedAsyncioTestCase):
 
 class DeliveryLeaseLostDuringUploadTests(unittest.IsolatedAsyncioTestCase):
     async def test_lost_lease_cancels_active_sender_without_mutating_new_owner(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "lease-lost.mp4"
+            output.write_bytes(b"video")
+            await self._exercise_lost_lease_sender(str(output))
+
+    async def _exercise_lost_lease_sender(self, output_path):
         worker = DeliveryWorker(sender=None)
         sender_started = asyncio.Event()
         sender_cancelled = asyncio.Event()
@@ -460,7 +468,7 @@ class DeliveryLeaseLostDuringUploadTests(unittest.IsolatedAsyncioTestCase):
             patch("engines.delivery_worker.database.fail_delivery") as fail,
         ):
             await asyncio.wait_for(worker._deliver({
-                "id":"lease-race-job", "output_path":"unused.mp4",
+                "id":"lease-race-job", "output_path":output_path,
                 "delivery_worker_id":"old-owner-token", "delivery_attempts":1,
             }), timeout=1)
         self.assertTrue(sender_started.is_set())
