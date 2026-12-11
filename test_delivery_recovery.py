@@ -1,7 +1,9 @@
-import multiprocessing
 import os
+import select
 import signal
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -11,40 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from engines import database
-
-
-def _hold_sqlite_write_lock(db_path, ready, release):
-    connection = sqlite3.connect(db_path, timeout=30, isolation_level=None)
-    try:
-        connection.execute("BEGIN IMMEDIATE")
-        ready.set()
-        if not release.wait(20):
-            raise RuntimeError("writer-lock test release timed out")
-        connection.commit()
-    finally:
-        connection.close()
-
-
-def _write_wal_then_hold_uncommitted(db_path, job_id, ready, release):
-    connection = sqlite3.connect(db_path, timeout=30, isolation_level=None)
-    try:
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            "UPDATE jobs SET error=? WHERE id=?",
-            ("committed-before-sigkill", job_id),
-        )
-        connection.commit()
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            "UPDATE jobs SET status='failed', error=? WHERE id=?",
-            ("uncommitted-after-sigkill", job_id),
-        )
-        ready.set()
-        release.wait(30)
-        connection.commit()
-    finally:
-        connection.close()
 
 
 class DeliveryRetryDelayTests(unittest.TestCase):
@@ -324,8 +292,12 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 self.assertIsNone(current["delivery_worker_id"])
 
     def test_multiprocess_writer_lock_does_not_stale_recovery_cutoff(self):
-        if "fork" not in multiprocessing.get_all_start_methods():
-            self.skipTest("The controlled SQLite lock fixture requires fork")
+        lock_script = (
+            "import sqlite3,sys; "
+            "c=sqlite3.connect(sys.argv[1],timeout=30,isolation_level=None); "
+            "c.execute('BEGIN IMMEDIATE'); print('READY',flush=True); "
+            "sys.stdin.readline(); c.commit(); c.close()"
+        )
         job_id = database.create_job(77, "Multiprocess stale recovery lock")
         database.claim_next_job("render-worker")
         base_time = time.time()
@@ -334,15 +306,15 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 "UPDATE jobs SET heartbeat_at=? WHERE id=?", (base_time, job_id)
             )
 
-        context = multiprocessing.get_context("fork")
-        ready, release = context.Event(), context.Event()
-        holder = context.Process(
-            target=_hold_sqlite_write_lock,
-            args=(str(database.DB_PATH), ready, release),
+        holder = subprocess.Popen(
+            [sys.executable, "-c", lock_script, str(database.DB_PATH)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
         )
-        holder.start()
         try:
-            self.assertTrue(ready.wait(10), "writer process did not acquire BEGIN IMMEDIATE")
+            self.assertTrue(select.select([holder.stdout], [], [], 10)[0],
+                            "writer process did not acquire BEGIN IMMEDIATE")
+            self.assertEqual(holder.stdout.readline().strip(), "READY")
             lock_waiting = __import__("threading").Event()
             clock = {"now": base_time}
             original_transaction = database.transaction
@@ -362,23 +334,38 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     # The other process still owns SQLite's writer lock. Simulate
                     # the recovery timeout elapsing before BEGIN IMMEDIATE returns.
                     clock["now"] = base_time + 200.0
-                    release.set()
+                    holder.stdin.write("release\\n")
+                    holder.stdin.flush()
                     self.assertEqual(recovery.result(timeout=15), 1)
+            self.assertEqual(holder.wait(timeout=10), 0)
         finally:
-            release.set()
-            holder.join(10)
-            if holder.is_alive():
+            if holder.poll() is None:
                 holder.kill()
-                holder.join(5)
-        self.assertEqual(holder.exitcode, 0)
+                holder.wait(timeout=5)
+            if holder.stdin:
+                holder.stdin.close()
+            if holder.stdout:
+                holder.stdout.close()
+            if holder.stderr:
+                holder.stderr.close()
         current = database.get_job(job_id)
         self.assertEqual(current["status"], "queued")
         self.assertIsNone(current["worker_id"])
         self.assertIsNone(current["heartbeat_at"])
 
     def test_sigkill_reopen_recovers_committed_wal_and_discards_partial_transaction(self):
-        if os.name != "posix" or not hasattr(signal, "SIGKILL"):
-            self.skipTest("SIGKILL WAL recovery fixture requires POSIX")
+        wal_script = (
+            "import sqlite3,sys; "
+            "c=sqlite3.connect(sys.argv[1],timeout=30,isolation_level=None); "
+            "c.execute('PRAGMA journal_mode=WAL'); "
+            "c.execute('BEGIN IMMEDIATE'); "
+            "c.execute('UPDATE jobs SET error=? WHERE id=?',"
+            "('committed-before-sigkill',sys.argv[2])); c.commit(); "
+            "c.execute('BEGIN IMMEDIATE'); "
+            "c.execute('UPDATE jobs SET status=?,error=? WHERE id=?',"
+            "('failed','uncommitted-after-sigkill',sys.argv[2])); "
+            "print('READY',flush=True); sys.stdin.readline(); c.commit(); c.close()"
+        )
         job_id = database.create_job(77, "WAL crash recovery")
         database.claim_next_job("render-worker")
         connection = database._connect()
@@ -390,23 +377,27 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         finally:
             connection.close()
 
-        context = multiprocessing.get_context("fork")
-        ready, release = context.Event(), context.Event()
-        writer = context.Process(
-            target=_write_wal_then_hold_uncommitted,
-            args=(str(database.DB_PATH), job_id, ready, release),
+        writer = subprocess.Popen(
+            [sys.executable, "-c", wal_script, str(database.DB_PATH), job_id],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
         )
-        writer.start()
         try:
-            self.assertTrue(ready.wait(10), "WAL writer did not reach uncommitted update")
-            writer.kill()
-            writer.join(10)
-            self.assertFalse(writer.is_alive())
+            self.assertTrue(select.select([writer.stdout], [], [], 10)[0],
+                            "WAL writer did not reach uncommitted update")
+            self.assertEqual(writer.stdout.readline().strip(), "READY")
+            os.kill(writer.pid, signal.SIGKILL)
+            self.assertEqual(writer.wait(timeout=10), -signal.SIGKILL)
         finally:
-            release.set()
-            if writer.is_alive():
+            if writer.poll() is None:
                 writer.kill()
-                writer.join(5)
+                writer.wait(timeout=5)
+            if writer.stdin:
+                writer.stdin.close()
+            if writer.stdout:
+                writer.stdout.close()
+            if writer.stderr:
+                writer.stderr.close()
 
         recovered = database._connect()
         try:
