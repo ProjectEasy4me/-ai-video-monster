@@ -827,14 +827,14 @@ class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
         import time
         job_id = database.create_job(13001, "Crash recovery sentinel")
         marker = Path(self.temp_dir.name) / "writer-ready"
-        script = (
-            "import pathlib,sqlite3,sys,time\\n"
-            "conn=sqlite3.connect(sys.argv[1],timeout=5)\\n"
-            "conn.execute('BEGIN IMMEDIATE')\\n"
-            "conn.execute(\\\"UPDATE jobs SET status='cancelled' WHERE id=?\\\",(sys.argv[2],))\\n"
-            "pathlib.Path(sys.argv[3]).write_text('uncommitted')\\n"
-            "time.sleep(60)\\n"
-        )
+        script = "\\n".join((
+            "import pathlib,sqlite3,sys,time",
+            "conn=sqlite3.connect(sys.argv[1],timeout=5)",
+            "conn.execute('BEGIN IMMEDIATE')",
+            "conn.execute('UPDATE jobs SET status=? WHERE id=?',('cancelled',sys.argv[2]))",
+            "pathlib.Path(sys.argv[3]).write_text('uncommitted')",
+            "time.sleep(60)",
+        ))
         child = subprocess.Popen([sys.executable, "-c", script, str(database.DB_PATH), job_id, str(marker)])
         try:
             deadline = time.monotonic() + 8
