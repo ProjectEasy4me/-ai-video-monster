@@ -231,12 +231,18 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         original_lstat = Path.lstat
         swapped = {"done": False}
 
+        calls = {"output": 0}
+
         def racing_lstat(path, *args, **kwargs):
             result = original_lstat(path, *args, **kwargs)
-            if path == self.output and not swapped["done"] and stat.S_ISREG(result.st_mode):
-                swapped["done"] = True
-                self.output.unlink()
-                self.output.symlink_to(victim)
+            if path.absolute() == self.output.absolute():
+                calls["output"] += 1
+                # The first lstat is Path.is_symlink(); race the subsequent
+                # regular-file inspection, after initial symlink rejection.
+                if calls["output"] == 2 and stat.S_ISREG(result.st_mode):
+                    swapped["done"] = True
+                    self.output.unlink()
+                    self.output.symlink_to(victim)
             return result
 
         async def fake_run(command, timeout=1800):

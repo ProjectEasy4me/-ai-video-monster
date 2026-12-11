@@ -613,11 +613,9 @@ async def render_video(
 
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    # Avoid rendering over the source and reject existing special files.
-    if output.exists():
-        output_mode = output.lstat().st_mode
-        if not stat.S_ISREG(output_mode):
-            raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
+    # The leaf was checked above; do not re-stat it here. Publication uses
+    # os.replace on the directory entry, so a post-check symlink swap is replaced
+    # atomically rather than followed. Rechecking would reopen a TOCTOU window.
 
     # Jede Render-Instanz bekommt eine eigene temporäre Datei. So können
     # parallele Jobs mit gleichem Ziel sich nicht gegenseitig überschreiben.
