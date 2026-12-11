@@ -1020,3 +1020,20 @@ class WhisperNestedMalformedAndUnicodeDifferentialTests(unittest.TestCase):
         self.assertEqual([(word.start_seconds, word.end_seconds) for word in cli_result.words],
                          [(word.start_seconds, word.end_seconds) for word in server_result.words])
         self.assertEqual(cli_result.language, server_result.language)
+
+
+class WhisperUnicodeScalarRegressionTests(unittest.TestCase):
+    def test_cli_json_rejects_escaped_lone_surrogate_in_token_text(self):
+        payload = r'{"transcription":[{"tokens":[{"text":" \ud800","offsets":{"from":1,"to":2}}]}]}'
+        with self.assertRaisesRegex(ValueError, "Unicode-Surrogate"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_server_json_rejects_escaped_lone_surrogate_in_word_text(self):
+        payload = r'{"segments":[{"start":0,"end":1,"words":[{"word":"\ud800","start":0.1,"end":0.2}]}]}'
+        with self.assertRaisesRegex(ValueError, "Unicode-Surrogate"):
+            parse_whisper_cpp_full_json(payload, "en")
+
+    def test_valid_surrogate_pair_is_accepted_and_normalized(self):
+        payload = r'{"transcription":[{"tokens":[{"text":" \ud83d\ude00","offsets":{"from":100,"to":300}}]}]}'
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual(result.words[0].text, "😀")

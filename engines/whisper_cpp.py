@@ -503,6 +503,10 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 probability = entry.get("probability")
                 if not isinstance(text, str) or not text.strip() or len(text) > 4096:
                     raise ValueError("whisper.cpp Server-Worteintrag enthält keinen gültigen Text (max. 4096 Zeichen).")
+                try:
+                    text.encode("utf-8", errors="strict")
+                except UnicodeEncodeError as exc:
+                    raise ValueError("whisper.cpp Server-Wort enthält ungültige Unicode-Surrogate.") from exc
                 if (isinstance(start, bool) or isinstance(end, bool)
                     or not isinstance(start, (int, float)) or not isinstance(end, (int, float))):
                     raise ValueError("whisper.cpp Server lieferte ungültige Sekunden-Zeitmarken.")
@@ -584,6 +588,10 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
             token_text = token.get("text")
             if not isinstance(token_text, str) or len(token_text) > 4096:
                 raise ValueError("whisper.cpp Token enthält keinen gültigen Text (max. 4096 Zeichen).")
+            try:
+                token_text.encode("utf-8", errors="strict")
+            except UnicodeEncodeError as exc:
+                raise ValueError("whisper.cpp Token enthält ungültige Unicode-Surrogate.") from exc
             if not token_text or token_text.strip().startswith("[_"):
                 continue
             # Whisper token strings preserve leading spaces as word boundaries.
