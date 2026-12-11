@@ -902,6 +902,50 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 [2, 1, 3],
             )
 
+    def test_v1_migration_rolls_back_all_added_columns_on_version_write_failure(self):
+        import sqlite3
+
+        legacy = Path(self.temp_dir.name) / "v1-atomic.sqlite3"
+        database.DB_PATH = legacy
+        connection = sqlite3.connect(legacy)
+        try:
+            connection.executescript("""
+                CREATE TABLE jobs (
+                    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL,
+                    input_path TEXT NOT NULL, output_path TEXT, worker_id TEXT,
+                    heartbeat_at REAL, priority INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3, error TEXT,
+                    created_at REAL NOT NULL, updated_at REAL,
+                    started_at REAL, finished_at REAL
+                );
+                CREATE TABLE schema_version(version INTEGER NOT NULL);
+                INSERT INTO schema_version VALUES (1);
+                CREATE TRIGGER reject_schema_upgrade
+                BEFORE UPDATE ON schema_version
+                BEGIN SELECT RAISE(ABORT, 'injected version-write failure'); END;
+            """)
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected version-write"):
+            database.initialize()
+
+        with database._connect() as db:
+            columns={row["name"] for row in db.execute(
+                "PRAGMA table_info(jobs)").fetchall()}
+            version=db.execute("SELECT version FROM schema_version").fetchone()[0]
+            indexes={row["name"] for row in db.execute(
+                "PRAGMA index_list(jobs)").fetchall()}
+        self.assertEqual(version,1)
+        self.assertFalse({
+            "delivery_status", "delivery_attempts", "max_delivery_attempts",
+            "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
+            "delivery_error",
+        } & columns)
+        self.assertNotIn("idx_jobs_delivery",indexes)
+
     def test_v1_migration_is_idempotent_and_preserves_existing_delivery_state(self):
         # Start from the authentic v1 table layout, migrate once, populate a
         # row with non-default delivery state, then repeat initialize().
