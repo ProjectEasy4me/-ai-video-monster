@@ -159,7 +159,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     database.queue_delivery(job_id)
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
-                        job_id, valid-owner-token, "temporary"
+                        job_id, "valid-owner-token", "temporary"
                     )
 
     def test_fail_delivery_rejects_non_string_errors(self):
