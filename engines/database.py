@@ -601,10 +601,12 @@ def recover_stale_jobs(timeout_seconds: int = 120) -> int:
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise ValueError("Timeout muss eine positive ganze Zahl sein")
 
-    cutoff = time.time() - timeout_seconds
-    now = time.time()
-
     with transaction() as db:
+        # A queued SQLite writer may hold the lock beyond the recovery timeout.
+        # Take the clock snapshot only after BEGIN IMMEDIATE succeeds, otherwise
+        # stale jobs can remain processing until a later recovery pass.
+        now = time.time()
+        cutoff = now - timeout_seconds
         db.execute("""
             UPDATE jobs
             SET status = CASE
