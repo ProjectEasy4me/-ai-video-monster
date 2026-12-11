@@ -902,6 +902,54 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 [2, 1, 3],
             )
 
+    def test_v1_migration_is_idempotent_and_preserves_existing_delivery_state(self):
+        # Start from the authentic v1 table layout, migrate once, populate a
+        # row with non-default delivery state, then repeat initialize().
+        legacy = Path(self.temp_dir.name) / "v1-repeat.sqlite3"
+        database.DB_PATH = legacy
+        import sqlite3
+        connection = sqlite3.connect(legacy)
+        try:
+            connection.executescript("""
+                CREATE TABLE jobs (
+                    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL,
+                    input_path TEXT NOT NULL, output_path TEXT, worker_id TEXT,
+                    heartbeat_at REAL, priority INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3, error TEXT,
+                    created_at REAL NOT NULL, updated_at REAL,
+                    started_at REAL, finished_at REAL
+                );
+                CREATE TABLE schema_version(version INTEGER NOT NULL);
+                INSERT INTO schema_version VALUES (1);
+                INSERT INTO jobs(id,user_id,prompt,input_path,created_at,updated_at)
+                VALUES ('repeat-migrate',55,'preserve me','/tmp/in.mp4',10,10);
+            """)
+        finally:
+            connection.close()
+        database.initialize()
+        with database.transaction() as db:
+            db.execute("""
+                UPDATE jobs SET delivery_status='failed',
+                    delivery_attempts=3, max_delivery_attempts=7,
+                    delivery_error='operator reviewed'
+                WHERE id='repeat-migrate'
+            """)
+        database.initialize()
+        with database._connect() as db:
+            row=db.execute("SELECT * FROM jobs WHERE id='repeat-migrate'").fetchone()
+            version=db.execute("SELECT version FROM schema_version").fetchall()
+            index_names={item["name"] for item in db.execute(
+                "PRAGMA index_list(jobs)").fetchall()}
+        self.assertEqual(len(version),1)
+        self.assertEqual(version[0]["version"],2)
+        self.assertEqual(row["delivery_status"],"failed")
+        self.assertEqual(row["delivery_attempts"],3)
+        self.assertEqual(row["max_delivery_attempts"],7)
+        self.assertEqual(row["delivery_error"],"operator reviewed")
+        self.assertIn("idx_jobs_delivery",index_names)
+
     def test_historical_v1_database_migrates_in_place_and_preserves_jobs(self):
         import sqlite3
 
