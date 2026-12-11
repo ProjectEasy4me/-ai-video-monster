@@ -438,3 +438,32 @@ class DeliveryHeartbeatLongUploadLeaseTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(database.get_job(job_id)["delivery_status"], "sent")
             finally:
                 database.DB_PATH = original_db_path
+
+
+class DeliveryLeaseLostDuringUploadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lost_lease_cancels_active_sender_without_mutating_new_owner(self):
+        worker = DeliveryWorker(sender=None)
+        sender_started = asyncio.Event()
+        sender_cancelled = asyncio.Event()
+        async def sender(_job):
+            sender_started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                sender_cancelled.set()
+        worker.sender = sender
+        with (
+            patch("engines.delivery_worker.compress_for_delivery", new=AsyncMock(return_value=None)),
+            patch("engines.delivery_worker.HEARTBEAT_INTERVAL", 0.001),
+            patch("engines.delivery_worker.database.heartbeat_delivery", side_effect=WorkerOwnershipError("lease reclaimed")),
+            patch("engines.delivery_worker.database.finish_delivery") as finish,
+            patch("engines.delivery_worker.database.fail_delivery") as fail,
+        ):
+            await asyncio.wait_for(worker._deliver({
+                "id":"lease-race-job", "output_path":"unused.mp4",
+                "delivery_worker_id":"old-owner-token", "delivery_attempts":1,
+            }), timeout=1)
+        self.assertTrue(sender_started.is_set())
+        self.assertTrue(sender_cancelled.is_set())
+        finish.assert_not_called()
+        fail.assert_not_called()

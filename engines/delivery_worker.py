@@ -139,8 +139,9 @@ class DeliveryWorker:
     async def _deliver(self, job: dict):
         job_id = job["id"]
         lease_owner = job["delivery_worker_id"]
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._heartbeat_loop(job_id, lease_owner)
+            self._heartbeat_loop(job_id, lease_owner, lease_lost)
         )
         sent = False
         send_started = False
@@ -156,7 +157,23 @@ class DeliveryWorker:
                 logger.info("Video komprimiert: %s", job_id)
 
             send_started = True
-            await self.sender(job)
+            sender_task = asyncio.create_task(self.sender(job))
+            lease_wait_task = asyncio.create_task(lease_lost.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    (sender_task, lease_wait_task),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if lease_wait_task in done and lease_lost.is_set():
+                    sender_task.cancel()
+                    await asyncio.gather(sender_task, return_exceptions=True)
+                    raise database.WorkerOwnershipError(
+                        "Versand-Lease während des Uploads verloren; Sender lokal abgebrochen"
+                    )
+                await sender_task
+            finally:
+                lease_wait_task.cancel()
+                await asyncio.gather(lease_wait_task, return_exceptions=True)
             sent = True
 
             database.finish_delivery(job_id, lease_owner)
@@ -165,6 +182,10 @@ class DeliveryWorker:
             # Das Original bleibt bis zur sieben Tage spaeteren
             # Retention-Bereinigung erhalten (erneuter Download/Support).
 
+        except database.WorkerOwnershipError:
+            # A stale/recovered lease belongs to another attempt now. Never
+            # mutate that attempt's row from this late coroutine.
+            logger.warning("Versand-Lease verloren; keine Statusänderung durch alten Owner: %s", job_id)
         except asyncio.CancelledError:
             if not sent:
                 try:
@@ -252,7 +273,9 @@ class DeliveryWorker:
             except asyncio.CancelledError:
                 pass
 
-    async def _heartbeat_loop(self, job_id: str, lease_owner: str):
+    async def _heartbeat_loop(
+        self, job_id: str, lease_owner: str, lease_lost: asyncio.Event | None = None
+    ):
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
             try:
@@ -265,6 +288,8 @@ class DeliveryWorker:
                     "Versand-Worker verlor Zuständigkeit: %s",
                     job_id,
                 )
+                if lease_lost is not None:
+                    lease_lost.set()
                 return
             except Exception:
                 # A transient SQLite/busy error must not silently kill the
