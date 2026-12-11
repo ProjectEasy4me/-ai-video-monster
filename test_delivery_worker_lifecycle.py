@@ -396,3 +396,45 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeliveryHeartbeatLongUploadLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_heartbeat_prevents_recovery_during_upload_longer_than_lease_timeout(self):
+        import tempfile
+        from pathlib import Path
+        from engines import database
+        from engines.delivery_worker import DeliveryWorker
+        original_db_path = database.DB_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            database.DB_PATH = Path(tmp) / "heartbeat-long-upload.sqlite3"
+            database.initialize()
+            try:
+                job_id = database.create_job(14001, "long upload lease heartbeat")
+                database.claim_next_job("render-worker")
+                output = Path(tmp) / "ready.mp4"
+                output.write_bytes(b"video")
+                database.update_job(job_id, "render-worker", output_path=str(output))
+                claimed = database.claim_next_delivery("delivery-worker")
+                worker = DeliveryWorker(sender=None)
+                started = asyncio.Event()
+                async def slow_sender(_job):
+                    started.set()
+                    await asyncio.sleep(1.35)  # exceeds the stale lease cutoff below
+                worker.sender = slow_sender
+                recovered_counts = []
+                async def monitor_recovery():
+                    while not started.is_set():
+                        await asyncio.sleep(0.02)
+                    deadline = asyncio.get_running_loop().time() + 1.15
+                    while asyncio.get_running_loop().time() < deadline:
+                        recovered_counts.append(database.recover_stale_deliveries(1))
+                        await asyncio.sleep(0.08)
+                with patch("engines.delivery_worker.HEARTBEAT_INTERVAL", 0.12):
+                    monitor = asyncio.create_task(monitor_recovery())
+                    await asyncio.wait_for(worker._deliver(claimed), timeout=4)
+                    await monitor
+                self.assertTrue(recovered_counts)
+                self.assertTrue(all(count == 0 for count in recovered_counts))
+                self.assertEqual(database.get_job(job_id)["delivery_status"], "sent")
+            finally:
+                database.DB_PATH = original_db_path

@@ -808,3 +808,60 @@ class SQLiteCrashRollbackAndCancelClaimRaceTests(unittest.TestCase):
                 self.assertEqual(claimed["id"], job_id)
                 self.assertEqual(state["status"], "processing")
                 self.assertEqual(state["worker_id"], claimed["worker_id"])
+
+
+class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
+    def test_killed_writer_transaction_is_rolled_back_on_reopen(self):
+        import subprocess
+        import sys
+        import time
+        job_id = database.create_job(13001, "Crash recovery sentinel")
+        marker = Path(self.temp_dir.name) / "writer-ready"
+        script = (
+            "import pathlib,sqlite3,sys,time\\n"
+            "conn=sqlite3.connect(sys.argv[1],timeout=5)\\n"
+            "conn.execute('BEGIN IMMEDIATE')\\n"
+            "conn.execute(\\\"UPDATE jobs SET status='cancelled' WHERE id=?\\\",(sys.argv[2],))\\n"
+            "pathlib.Path(sys.argv[3]).write_text('uncommitted')\\n"
+            "time.sleep(60)\\n"
+        )
+        child = subprocess.Popen([sys.executable, "-c", script, str(database.DB_PATH), job_id, str(marker)])
+        try:
+            deadline = time.monotonic() + 8
+            while not marker.exists() and child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(marker.exists(), "child never reached uncommitted write")
+            child.kill()
+            child.wait(timeout=5)
+            # Opening a fresh connection triggers SQLite journal recovery.
+            self.assertEqual(database.get_job(job_id)["status"], "queued")
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+
+    def test_busy_timeout_waits_for_existing_immediate_writer(self):
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        blocker = database._connect()
+        blocker.execute("BEGIN IMMEDIATE")
+        self.assertEqual(blocker.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
+        attempted = threading.Event()
+        def competing_writer():
+            attempted.set()
+            with database.transaction() as connection:
+                connection.execute("UPDATE schema_version SET version=version")
+            return True
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(competing_writer)
+                self.assertTrue(attempted.wait(timeout=2))
+                time.sleep(0.15)
+                self.assertFalse(future.done(), "writer bypassed SQLite's active reserved lock")
+                blocker.commit()
+                self.assertTrue(future.result(timeout=3))
+        finally:
+            if blocker.in_transaction:
+                blocker.rollback()
+            blocker.close()
