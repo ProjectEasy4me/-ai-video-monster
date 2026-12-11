@@ -168,7 +168,7 @@ class CancelJobTests(unittest.TestCase):
         delivery = database.claim_next_delivery("delivery-worker")
         self.assertEqual(delivery["id"], job_id)
         database.fail_delivery(
-            job_id, "delivery-worker", "permanent Telegram rejection",
+            job_id, delivery["delivery_worker_id"], "permanent Telegram rejection",
             retry_on_error=False,
         )
 
@@ -226,9 +226,9 @@ class CancelJobTests(unittest.TestCase):
         database.complete_job_and_queue_delivery(
             job_id, "render-worker", str(output)
         )
-        database.claim_next_delivery("delivery-worker")
+        delivery = database.claim_next_delivery("delivery-worker")
         database.fail_delivery(
-            job_id, "delivery-worker", "permanent send error",
+            job_id, delivery["delivery_worker_id"], "permanent send error",
             retry_on_error=False,
         )
         output.unlink()
@@ -250,9 +250,9 @@ class CancelJobTests(unittest.TestCase):
         database.complete_job_and_queue_delivery(
             job_id, "render-worker", str(output)
         )
-        database.claim_next_delivery("delivery-worker")
+        delivery = database.claim_next_delivery("delivery-worker")
         database.fail_delivery(
-            job_id, "delivery-worker", "permanent send error",
+            job_id, delivery["delivery_worker_id"], "permanent send error",
             retry_on_error=False,
         )
         output.unlink()
@@ -394,7 +394,7 @@ class CancelJobTests(unittest.TestCase):
             job_id, "render-worker", str(output)
         )
         delivery = database.claim_next_delivery("delivery-worker")
-        database.finish_delivery(job_id, "delivery-worker")
+        database.finish_delivery(job_id, delivery["delivery_worker_id"])
         with database.transaction() as connection:
             connection.execute(
                 "UPDATE jobs SET updated_at = 0 WHERE id = ?", (job_id,)
@@ -425,7 +425,7 @@ class CancelJobTests(unittest.TestCase):
         second_delivery = database.claim_next_delivery("delivery-worker")
         self.assertEqual(first_delivery["id"], pending_id)
         self.assertEqual(second_delivery["id"], recent_id)
-        database.finish_delivery(recent_id, "delivery-worker")
+        database.finish_delivery(recent_id, second_delivery["delivery_worker_id"])
 
         self.assertEqual(database.delivered_output_paths_older_than(7 * 86400), set())
 
