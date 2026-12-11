@@ -421,6 +421,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
                 await worker._deliver({
                     "id": "job-1",
                     "output_path": str(original),
+                    "delivery_worker_id": "test-lease-token",
                 })
 
             self.assertFalse(compressed.exists())
