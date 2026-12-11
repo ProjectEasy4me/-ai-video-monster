@@ -122,6 +122,58 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
 
+    async def test_sqlite_commit_failure_after_sender_ack_requires_manual_review(self):
+        import contextlib
+        import sqlite3
+
+        output = Path(self.temp_dir.name) / "ack-commit-failure.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(123, "ACK vor SQLite commit failure")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+
+        sender_ack = asyncio.Event()
+        async def acknowledged_sender(_job):
+            sender_ack.set()
+
+        worker = DeliveryWorker(acknowledged_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+        fail_next_commit = {"armed": True}
+
+        @contextlib.contextmanager
+        def fail_one_commit_after_update():
+            connection = database._connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                yield connection
+                if fail_next_commit["armed"]:
+                    fail_next_commit["armed"] = False
+                    connection.rollback()
+                    raise sqlite3.OperationalError(
+                        "injected commit failure after finish_delivery UPDATE"
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+            finally:
+                connection.close()
+
+        with patch(
+            "engines.delivery_worker.database.transaction",
+            side_effect=fail_one_commit_after_update,
+        ):
+            await worker._deliver(job)
+
+        self.assertTrue(sender_ack.is_set())
+        current = database.get_job(job_id)
+        self.assertEqual(current["delivery_status"], "failed")
+        self.assertIsNone(current["next_delivery_at"])
+        self.assertIsNone(current["delivery_worker_id"])
+        self.assertIn("manuelle Prüfung", current["delivery_error"])
+        self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+        self.assertFalse(fail_next_commit["armed"])
+
     async def test_cancel_before_sender_starts_is_immediately_retryable(self):
         import time
 
