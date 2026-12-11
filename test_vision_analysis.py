@@ -931,6 +931,27 @@ class VisionNmsOrderingTests(unittest.TestCase):
         other_class = {"label": "person", "confidence": 0.6, "box": [0.1, 0.1, 0.5, 0.5]}
         self.assertEqual(vision_analysis._nms([low, other_class, high]), [high, other_class])
 
+    def test_nms_exact_box_ties_are_permutation_invariant_and_prefer_composition(self):
+        lower = {
+            "label": "car", "category": "vehicle", "confidence": 0.9004,
+            "box": [0.1, 0.1, 0.5, 0.5], "composition_score": 0.2,
+        }
+        higher = {
+            "label": "car", "category": "vehicle", "confidence": 0.9004,
+            "box": [0.1, 0.1, 0.5, 0.5], "composition_score": 0.9,
+        }
+        self.assertEqual(vision_analysis._nms([lower, higher]), [higher])
+        self.assertEqual(vision_analysis._nms([higher, lower]), [higher])
+
+    def test_nms_keeps_raw_confidence_order_when_display_scores_quantize_equal(self):
+        lower = {"label": "car", "confidence": 0.9003,
+                 "box": [0.1, 0.1, 0.5, 0.5]}
+        higher = {"label": "car", "confidence": 0.9004,
+                  "box": [0.11, 0.1, 0.51, 0.51]}
+        self.assertEqual(round(lower["confidence"], 3), round(higher["confidence"], 3))
+        self.assertEqual(vision_analysis._nms([lower, higher]), [higher])
+        self.assertEqual(vision_analysis._nms([higher, lower]), [higher])
+
     def test_nms_equal_confidence_uses_input_order_deterministically(self):
         first = {"label": "bus", "confidence": 0.8, "box": [0.1, 0.1, 0.5, 0.5]}
         second = {"label": "bus", "confidence": 0.8, "box": [0.11, 0.1, 0.51, 0.5]}

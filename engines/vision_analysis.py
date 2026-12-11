@@ -224,11 +224,28 @@ def _nms(candidates: list[dict[str, Any]], threshold: float = 0.45) -> list[dict
         normalized["confidence"] = score
         validated.append((index, normalized))
 
-    # Canonical class/geometry tie-break makes equal-score NMS invariant to
-    # candidate row permutation; source index only resolves identical boxes.
+    # Canonical class/geometry/quality tie-break makes NMS invariant to
+    # candidate row permutation, including exact-box duplicates. Confidence
+    # remains unrounded here so quantized display scores cannot change winners.
+    def tie_quality(candidate: dict[str, Any]) -> tuple[str, float]:
+        category = candidate.get("category", "")
+        if not isinstance(category, str):
+            category = ""
+        raw_composition = candidate.get("composition_score", 0.0)
+        if isinstance(raw_composition, bool) or not isinstance(raw_composition, (int, float)):
+            composition = 0.0
+        else:
+            try:
+                composition = float(raw_composition)
+            except (OverflowError, TypeError, ValueError):
+                composition = 0.0
+            if not math.isfinite(composition):
+                composition = 0.0
+        return category.casefold(), -composition
+
     validated.sort(key=lambda pair: (
         -pair[1]["confidence"], pair[1]["label"].casefold(),
-        tuple(pair[1]["box"]), pair[0],
+        tuple(pair[1]["box"]), tie_quality(pair[1]),
     ))
     # Compare only against retained boxes of the same class. The former global
     # kept-list scan was quadratic across unrelated labels; bucketing preserves
