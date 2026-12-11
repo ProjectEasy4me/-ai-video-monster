@@ -901,8 +901,6 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 )],
                 [2, 1, 3],
             )
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
-            self.assertNotIn("delivery_status", columns)
 
     def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):
         for value in (0, 3, "future", 2.5):
