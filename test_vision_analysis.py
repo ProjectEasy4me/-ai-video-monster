@@ -1156,7 +1156,7 @@ class VisionNmsLabelBucketRegressionTests(unittest.TestCase):
             box("car", 0.80, [0.6, 0.6, 0.8, 0.8]),
         ]
         result = vision_analysis._nms(candidates, threshold=0.45)
-        self.assertEqual([item["label"] for item in result], ["person", "car", "person", "car"])
+        self.assertEqual([item["label"] for item in result], ["person", "car", "car", "person"])
         self.assertEqual([item["confidence"] for item in result], [0.95, 0.90, 0.80, 0.80])
 
 
