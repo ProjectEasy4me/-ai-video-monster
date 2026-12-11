@@ -783,9 +783,11 @@ def finish_delivery(job_id: str, worker_id: str) -> None:
     """Markiert einen erfolgreich zugestellten Auftrag."""
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
-    now = time.time()
 
     with transaction() as db:
+        # updated_at drives retention eligibility; capture transition time only
+        # after SQLite's write lock is acquired to avoid backdating an ACK.
+        now = time.time()
         result = db.execute("""
             UPDATE jobs
             SET delivery_status = 'sent',
