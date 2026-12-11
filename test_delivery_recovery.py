@@ -334,7 +334,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                     # The other process still owns SQLite's writer lock. Simulate
                     # the recovery timeout elapsing before BEGIN IMMEDIATE returns.
                     clock["now"] = base_time + 200.0
-                    holder.stdin.write("release\\n")
+                    holder.stdin.write("release\n")
                     holder.stdin.flush()
                     self.assertEqual(recovery.result(timeout=15), 1)
             self.assertEqual(holder.wait(timeout=10), 0)
