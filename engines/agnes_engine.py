@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import errno
 import json
 import ipaddress
 import math
@@ -22,7 +24,34 @@ MAX_GENERATED_VIDEO_BYTES = 512 * 1024 * 1024
 MAX_API_RESPONSE_BYTES = 1024 * 1024
 
 
-def _remove_temporary_file(path: Path) -> None:
+def _link_without_overwrite(source: Path, destination: Path) -> None:
+    """Atomically publish a same-filesystem file without replacing a racing target.
+
+    Android's Bionic-backed Python may omit os.link even though libc exposes
+    linkat. Keep the native os.link path where available and use linkat with
+    AT_FDCWD only as the Linux/Android compatibility fallback.
+    """
+    link = getattr(os, "link", None)
+    if callable(link):
+        link(source, destination)
+        return
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    linkat = getattr(libc, "linkat", None)
+    if linkat is None:
+        raise OSError(errno.ENOSYS, "atomic no-replace link is unavailable", str(destination))
+    linkat.argtypes = (
+        ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int
+    )
+    linkat.restype = ctypes.c_int
+    # Linux/Android AT_FDCWD. Both paths are in the same directory.
+    result = linkat(-100, os.fsencode(source), -100, os.fsencode(destination), 0)
+    if result != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number), str(destination))
+
+
+def _remove_temporary_file(path: Path) -> None
     try:
         path.unlink(missing_ok=True)
     except OSError:
@@ -318,7 +347,7 @@ def _download(url: str, destination: Path):
         else:
             # Publish without replacing a file that appeared after the initial
             # check. A same-directory hard link is atomic and fails safely.
-            os.link(temporary, destination)
+            _link_without_overwrite(temporary, destination)
             temporary.unlink()
 
     except BaseException:

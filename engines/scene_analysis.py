@@ -1202,7 +1202,7 @@ async def render_subtitle_preview(
                 f"scale=540:-2,subtitles=filename='{escaped_ass}',"
                 f"select='gte(t,{timestamp:.3f})'"
             ),
-            "-vsync", "0", "-frames:v", "1", "-an", "-sn", "-dn",
+            "-frames:v", "1", "-an", "-sn", "-dn",
             "-q:v", "4", "-f", "image2", str(temporary),
         ]
         await _run_scene_detection(command, timeout=45.0)

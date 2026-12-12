@@ -239,7 +239,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 calls["output"] += 1
                 # The first lstat is Path.is_symlink(); race the subsequent
                 # regular-file inspection, after initial symlink rejection.
-                if calls["output"] == 2 and stat.S_ISREG(result.st_mode):
+                if calls["output"] == 1 and stat.S_ISREG(result.st_mode):
                     swapped["done"] = True
                     self.output.unlink()
                     self.output.symlink_to(victim)

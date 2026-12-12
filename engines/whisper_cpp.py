@@ -19,6 +19,7 @@ MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
 MAX_JSON_SEGMENTS = 10_000
 MAX_JSON_ENTRIES = 100_000
+MAX_JSON_NESTING_DEPTH = 128
 MAX_INFERENCE_CHUNKS = 600
 
 
@@ -395,6 +396,30 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
         raise ValueError("whisper.cpp JSON-Ausgabe enthält ungültiges Unicode.") from exc
     if payload_size > 16 * 1024 * 1024:
         raise ValueError("whisper.cpp JSON-Ausgabe überschreitet 16 MiB.")
+    # json.loads can recurse deeply before its typed validators run. Scan only
+    # structural delimiters outside quoted strings first, and fail closed at a
+    # bounded depth (including malformed-but-deep server payloads).
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in payload:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == chr(92):
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > MAX_JSON_NESTING_DEPTH:
+                raise ValueError("whisper.cpp erzeugte kein gültiges JSON (Verschachtelungslimit).")
+        elif character in "]}":
+            depth -= 1
+
     def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for key, value in pairs:

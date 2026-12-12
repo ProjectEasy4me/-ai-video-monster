@@ -701,5 +701,38 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 self.assertEqual(destination.read_bytes(), b"video-payload")
 
 
+class AgnesAtomicLinkFallbackTests(unittest.TestCase):
+    def test_android_linkat_fallback_publishes_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([b"fallback-video"])
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                agnes_engine._download("https://cdn.example/video.mp4", destination)
+            self.assertEqual(destination.read_bytes(), b"fallback-video")
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
+    def test_android_linkat_fallback_rejects_racing_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+
+            class RacingResponse(FakeResponse):
+                def read(self, size=-1):
+                    chunk = super().read(size)
+                    if not chunk and not destination.exists():
+                        destination.write_bytes(b"other-job-output")
+                    return chunk
+
+            response = RacingResponse([b"downloaded-video"])
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._download("https://cdn.example/video.mp4", destination)
+            self.assertEqual(destination.read_bytes(), b"other-job-output")
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

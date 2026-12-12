@@ -567,6 +567,16 @@ def test_rejects_pathologically_long_numeric_lexemes_before_conversion(self):
 
 
 
+class WhisperJSONNestingLimitRegressionTests(unittest.TestCase):
+    def test_deep_json_and_deep_malformed_json_fail_as_controlled_value_error(self):
+        deeply_nested = "[" * 200 + "0" + "]" * 200
+        malformed_server = '{"segments":' + "[" * 200 + "null" + "]" * 200 + "}"
+        for payload in (deeply_nested, malformed_server):
+            with self.subTest(payload_prefix=payload[:24]):
+                with self.assertRaisesRegex(ValueError, "gültiges JSON"):
+                    parse_whisper_cpp_full_json(payload, "en")
+
+
 if __name__ == "__main__":
     unittest.main()
 

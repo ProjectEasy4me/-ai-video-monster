@@ -23,8 +23,34 @@ MAX_PROCESS_STDERR_BYTES = 8 * 1024 * 1024
 MAX_COMMAND_ARGUMENTS = 512
 MAX_COMMAND_ARGUMENT_BYTES = 64 * 1024
 MAX_COMMAND_TOTAL_BYTES = 256 * 1024
+MAX_JSON_NESTING_DEPTH = 128
 
 logger = logging.getLogger(__name__)
+
+
+def _json_exceeds_nesting_limit(payload: str, limit: int = MAX_JSON_NESTING_DEPTH) -> bool:
+    """Bound JSON structural depth without being confused by braces in strings."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in payload:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == chr(92):
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif character in "]}":
+            depth -= 1
+    return False
 
 # Nur vollständige, vom Prompt-Parser erzeugte Filter sind erlaubt.
 # Präfix-Freigaben wären zu weit: Sie könnten unbekannte FFmpeg-Optionen
@@ -268,6 +294,8 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-of", "json", str(source),
     ], timeout=60)
 
+    if not isinstance(result, str) or _json_exceeds_nesting_limit(result):
+        raise RuntimeError("FFprobe lieferte ungültige Metadaten")
     try:
         metadata = json.loads(result)
     except (TypeError, json.JSONDecodeError, RecursionError) as exc:
@@ -498,18 +526,18 @@ async def render_video(
     raw_output = Path(output_path)
     if raw_source.is_symlink():
         raise ValueError("Symbolische Links sind als Eingabe nicht erlaubt")
-    if raw_output.is_symlink():
-        raise ValueError("Symbolische Links sind als Ausgabe nicht erlaubt")
     try:
         source_mode = raw_source.lstat().st_mode
     except FileNotFoundError:
         raise FileNotFoundError(str(raw_source))
     if not stat.S_ISREG(source_mode):
         raise ValueError("Eingabe muss eine reguläre Videodatei sein")
-    if raw_output.exists():
+    try:
         output_mode = raw_output.lstat().st_mode
-        if not stat.S_ISREG(output_mode):
-            raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
+    except FileNotFoundError:
+        output_mode = None
+    if output_mode is not None and not stat.S_ISREG(output_mode):
+        raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
 
     source = raw_source.resolve()
     # Resolve only the parent directory, never the leaf: a concurrent symlink
