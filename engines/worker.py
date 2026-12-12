@@ -24,6 +24,41 @@ IDLE_INTERVAL = 3
 Processor = Callable[[dict], Awaitable[str]]
 
 
+PROCESSOR_CANCEL_GRACE_SECONDS = 1.0
+
+
+def _consume_orphan_result(task: asyncio.Task) -> None:
+    """Retrieve late exceptions from a processor that ignored cancellation."""
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("Abgebrochener Processor endete später mit einem Fehler")
+
+
+async def _cancel_processor_bounded(task: asyncio.Task, job_id: str) -> None:
+    """Request cancellation but never let cancellation-resistant code wedge the worker.
+
+    Processor outputs are per-attempt UUID paths; a late task cannot overwrite a
+    successor's artifact. A task that ignores cancellation is detached and its
+    eventual exception is consumed.
+    """
+    if task.done():
+        await asyncio.gather(task, return_exceptions=True)
+        return
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=PROCESSOR_CANCEL_GRACE_SECONDS)
+    if done:
+        await asyncio.gather(task, return_exceptions=True)
+        return
+    logger.error(
+        "Processor ignoriert Cancellation; Worker entkoppelt ihn nach Grace-Timeout: %s",
+        job_id,
+    )
+    task.add_done_callback(_consume_orphan_result)
+
+
 class Worker:
     def __init__(
         self,
@@ -101,8 +136,7 @@ class Worker:
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if lease_wait_task in done and lease_lost.is_set() and not processor_task.done():
-                processor_task.cancel()
-                await asyncio.gather(processor_task, return_exceptions=True)
+                await _cancel_processor_bounded(processor_task, job_id)
                 raise database.WorkerOwnershipError(
                     "Job-Lease während der Verarbeitung verloren; Processor abgebrochen"
                 )
@@ -128,9 +162,7 @@ class Worker:
 
         except asyncio.CancelledError:
             logger.warning("Job durch Worker-Stopp unterbrochen: %s", job_id)
-            if not processor_task.done():
-                processor_task.cancel()
-            await asyncio.gather(processor_task, return_exceptions=True)
+            await _cancel_processor_bounded(processor_task, job_id)
             try:
                 database.update_job(
                     job_id=job_id,

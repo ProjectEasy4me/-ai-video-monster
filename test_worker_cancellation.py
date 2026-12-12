@@ -49,6 +49,42 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["worker_id"], "worker-new")
         self.assertIsNone(result["error"])
 
+    async def test_cancel_resistant_processor_does_not_wedge_lease_loss(self):
+        job_id = database.create_job(123, "Cancellation resistant")
+        claimed = database.claim_next_job("worker-old")
+        started = asyncio.Event()
+        cancellation_seen = asyncio.Event()
+        release_orphan = asyncio.Event()
+
+        async def resistant_processor(_job):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancellation_seen.set()
+                # Simulate a third-party async provider suppressing cancellation.
+                await release_orphan.wait()
+                return "late-unique-artifact.mp4"
+
+        worker = Worker(resistant_processor, "worker-old")
+        with patch("engines.worker.HEARTBEAT_INTERVAL", 0.01), patch(
+            "engines.worker.PROCESSOR_CANCEL_GRACE_SECONDS", 0.02
+        ):
+            task = asyncio.create_task(worker._process_job(claimed))
+            await started.wait()
+            with database.transaction() as connection:
+                connection.execute(
+                    "UPDATE jobs SET worker_id=?, heartbeat_at=? WHERE id=?",
+                    ("worker-new", __import__("time").time(), job_id),
+                )
+            await asyncio.wait_for(task, timeout=0.5)
+            self.assertTrue(cancellation_seen.is_set())
+            result = database.get_job(job_id)
+            self.assertEqual(result["status"], "processing")
+            self.assertEqual(result["worker_id"], "worker-new")
+            release_orphan.set()
+            await asyncio.sleep(0)
+
     async def test_transient_failures_stop_at_configured_attempt_limit(self):
         job_id = database.create_job(
             123,
