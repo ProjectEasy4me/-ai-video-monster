@@ -759,7 +759,9 @@ class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "oversized.mp4"
-            source.write_bytes(b"source")
+            # Must exceed MAX_UPLOAD_BYTES so the compression and ffprobe
+            # validation path is actually reached.
+            source.write_bytes(b"source" * 2048)
             probe = BrokenProbe()
             encoder_command = []
             async def spawn(*args, **kwargs):
