@@ -1183,8 +1183,8 @@ class SubtitlePreviewOutputSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(
                 scene_analysis, "probe_video",
                 new=AsyncMock(side_effect=create_racing_symlink),
-            ), patch.object(
-                scene_analysis, "build_karaoke_ass", return_value="[Script Info]",
+            ), patch(
+                "engines.subtitle_engine.build_karaoke_ass", return_value="[Script Info]",
             ), patch.object(
                 scene_analysis, "_run_scene_detection", new=AsyncMock(),
             ) as render:
