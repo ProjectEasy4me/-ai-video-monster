@@ -536,6 +536,8 @@ async def render_video(
         output_mode = raw_output.lstat().st_mode
     except FileNotFoundError:
         output_mode = None
+    if output_mode is not None and stat.S_ISLNK(output_mode):
+        raise ValueError("Symbolische Links sind als Ausgabe nicht erlaubt")
     if output_mode is not None and not stat.S_ISREG(output_mode):
         raise ValueError("Ausgabeziel muss eine reguläre Datei sein")
 
