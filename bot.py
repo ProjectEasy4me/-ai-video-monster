@@ -96,7 +96,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
-        "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut."
+        "Mit /retrydelivery AUFTRAGSNUMMER startest du einen fehlgeschlagenen Video-Versand erneut. "
+        "Für unklare Sendungen ist /retrydelivery AUFTRAGSNUMMER DUPLICATE_RISK erforderlich."
     )
 
 async def configure_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -753,9 +754,9 @@ async def retry_delivery_command(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    if len(context.args) != 1:
+    if len(context.args) not in (1, 2):
         await update.effective_message.reply_text(
-            "Nutzung: /retrydelivery AUFTRAGSNUMMER"
+            "Nutzung: /retrydelivery AUFTRAGSNUMMER [DUPLICATE_RISK]"
         )
         return
 
@@ -769,10 +770,20 @@ async def retry_delivery_command(
         )
         return
 
-    retried = database.retry_failed_delivery_by_prefix(
-        job_id_prefix=job_id,
-        user_id=update.effective_user.id,
-    )
+    if len(context.args) == 2:
+        if context.args[1] != "DUPLICATE_RISK":
+            await update.effective_message.reply_text(
+                "Für eine Quarantäne-Wiederholung musst du exakt DUPLICATE_RISK bestätigen."
+            )
+            return
+        retried = database.retry_quarantined_delivery_by_prefix(
+            job_id_prefix=job_id, user_id=update.effective_user.id,
+            confirmation=context.args[1],
+        )
+    else:
+        retried = database.retry_failed_delivery_by_prefix(
+            job_id_prefix=job_id, user_id=update.effective_user.id,
+        )
     if retried:
         await update.effective_message.reply_text(
             "✅ Der Versand wurde erneut eingereiht.\n\n"
@@ -780,9 +791,18 @@ async def retry_delivery_command(
             "kann eine erneute Zustellung ein Duplikat erzeugen. "
             "Bei einem unklaren Abbruch bitte zuerst deinen Chat auf das Video prüfen."
         )
+    elif len(context.args) == 1 and database.has_quarantined_delivery_by_prefix(
+        job_id, update.effective_user.id
+    ):
+        await update.effective_message.reply_text(
+            "⚠️ Dieser Versand ist quarantänisiert, weil Telegram ihn möglicherweise bereits angenommen hat. "
+            "Prüfe zuerst deinen Chat und warte, bis kein alter Upload mehr läuft. "
+            "Nur wenn du das Duplikatrisiko bewusst akzeptierst: "
+            f"/retrydelivery {job_id} DUPLICATE_RISK"
+        )
     else:
         await update.effective_message.reply_text(
-            "Kein fehlgeschlagener Versand mit dieser Auftragsnummer gefunden."
+            "Kein fehlgeschlagener oder bestätigbarer quarantänisierter Versand mit dieser Auftragsnummer gefunden."
         )
 
 

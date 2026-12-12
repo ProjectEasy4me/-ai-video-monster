@@ -163,35 +163,38 @@ def initialize() -> None:
             raise DatabaseError("Ungültige schema_version: genau ein Eintrag erforderlich")
 
         current = versions[0]["version"]
-        if type(current) is not int or current not in (1, 2):
+        if type(current) is not int or current not in (1, 2, 3):
             raise DatabaseError("Unbekannte oder ungültige Datenbankversion")
 
-        columns = {
-            row["name"]
-            for row in db.execute("PRAGMA table_info(jobs)").fetchall()
-        }
+        if current < 2:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)").fetchall()}
+            additions = [
+                ("delivery_status", "TEXT NOT NULL DEFAULT 'not_ready'"),
+                ("delivery_attempts", "INTEGER NOT NULL DEFAULT 0"),
+                ("max_delivery_attempts", "INTEGER NOT NULL DEFAULT 5"),
+                ("delivery_worker_id", "TEXT"),
+                ("delivery_heartbeat_at", "REAL"),
+                ("next_delivery_at", "REAL"),
+                ("delivery_error", "TEXT"),
+            ]
+            for name, definition in additions:
+                if name not in columns:
+                    db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+            db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_jobs_delivery
+                ON jobs(delivery_status, next_delivery_at)
+            """)
+            db.execute("UPDATE schema_version SET version = 2")
 
-        additions = [
-            ("delivery_status", "TEXT NOT NULL DEFAULT 'not_ready'"),
-            ("delivery_attempts", "INTEGER NOT NULL DEFAULT 0"),
-            ("max_delivery_attempts", "INTEGER NOT NULL DEFAULT 5"),
-            ("delivery_worker_id", "TEXT"),
-            ("delivery_heartbeat_at", "REAL"),
-            ("next_delivery_at", "REAL"),
-            ("delivery_error", "TEXT"),
-        ]
-
-        for name, definition in additions:
-            if name not in columns:
-                db.execute(
-                    f"ALTER TABLE jobs ADD COLUMN {name} {definition}"
-                )
-
-        db.execute("""
-            CREATE INDEX IF NOT EXISTS idx_jobs_delivery
-            ON jobs(delivery_status, next_delivery_at)
-        """)
-        db.execute("UPDATE schema_version SET version = 2")
+        if current < 3:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)").fetchall()}
+            for name, definition in (
+                ("delivery_quarantined_at", "REAL"),
+                ("delivery_quarantine_reason", "TEXT"),
+            ):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+            db.execute("UPDATE schema_version SET version = 3")
 
 
 
@@ -844,6 +847,79 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60, retry_on_err
         )
 
 
+def quarantine_delivery(job_id: str, worker_id: str, reason: str) -> None:
+    """Fence an ambiguous send so it cannot be retried as an ordinary failure."""
+    _validate_job_id(job_id)
+    _validate_worker_id(worker_id)
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Quarantänegrund muss eine nichtleere Zeichenkette sein")
+    with transaction() as db:
+        now = time.time()
+        result = db.execute(
+            "UPDATE jobs SET delivery_status='quarantined', next_delivery_at=NULL, "
+            "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, delivery_error=?, "
+            "delivery_quarantined_at=?, delivery_quarantine_reason=?, updated_at=? "
+            "WHERE id=? AND delivery_status='sending' AND delivery_worker_id=?",
+            (reason[:4000], now, reason[:4000], now, job_id, worker_id),
+        )
+        if result.rowcount != 1:
+            raise WorkerOwnershipError("Versandauftrag gehört diesem Worker nicht")
+
+
+def has_quarantined_delivery_by_prefix(job_id_prefix: str, user_id: int) -> bool:
+    _validate_user_id(user_id)
+    if not isinstance(job_id_prefix, str):
+        return False
+    prefix = job_id_prefix.lower()
+    if not 12 <= len(prefix) <= 32 or any(c not in "0123456789abcdef" for c in prefix):
+        return False
+    with _connect() as db:
+        rows = db.execute(
+            "SELECT id FROM jobs WHERE user_id=? AND status='completed' "
+            "AND delivery_status='quarantined' AND id LIKE ? LIMIT 2",
+            (user_id, prefix + "%"),
+        ).fetchall()
+    return len(rows) == 1
+
+
+def retry_quarantined_delivery_by_prefix(
+    job_id_prefix: str, user_id: int, confirmation: str,
+) -> bool:
+    """Retry an ambiguous send only after explicit duplicate-risk confirmation."""
+    _validate_user_id(user_id)
+    if confirmation != "DUPLICATE_RISK" or not isinstance(job_id_prefix, str):
+        return False
+    prefix = job_id_prefix.lower()
+    if not 12 <= len(prefix) <= 32 or any(c not in "0123456789abcdef" for c in prefix):
+        return False
+    with transaction() as db:
+        rows = db.execute(
+            "SELECT id, output_path FROM jobs WHERE user_id=? AND status='completed' "
+            "AND delivery_status='quarantined' AND output_path IS NOT NULL "
+            "AND output_path != '' AND id LIKE ? LIMIT 2",
+            (user_id, prefix + "%"),
+        ).fetchall()
+        if len(rows) != 1:
+            return False
+        output_path = Path(rows[0]["output_path"])
+        try:
+            if not stat.S_ISREG(output_path.lstat().st_mode):
+                return False
+        except OSError:
+            return False
+        now = time.time()
+        result = db.execute(
+            "UPDATE jobs SET delivery_status='pending', delivery_attempts=0, "
+            "next_delivery_at=?, delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
+            "delivery_error=NULL, delivery_quarantined_at=NULL, "
+            "delivery_quarantine_reason=NULL, updated_at=? "
+            "WHERE id=? AND user_id=? AND status='completed' "
+            "AND delivery_status='quarantined'",
+            (now, now, rows[0]["id"], user_id),
+        )
+        return result.rowcount == 1
+
+
 def heartbeat_delivery(job_id, worker_id):
     """Aktualisiert den Heartbeat eines Versand-Workers."""
     _validate_job_id(job_id)
@@ -874,15 +950,15 @@ def recover_stale_deliveries(timeout_seconds: int = 120):
         now = time.time()
         cutoff = now - timeout_seconds
         result = db.execute(
-            "UPDATE jobs SET delivery_status='failed', next_delivery_at=NULL, "
-            "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, "
-            "delivery_error=?, updated_at=? "
+            "UPDATE jobs SET delivery_status='quarantined', next_delivery_at=NULL, "
+            "delivery_worker_id=NULL, delivery_heartbeat_at=NULL, delivery_error=?, "
+            "delivery_quarantined_at=?, delivery_quarantine_reason=?, updated_at=? "
             "WHERE delivery_status='sending' "
-            "AND (delivery_heartbeat_at IS NULL "
-            "OR delivery_heartbeat_at <= ?)",
+            "AND (delivery_heartbeat_at IS NULL OR delivery_heartbeat_at <= ?)",
             (
-                "Versandstatus nach Worker-Absturz unklar; "
-                "manuelle Prüfung vor erneutem Senden erforderlich",
+                "Versandstatus nach Worker-Absturz unklar; manuelle Prüfung vor erneutem Senden erforderlich",
+                now,
+                "Verwaiste Versand-Lease; Telegram-Annahme ist unbekannt",
                 now,
                 cutoff,
             ),

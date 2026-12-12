@@ -220,18 +220,17 @@ class DeliveryWorker:
                 await _cancel_sender_bounded(sender_task)
             if not sent:
                 try:
-                    database.fail_delivery(
-                        job_id,
-                        lease_owner,
-                        (
-                            "Versandstatus nach Abbruch unklar; "
-                            "manuelle Prüfung vor erneutem Senden erforderlich"
-                            if send_started
-                            else "Versand vor dem Senden durch Worker-Stopp unterbrochen"
-                        ),
-                        retry_delay_seconds=0,
-                        retry_on_error=not send_started,
-                    )
+                    if send_started:
+                        database.quarantine_delivery(
+                            job_id, lease_owner,
+                            "Versandstatus nach Abbruch unklar; manuelle Prüfung vor erneutem Senden erforderlich",
+                        )
+                    else:
+                        database.fail_delivery(
+                            job_id, lease_owner,
+                            "Versand vor dem Senden durch Worker-Stopp unterbrochen",
+                            retry_delay_seconds=0, retry_on_error=True,
+                        )
                 except Exception:
                     logger.exception(
                         "Versandauftrag konnte beim Abbruch nicht freigegeben werden: %s",
@@ -246,15 +245,9 @@ class DeliveryWorker:
                         # Telegram may have accepted the upload before a
                         # timeout/connection reset reached the client. Never
                         # blindly retry this ambiguous outcome: it can duplicate.
-                        database.fail_delivery(
-                            job_id,
-                            lease_owner,
-                            (
-                                f"{type(exc).__name__}: Versandantwort unklar; "
-                                "manuelle Prüfung vor erneutem Senden erforderlich"
-                            ),
-                            retry_delay_seconds=0,
-                            retry_on_error=False,
+                        database.quarantine_delivery(
+                            job_id, lease_owner,
+                            f"{type(exc).__name__}: Versandantwort unklar; manuelle Prüfung vor erneutem Senden erforderlich",
                         )
                     else:
                         database.fail_delivery(
@@ -270,16 +263,9 @@ class DeliveryWorker:
                     )
             else:
                 try:
-                    database.fail_delivery(
-                        job_id,
-                        lease_owner,
-                        (
-                            "Telegram-Versand wurde gestartet und war "
-                            "erfolgreich, aber der Abschluss konnte nicht "
-                            "gespeichert werden; manuelle Prüfung erforderlich"
-                        ),
-                        retry_delay_seconds=0,
-                        retry_on_error=False,
+                    database.quarantine_delivery(
+                        job_id, lease_owner,
+                        "Telegram-Versand wurde gestartet und war erfolgreich, aber der Abschluss konnte nicht gespeichert werden; manuelle Prüfung erforderlich",
                     )
                 except Exception:
                     logger.exception(
