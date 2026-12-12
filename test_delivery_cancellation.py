@@ -1,10 +1,11 @@
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engines import database
+from engines import database, atomic_files
 from engines.delivery_worker import DeliveryWorker, compress_for_delivery, _delivery_retry_delay
 
 
@@ -624,3 +625,58 @@ class CancellationResistantSenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(database.retry_quarantined_delivery_by_prefix(
             job_id[:12], 123, "DUPLICATE_RISK"
         ))
+
+
+class DurablePublicationTests(unittest.TestCase):
+    def test_file_sync_precedes_replace_and_directory_sync_follows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".out.tmp", root / "out.mp4"
+            source.write_bytes(b"complete")
+            destination.write_bytes(b"old")
+            events = []
+            real_fsync, real_replace = os.fsync, os.replace
+
+            def recording_fsync(fd):
+                events.append("fsync")
+                return real_fsync(fd)
+
+            def recording_replace(src, dst):
+                events.append("replace")
+                return real_replace(src, dst)
+
+            with patch("engines.atomic_files.os.fsync", side_effect=recording_fsync), patch(
+                "engines.atomic_files.os.replace", side_effect=recording_replace
+            ):
+                atomic_files.durable_replace(source, destination)
+
+            self.assertEqual(destination.read_bytes(), b"complete")
+            self.assertFalse(source.exists())
+            self.assertEqual(events, ["fsync", "replace", "fsync"])
+
+    def test_symlink_source_is_rejected_without_touching_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            victim, source, destination = root / "victim", root / "temp", root / "out"
+            victim.write_bytes(b"victim")
+            destination.write_bytes(b"old")
+            try:
+                source.symlink_to(victim)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are not supported")
+            with self.assertRaises(OSError):
+                atomic_files.durable_replace(source, destination)
+            self.assertEqual(victim.read_bytes(), b"victim")
+            self.assertEqual(destination.read_bytes(), b"old")
+
+    def test_cross_directory_replace_is_rejected_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            other = root / "other"
+            other.mkdir()
+            source, destination = root / "temp", other / "out"
+            source.write_bytes(b"data")
+            with self.assertRaisesRegex(ValueError, "same-directory"):
+                atomic_files.durable_replace(source, destination)
+            self.assertTrue(source.exists())
+            self.assertFalse(destination.exists())
