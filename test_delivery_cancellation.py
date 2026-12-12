@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from engines import database, atomic_files
 from engines.delivery_worker import DeliveryWorker, compress_for_delivery, _delivery_retry_delay
@@ -680,3 +680,80 @@ class DurablePublicationTests(unittest.TestCase):
                 atomic_files.durable_replace(source, destination)
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
+
+
+class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ffmpeg_pipe_error_terminates_and_reaps_encoder(self):
+        class BrokenProcess:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.waited = False
+            async def communicate(self):
+                raise RuntimeError("injected FFmpeg pipe transport failure")
+            def terminate(self):
+                self.terminated = True
+            def kill(self):
+                self.terminated = True
+            async def wait(self):
+                self.waited = True
+                self.returncode = -15
+                return self.returncode
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "oversized.mp4"
+            source.write_bytes(b"source")
+            process = BrokenProcess()
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                new=AsyncMock(return_value=process),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "transport failure"):
+                    await compress_for_delivery(source)
+            self.assertTrue(process.terminated)
+            self.assertTrue(process.waited)
+            self.assertEqual(list(Path(directory).glob("*.delivery.mp4")), [])
+
+    async def test_ffprobe_pipe_error_terminates_and_reaps_probe(self):
+        class Encoder:
+            returncode = 0
+            async def communicate(self):
+                Path(encoder_command[-1]).write_bytes(b"valid-sized-mp4")
+                return b"", b""
+
+        class BrokenProbe:
+            returncode = None
+            def __init__(self):
+                self.terminated = False
+                self.waited = False
+            async def communicate(self):
+                raise RuntimeError("injected ffprobe pipe transport failure")
+            def terminate(self):
+                self.terminated = True
+            def kill(self):
+                self.terminated = True
+            async def wait(self):
+                self.waited = True
+                self.returncode = -15
+                return self.returncode
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "oversized.mp4"
+            source.write_bytes(b"source")
+            probe = BrokenProbe()
+            encoder_command = []
+            async def spawn(*args, **kwargs):
+                if args[0] == "ffmpeg":
+                    encoder_command[:] = args
+                    return Encoder()
+                return probe
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1024), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "transport failure"):
+                    await compress_for_delivery(source)
+            self.assertTrue(probe.terminated)
+            self.assertTrue(probe.waited)
+            self.assertEqual(list(Path(directory).glob("*.delivery.mp4")), [])

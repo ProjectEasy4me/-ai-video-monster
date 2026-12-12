@@ -379,6 +379,11 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
                 await _terminate_subprocess(process)
                 raise
+            except BaseException:
+                # Pipe/transport errors are not limited to timeout/cancellation.
+                # Reap the encoder before its temporary path can be retried or removed.
+                await _terminate_subprocess(process)
+                raise
 
             if process.returncode != 0:
                 error_text = error.decode(errors="replace")[-1000:]
@@ -450,6 +455,11 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     crf,
                 )
                 continue
+            except BaseException:
+                # A pipe read/transport failure can happen before communicate()
+                # returns; do not leave ffprobe attached to a temporary MP4.
+                await _terminate_subprocess(probe)
+                raise
 
             try:
                 probe_data = json.loads(probe_stdout.decode(errors="replace"))

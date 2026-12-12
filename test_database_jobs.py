@@ -1207,3 +1207,63 @@ class DeliveryQuarantineDatabaseTests(unittest.TestCase):
             job_id[:12], 909, "DUPLICATE_RISK"
         ))
         self.assertEqual(database.get_job(job_id)["delivery_status"], "quarantined")
+
+
+class MigrationInterruptedTransactionTests(unittest.TestCase):
+    def test_interrupted_v2_to_v3_migration_rolls_back_all_schema_changes(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "interrupted-v2.sqlite3"
+            connection = sqlite3.connect(path)
+            try:
+                connection.executescript("""
+                    CREATE TABLE jobs (
+                        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL,
+                        input_path TEXT NOT NULL, output_path TEXT, worker_id TEXT,
+                        heartbeat_at REAL, priority INTEGER NOT NULL DEFAULT 0,
+                        attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+                        error TEXT, created_at REAL NOT NULL, updated_at REAL,
+                        started_at REAL, finished_at REAL,
+                        delivery_status TEXT NOT NULL DEFAULT 'not_ready',
+                        delivery_attempts INTEGER NOT NULL DEFAULT 0,
+                        max_delivery_attempts INTEGER NOT NULL DEFAULT 5,
+                        delivery_worker_id TEXT, delivery_heartbeat_at REAL,
+                        next_delivery_at REAL, delivery_error TEXT
+                    );
+                    CREATE TABLE schema_version(version INTEGER NOT NULL);
+                    INSERT INTO schema_version VALUES (2);
+                    INSERT INTO jobs(id,user_id,prompt,input_path,created_at,updated_at)
+                    VALUES ('preserved', 77, 'keep', '', 1, 1);
+                """)
+                connection.commit()
+            finally:
+                connection.close()
+
+            original_connect = database._connect
+            def deny_quarantine_column_ddl():
+                db = original_connect()
+                def authorizer(action, arg1, arg2, database_name, trigger_name):
+                    if action == sqlite3.SQLITE_ALTER_TABLE and arg1 == "jobs":
+                        return sqlite3.SQLITE_DENY
+                    return sqlite3.SQLITE_OK
+                db.set_authorizer(authorizer)
+                return db
+
+            original_path = database.DB_PATH
+            database.DB_PATH = path
+            try:
+                with patch.object(database, "_connect", side_effect=deny_quarantine_column_ddl):
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        database.initialize()
+                with database._connect() as db:
+                    version = db.execute("SELECT version FROM schema_version").fetchone()[0]
+                    columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+                    row = db.execute("SELECT prompt FROM jobs WHERE id='preserved'").fetchone()
+                self.assertEqual(version, 2)
+                self.assertNotIn("delivery_quarantined_at", columns)
+                self.assertNotIn("delivery_quarantine_reason", columns)
+                self.assertEqual(row["prompt"], "keep")
+            finally:
+                database.DB_PATH = original_path
