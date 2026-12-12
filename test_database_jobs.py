@@ -1092,6 +1092,11 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 INSERT INTO jobs(id,user_id,prompt,input_path,created_at,updated_at,
                     delivery_status,delivery_attempts,delivery_error)
                 VALUES ('v2-preserved',77,'preserve','',10,10,'failed',2,'review');
+                INSERT INTO jobs(id,user_id,status,prompt,input_path,created_at,updated_at,
+                    output_path,delivery_status,delivery_attempts,delivery_error)
+                VALUES ('v2-ambiguous',78,'completed','old ambiguous send','',20,30,
+                    '/tmp/ambiguous.mp4','failed',1,
+                    'ConnectionError: manuelle Prüfung vor erneutem Senden erforderlich');
             """)
         finally:
             connection.close()
@@ -1105,6 +1110,10 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertEqual(row["delivery_status"], "failed")
         self.assertEqual(row["delivery_attempts"], 2)
         self.assertEqual(row["delivery_error"], "review")
+        ambiguous = db.execute("SELECT * FROM jobs WHERE id='v2-ambiguous'").fetchone()
+        self.assertEqual(ambiguous["delivery_status"], "quarantined")
+        self.assertIsNotNone(ambiguous["delivery_quarantined_at"])
+        self.assertIn("manuelle Prüfung", ambiguous["delivery_quarantine_reason"])
         self.assertTrue({"delivery_quarantined_at", "delivery_quarantine_reason"} <= columns)
 
     def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):

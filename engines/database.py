@@ -194,6 +194,21 @@ def initialize() -> None:
             ):
                 if name not in columns:
                     db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+            # Existing v2 installations stored ambiguous Telegram outcomes as
+            # ordinary failures. Backfill them so /retrydelivery cannot bypass
+            # the new explicit duplicate-risk confirmation after upgrading.
+            db.execute("""
+                UPDATE jobs
+                SET delivery_status='quarantined',
+                    delivery_quarantined_at=COALESCE(updated_at, created_at, 0),
+                    delivery_quarantine_reason=delivery_error
+                WHERE delivery_status='failed'
+                  AND delivery_error IS NOT NULL
+                  AND (
+                    delivery_error LIKE '%manuelle Prüfung vor erneutem Senden erforderlich%'
+                    OR delivery_error LIKE '%manuelle Prüfung erforderlich%'
+                  )
+            """)
             db.execute("UPDATE schema_version SET version = 3")
 
 
