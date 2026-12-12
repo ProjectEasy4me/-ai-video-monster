@@ -102,14 +102,17 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
         self.assertEqual(recovered, 1)
         job = database.get_job(job_id)
-        self.assertEqual(job["delivery_status"], "failed")
+        self.assertEqual(job["delivery_status"], "quarantined")
         self.assertIsNone(job["next_delivery_at"])
         self.assertIsNone(job["delivery_worker_id"])
         self.assertIsNone(job["delivery_heartbeat_at"])
         self.assertIn("manuelle Prüfung", job["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("new-worker"))
         # Explicit owner retry is the deliberate opt-in to a possible duplicate.
-        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
+        self.assertFalse(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 77, "DUPLICATE_RISK"
+        ))
         self.assertIsNotNone(database.claim_next_delivery("owner-approved-worker"))
 
     def test_delivery_without_heartbeat_is_recovered(self):
@@ -122,7 +125,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
         self.assertEqual(database.recover_stale_deliveries(120), 1)
         job = database.get_job(job_id)
-        self.assertEqual(job["delivery_status"], "failed")
+        self.assertEqual(job["delivery_status"], "quarantined")
         self.assertIsNone(job["next_delivery_at"])
         self.assertIsNone(job["delivery_worker_id"])
         self.assertIsNone(job["delivery_heartbeat_at"])
@@ -565,7 +568,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             )
 
         self.assertEqual(database.recover_stale_deliveries(120), 1)
-        self.assertEqual(database.get_job(job_id)["delivery_status"], "failed")
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "quarantined")
 
 
 
@@ -575,7 +578,9 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         with database.transaction() as db:
             db.execute("UPDATE jobs SET delivery_heartbeat_at=0 WHERE id=?", (job_id,))
         self.assertEqual(database.recover_stale_deliveries(120), 1)
-        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 77))
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 77, "DUPLICATE_RISK"
+        ))
         new_claim = database.claim_next_delivery("old-delivery-worker")
         self.assertNotEqual(stale_owner, new_claim["delivery_worker_id"])
         self.assertEqual(new_claim["delivery_worker_id"].split(":")[0], "old-delivery-worker")

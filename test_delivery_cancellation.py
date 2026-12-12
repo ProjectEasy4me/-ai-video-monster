@@ -90,7 +90,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
         # Explicit owner retry remains possible after checking Telegram.
-        self.assertTrue(database.retry_failed_delivery_by_prefix(job_id[:12], 123))
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(job_id[:12], 123, "DUPLICATE_RISK"))
         self.assertIsNotNone(database.claim_next_delivery("owner-approved-worker"))
 
     async def test_successful_send_with_db_completion_error_is_not_retried(self):
@@ -608,13 +608,19 @@ class CancellationResistantSenderTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(cancellation_seen.is_set())
         row = database.get_job(job_id)
-        self.assertEqual(row["delivery_status"], "failed")
+        self.assertEqual(row["delivery_status"], "quarantined")
         self.assertIsNone(row["delivery_worker_id"])
         self.assertIsNone(row["next_delivery_at"])
         self.assertIn("manuelle Prüfung", row["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+        self.assertFalse(database.retry_failed_delivery_by_prefix(job_id[:12], 123))
+        self.assertFalse(database.retry_quarantined_delivery_by_prefix(job_id[:12], 123, ""))
+        self.assertTrue(database.has_quarantined_delivery_by_prefix(job_id[:12], 123))
 
         # Release the deliberately cancellation-resistant test coroutine so
         # the test loop has no pending task on teardown.
         release.set()
         await asyncio.sleep(0)
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 123, "DUPLICATE_RISK"
+        ))

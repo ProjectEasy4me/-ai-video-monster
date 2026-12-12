@@ -942,7 +942,8 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertFalse({
             "delivery_status", "delivery_attempts", "max_delivery_attempts",
             "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
-            "delivery_error",
+            "delivery_error", "delivery_quarantined_at",
+            "delivery_quarantine_reason",
         } & columns)
         self.assertNotIn("idx_jobs_delivery",indexes)
 
@@ -1052,7 +1053,8 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertTrue({
             "delivery_status", "delivery_attempts", "max_delivery_attempts",
             "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
-            "delivery_error",
+            "delivery_error", "delivery_quarantined_at",
+            "delivery_quarantine_reason",
         }.issubset(columns))
         self.assertEqual(row["user_id"], 44001)
         self.assertEqual(row["status"], "queued")
