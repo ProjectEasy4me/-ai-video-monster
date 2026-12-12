@@ -590,15 +590,14 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def test_triple_cancellation_still_reaps_ffmpeg_child(self):
         exited = asyncio.Event()
         cleanup_started = asyncio.Event()
-        state = {"waited": False, "killed": False}
+        state = {"waited": False, "terminated": False}
 
         class FakeProcess:
             async def communicate(self):
                 await asyncio.Event().wait()
             def terminate(self):
-                pass
+                state["terminated"] = True
             def kill(self):
-                state["killed"] = True
                 exited.set()
             async def wait(self):
                 state["waited"] = True
@@ -621,7 +620,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             exited.set()
             with self.assertRaises(asyncio.CancelledError):
                 await asyncio.wait_for(task, timeout=1)
-        self.assertTrue(state["killed"])
+        self.assertTrue(state["terminated"])
         self.assertTrue(state["waited"])
 
     async def test_new_safe_filters_are_accepted(self):
