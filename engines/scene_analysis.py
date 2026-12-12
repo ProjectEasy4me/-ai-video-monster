@@ -1364,10 +1364,17 @@ async def export_tiktok_video(
     output_raw.parent.mkdir(parents=True, exist_ok=True)
     if output_raw.parent.is_symlink():
         raise ValueError("Das TikTok-Ausgabeverzeichnis darf kein symbolischer Link sein.")
-    if output_raw.exists() and not stat.S_ISREG(output_raw.lstat().st_mode):
+    # Do not use exists(): it follows links and reports False for dangling
+    # symlinks. Resolve only the parent and keep the output leaf lexical.
+    output = output_raw.parent.resolve() / output_raw.name
+    try:
+        output_mode = output_raw.lstat().st_mode
+    except FileNotFoundError:
+        output_mode = None
+    if output_mode is not None and stat.S_ISLNK(output_mode):
+        raise ValueError("Das TikTok-Ausgabeziel darf kein symbolischer Link sein.")
+    if output_mode is not None and not stat.S_ISREG(output_mode):
         raise ValueError("Das TikTok-Ausgabeziel muss eine reguläre Datei sein.")
-
-    output = output_raw.resolve()
     temporary = output.with_name(
         f"{output.stem}.{uuid.uuid4().hex}.processing.mp4"
     )

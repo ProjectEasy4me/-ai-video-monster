@@ -1168,7 +1168,7 @@ class SubtitlePreviewOutputSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
             victim = root / "important.txt"
             source.write_bytes(b"video")
             captions.write_text(
-                "WEBVTT\\n\\n00:00:00.000 --> 00:00:01.000\\nHello\\n",
+                "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n",
                 encoding="utf-8",
             )
             victim.write_bytes(b"must remain unchanged")
@@ -1195,4 +1195,47 @@ class SubtitlePreviewOutputSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertTrue(output.is_symlink())
             self.assertEqual(victim.read_bytes(), b"must remain unchanged")
+            render.assert_not_awaited()
+
+class TikTokExportDanglingSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dangling_output_symlink_created_during_probe_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            output = root / "export.mp4"
+            victim = root / "outside" / "victim.mp4"
+            source.write_bytes(b"video")
+
+            async def create_dangling_symlink(_source):
+                output.symlink_to(victim)
+                return {
+                    "format": {"duration": "2.0"},
+                    "streams": [{"codec_type": "video"}],
+                }
+
+            plan = {
+                "format": "9:16",
+                "resolution": "1080x1920",
+                "fps": 30,
+                "transition_seconds": 0.0,
+                "target_duration_seconds": 1.0,
+                "selections": [{
+                    "source_start_seconds": 0.0,
+                    "source_end_seconds": 1.0,
+                    "duration_seconds": 1.0,
+                    "timeline_start_seconds": 0.0,
+                    "timeline_end_seconds": 1.0,
+                }],
+            }
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(side_effect=create_dangling_symlink),
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", new=AsyncMock(),
+            ) as render:
+                with self.assertRaisesRegex(ValueError, "symbolischer Link"):
+                    await scene_analysis.export_tiktok_video(source, plan, output)
+
+            self.assertTrue(output.is_symlink())
+            self.assertFalse(victim.exists())
             render.assert_not_awaited()
