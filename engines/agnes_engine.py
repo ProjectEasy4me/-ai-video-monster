@@ -17,6 +17,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
 
 from engines.errors import PermanentJobError
+from engines.atomic_files import durable_replace, fsync_file, fsync_directory
 
 logger = logging.getLogger(__name__)
 
@@ -342,13 +343,14 @@ def _download(url: str, destination: Path):
             )
 
         if destination_existed:
-            # Keep the existing atomic replacement contract for direct callers.
-            os.replace(temporary, destination)
+            # Flush file contents before replacement and the parent directory after it.
+            durable_replace(temporary, destination)
         else:
-            # Publish without replacing a file that appeared after the initial
-            # check. A same-directory hard link is atomic and fails safely.
+            # Preserve no-overwrite publication while persisting the new directory entry.
+            fsync_file(temporary)
             _link_without_overwrite(temporary, destination)
             temporary.unlink()
+            fsync_directory(destination.parent)
 
     except BaseException:
         _remove_temporary_file(temporary)

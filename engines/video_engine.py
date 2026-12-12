@@ -11,6 +11,7 @@ import sys
 import uuid
 from fractions import Fraction
 from pathlib import Path
+from engines.atomic_files import durable_replace
 from typing import Any
 
 
@@ -922,7 +923,7 @@ async def render_video(
                 # Verify every encoded stream before atomic publication.
                 await _verify_render_decode(temporary)
 
-                os.replace(temporary, output)
+                durable_replace(temporary, output)
 
                 logger.info(
                     "Rendering erfolgreich mit %s: %s",

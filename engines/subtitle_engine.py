@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from engines.atomic_files import durable_replace, fsync_directory
 
 MAX_SRT_BYTES = 1 * 1024 * 1024
 MAX_CUES = 500
@@ -222,9 +223,10 @@ def edit_subtitle_cue(
             handle.write(normalized)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_name, target)
+        durable_replace(temporary_name, target)
         if target != source:
             source.unlink(missing_ok=True)
+            fsync_directory(target.parent)
     except BaseException:
         try:
             os.unlink(temporary_name)
