@@ -1245,7 +1245,7 @@ class MigrationInterruptedTransactionTests(unittest.TestCase):
             def deny_quarantine_column_ddl():
                 db = original_connect()
                 def authorizer(action, arg1, arg2, database_name, trigger_name):
-                    if action == sqlite3.SQLITE_ALTER_TABLE and arg1 == "jobs":
+                    if action == sqlite3.SQLITE_ALTER_TABLE and arg2 == "jobs":
                         return sqlite3.SQLITE_DENY
                     return sqlite3.SQLITE_OK
                 db.set_authorizer(authorizer)
