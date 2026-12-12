@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import stat
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def _fsync_fd(descriptor: int) -> None:
@@ -30,21 +33,34 @@ def fsync_file(path: str | os.PathLike[str]) -> None:
         os.close(descriptor)
 
 
-def fsync_directory(path: str | os.PathLike[str]) -> None:
-    """Persist directory-entry changes after rename/link/unlink."""
+def fsync_directory(path: str | os.PathLike[str]) -> bool:
+    """Persist directory-entry changes; False means the filesystem rejects directory fsync."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     descriptor = os.open(path, flags)
     try:
-        _fsync_fd(descriptor)
+        try:
+            _fsync_fd(descriptor)
+        except OSError as exc:
+            # Android's vold treats EINVAL/EROFS as unsupported directory
+            # synchronization on some filesystems. The rename has already
+            # happened, so report degraded durability rather than publication failure.
+            if exc.errno in (errno.EINVAL, errno.EROFS):
+                logger.warning(
+                    "Directory fsync unsupported for %s; publication is atomic but not fully crash-durable",
+                    path,
+                )
+                return False
+            raise
     finally:
         os.close(descriptor)
+    return True
 
 
-def durable_replace(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
-    """Atomically replace a destination after syncing bytes and its parent."""
+def durable_replace(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> bool:
+    """Atomically publish after syncing bytes; False means parent fsync is unsupported."""
     source_path, destination_path = Path(source), Path(destination)
     if source_path.parent.resolve() != destination_path.parent.resolve():
         raise ValueError("Durable replacement requires a same-directory temporary file")
     fsync_file(source_path)
     os.replace(source_path, destination_path)
-    fsync_directory(destination_path.parent)
+    return fsync_directory(destination_path.parent)

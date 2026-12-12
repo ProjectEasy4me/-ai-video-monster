@@ -157,6 +157,38 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             self.assertFalse(destination.exists())
 
 
+    def test_bionic_linkat_fallback_retries_eintr(self):
+        import ctypes
+        import errno
+        import os
+        from types import SimpleNamespace
+
+        real_link = os.link
+        calls = {"count": 0}
+        class LinkAt:
+            argtypes = None
+            restype = None
+            def __call__(self, oldfd, oldpath, newfd, newpath, flags):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    ctypes.set_errno(errno.EINTR)
+                    return -1
+                real_link(os.fsdecode(oldpath), os.fsdecode(newpath))
+                return 0
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "download.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"after-interrupted-linkat")
+            with patch("engines.agnes_engine.os.link", None), patch(
+                "engines.agnes_engine.ctypes.CDLL",
+                return_value=SimpleNamespace(linkat=LinkAt()),
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+            self.assertEqual(calls["count"], 2)
+            self.assertEqual(destination.read_bytes(), b"after-interrupted-linkat")
+
+
 class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.environment = patch.dict(

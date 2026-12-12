@@ -777,3 +777,41 @@ class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(probe.terminated)
             self.assertTrue(probe.waited)
             self.assertEqual(list(Path(directory).glob("*.delivery.mp4")), [])
+
+
+class AndroidDirectoryFsyncCompatibilityTests(unittest.TestCase):
+    def test_einval_and_erofs_report_degraded_durability_after_atomic_replace(self):
+        import errno
+
+        for unsupported_errno in (errno.EINVAL, errno.EROFS):
+            with self.subTest(errno=unsupported_errno), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, destination = root / ".publish.tmp", root / "published.mp4"
+                source.write_bytes(b"published-bytes")
+                real_fsync = os.fsync
+                calls = {"count": 0}
+
+                def fsync_with_unsupported_directory(fd):
+                    calls["count"] += 1
+                    if calls["count"] == 1:
+                        return real_fsync(fd)
+                    raise OSError(unsupported_errno, "directory fsync unsupported")
+
+                with patch("engines.atomic_files.os.fsync",
+                           side_effect=fsync_with_unsupported_directory):
+                    durable = atomic_files.durable_replace(source, destination)
+
+                self.assertFalse(durable)
+                self.assertEqual(destination.read_bytes(), b"published-bytes")
+                self.assertFalse(source.exists())
+                self.assertEqual(calls["count"], 2)
+
+    def test_directory_fsync_still_raises_for_real_storage_errors(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("engines.atomic_files.os.fsync",
+                       side_effect=OSError(errno.EIO, "storage failure")):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.fsync_directory(directory)
+            self.assertEqual(caught.exception.errno, errno.EIO)

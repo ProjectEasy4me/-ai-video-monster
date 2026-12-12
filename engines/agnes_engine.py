@@ -46,9 +46,14 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
     )
     linkat.restype = ctypes.c_int
     # Linux/Android AT_FDCWD. Both paths are in the same directory.
-    result = linkat(-100, os.fsencode(source), -100, os.fsencode(destination), 0)
-    if result != 0:
+    while True:
+        result = linkat(-100, os.fsencode(source), -100, os.fsencode(destination), 0)
+        if result == 0:
+            return
         error_number = ctypes.get_errno()
+        # ctypes bypasses Python's PEP 475 syscall retry wrapper.
+        if error_number == errno.EINTR:
+            continue
         raise OSError(error_number, os.strerror(error_number), str(destination))
 
 
