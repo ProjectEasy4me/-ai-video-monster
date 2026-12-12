@@ -135,6 +135,9 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             ):
                 agnes_engine._link_without_overwrite(source, destination)
                 self.assertEqual(destination.read_bytes(), b"new-video")
+                # Recreate the source inode: writing in place would also
+                # mutate the hard-linked destination and invalidate the test.
+                source.unlink()
                 source.write_bytes(b"second-video")
                 with self.assertRaises(FileExistsError):
                     agnes_engine._link_without_overwrite(source, destination)
