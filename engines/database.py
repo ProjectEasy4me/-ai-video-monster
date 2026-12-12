@@ -77,6 +77,9 @@ def _connect() -> sqlite3.Connection:
         isolation_level=None,
     )
     connection.row_factory = sqlite3.Row
+    # SQLite's default is FULL, but make the durability contract explicit for
+    # every short-lived connection instead of depending on build defaults.
+    connection.execute("PRAGMA synchronous = FULL")
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 30000")
     return connection
@@ -89,7 +92,9 @@ def transaction():
         connection.execute("BEGIN IMMEDIATE")
         yield connection
         connection.commit()
-    except Exception:
+    except BaseException:
+        # Cancellation, KeyboardInterrupt and process-like BaseExceptions must
+        # explicitly roll back before the connection is closed.
         connection.rollback()
         raise
     finally:

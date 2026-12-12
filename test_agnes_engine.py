@@ -103,6 +103,60 @@ class AgnesApiResponseTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, status)
 
 
+class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
+    def test_bionic_linkat_fallback_publishes_without_overwriting(self):
+        import ctypes
+        import os
+        from types import SimpleNamespace
+
+        real_link = os.link
+
+        class FakeLinkat:
+            argtypes = None
+            restype = None
+
+            def __call__(self, source_dir, source, destination_dir, destination, flags):
+                self.asserted = (source_dir, destination_dir, flags)
+                try:
+                    real_link(os.fsdecode(source), os.fsdecode(destination))
+                    return 0
+                except OSError as exc:
+                    ctypes.set_errno(exc.errno)
+                    return -1
+
+        linkat = FakeLinkat()
+        libc = SimpleNamespace(linkat=linkat)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "download.part", root / "video.mp4"
+            source.write_bytes(b"new-video")
+            with patch("engines.agnes_engine.os.link", None), patch(
+                "engines.agnes_engine.ctypes.CDLL", return_value=libc
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+                self.assertEqual(destination.read_bytes(), b"new-video")
+                source.write_bytes(b"second-video")
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+            self.assertEqual(destination.read_bytes(), b"new-video")
+            self.assertEqual(linkat.asserted, (-100, -100, 0))
+
+    def test_missing_bionic_linkat_fallback_fails_with_enosys(self):
+        import errno
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "source", root / "destination"
+            source.write_bytes(b"data")
+            with patch("engines.agnes_engine.os.link", None), patch(
+                "engines.agnes_engine.ctypes.CDLL", return_value=SimpleNamespace()
+            ):
+                with self.assertRaises(OSError) as caught:
+                    agnes_engine._link_without_overwrite(source, destination)
+            self.assertEqual(caught.exception.errno, errno.ENOSYS)
+            self.assertFalse(destination.exists())
+
+
 class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.environment = patch.dict(

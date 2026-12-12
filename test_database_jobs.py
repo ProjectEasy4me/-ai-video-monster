@@ -877,6 +877,46 @@ class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
             blocker.close()
 
 
+class SQLiteDurabilityContractTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "durability.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_every_connection_explicitly_uses_full_synchronous_mode(self):
+        connection = database._connect()
+        try:
+            self.assertEqual(connection.execute("PRAGMA synchronous").fetchone()[0], 2)
+        finally:
+            connection.close()
+
+    def test_baseexception_rolls_back_before_connection_close(self):
+        class SimulatedShutdown(BaseException):
+            pass
+
+        events = []
+        class RecordingConnection:
+            def execute(self, statement):
+                events.append("begin")
+            def rollback(self):
+                events.append("rollback")
+            def commit(self):
+                events.append("commit")
+            def close(self):
+                events.append("close")
+
+        with patch("engines.database._connect", return_value=RecordingConnection()):
+            with self.assertRaises(SimulatedShutdown):
+                with database.transaction():
+                    raise SimulatedShutdown()
+        self.assertEqual(events, ["begin", "rollback", "close"])
+
+
 class SchemaVersionIntegrityTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH

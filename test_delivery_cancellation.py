@@ -681,6 +681,26 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
 
+    def test_file_and_directory_fsync_retry_interrupted_system_calls(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".out.tmp", root / "out.mp4"
+            source.write_bytes(b"durable")
+            real_fsync = os.fsync
+            calls = []
+
+            def interrupted_once(fd):
+                calls.append(fd)
+                if len(calls) in (1, 3):
+                    raise InterruptedError(errno.EINTR, "signal interrupted fsync")
+                return real_fsync(fd)
+
+            with patch("engines.atomic_files.os.fsync", side_effect=interrupted_once):
+                atomic_files.durable_replace(source, destination)
+            self.assertEqual(destination.read_bytes(), b"durable")
+            self.assertEqual(len(calls), 4)
+
 
 class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):
     async def test_ffmpeg_pipe_error_terminates_and_reaps_encoder(self):
