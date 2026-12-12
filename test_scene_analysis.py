@@ -1157,3 +1157,42 @@ class SceneMetricParserNumericOverflowRegressionTests(unittest.TestCase):
         for duration, log in ((True, ""), ("10", ""), (10 ** 1000, ""), (10.0, None)):
             with self.subTest(duration=repr(duration), log=repr(log)), self.assertRaises(ValueError):
                 _parse_visual_samples(log, duration)
+
+class SubtitlePreviewOutputSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_leaf_symlink_created_during_probe_never_overwrites_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.mp4"
+            captions = root / "captions.vtt"
+            output = root / "preview.jpg"
+            victim = root / "important.txt"
+            source.write_bytes(b"video")
+            captions.write_text(
+                "WEBVTT\\n\\n00:00:00.000 --> 00:00:01.000\\nHello\\n",
+                encoding="utf-8",
+            )
+            victim.write_bytes(b"must remain unchanged")
+
+            async def create_racing_symlink(_source):
+                output.symlink_to(victim)
+                return {
+                    "format": {"duration": "2.0"},
+                    "streams": [{"codec_type": "video"}],
+                }
+
+            with patch.object(
+                scene_analysis, "probe_video",
+                new=AsyncMock(side_effect=create_racing_symlink),
+            ), patch.object(
+                scene_analysis, "build_karaoke_ass", return_value="[Script Info]",
+            ), patch.object(
+                scene_analysis, "_run_scene_detection", new=AsyncMock(),
+            ) as render:
+                with self.assertRaisesRegex(ValueError, "symbolischer Link"):
+                    await scene_analysis.render_subtitle_preview(
+                        source, captions, output,
+                    )
+
+            self.assertTrue(output.is_symlink())
+            self.assertEqual(victim.read_bytes(), b"must remain unchanged")
+            render.assert_not_awaited()
