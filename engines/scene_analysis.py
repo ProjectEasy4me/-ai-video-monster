@@ -917,7 +917,12 @@ async def render_tracking_timeline_preview(
             if (not image_path.is_file() or image_path.is_symlink()
                     or image_path.stat().st_size <= 0 or image_path.stat().st_size > 2 * 1024 * 1024):
                 raise RuntimeError("Ein Tracking-Zeitachsenframe fehlt oder überschreitet 2 MiB.")
-        temporary_video = temp / "timeline.mp4"
+        # The encoded artifact must live beside the final target so its
+        # rename is atomic on the same directory; frame intermediates stay
+        # isolated in the temporary work directory.
+        temporary_video = target.with_name(
+            f".{target.stem}.{uuid.uuid4().hex}.processing.mp4"
+        )
         encode = [
             FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
             "-threads", "1", "-filter_threads", "1",
@@ -928,12 +933,21 @@ async def render_tracking_timeline_preview(
             "-pix_fmt", "yuv420p", "-movflags", "+faststart",
             str(temporary_video),
         ]
-        await _run_scene_detection(encode, timeout=90.0)
-        if (not temporary_video.is_file() or temporary_video.is_symlink()
-                or temporary_video.stat().st_size <= 0
-                or temporary_video.stat().st_size > MAX_TRACKING_TIMELINE_BYTES):
-            raise RuntimeError("Die Tracking-Zeitachse fehlt oder überschreitet 8 MiB.")
-        durable_replace(temporary_video, target)
+        try:
+            await _run_scene_detection(encode, timeout=90.0)
+            if (not temporary_video.is_file() or temporary_video.is_symlink()
+                    or temporary_video.stat().st_size <= 0
+                    or temporary_video.stat().st_size > MAX_TRACKING_TIMELINE_BYTES):
+                raise RuntimeError("Die Tracking-Zeitachse fehlt oder überschreitet 8 MiB.")
+            durable_replace(temporary_video, target)
+        finally:
+            try:
+                temporary_video.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Temporäre Tracking-Zeitachse konnte nicht entfernt werden: %s",
+                    temporary_video, exc_info=True,
+                )
     return {
         "status": "rendered", "path": str(target), "frame_count": len(checked),
         "duration_seconds": round(len(checked) / 2.0, 3),
