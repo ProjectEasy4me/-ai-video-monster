@@ -237,8 +237,8 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             result = original_lstat(path, *args, **kwargs)
             if path.absolute() == self.output.absolute():
                 calls["output"] += 1
-                # The first lstat is Path.is_symlink(); race the subsequent
-                # regular-file inspection, after initial symlink rejection.
+                # Swap the leaf immediately after lstat returns a regular file.
+                # os.replace must replace that directory entry, never follow it.
                 if calls["output"] == 1 and stat.S_ISREG(result.st_mode):
                     swapped["done"] = True
                     self.output.unlink()

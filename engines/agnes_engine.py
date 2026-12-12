@@ -51,7 +51,7 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
         raise OSError(error_number, os.strerror(error_number), str(destination))
 
 
-def _remove_temporary_file(path: Path) -> None
+def _remove_temporary_file(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError:
