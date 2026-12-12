@@ -167,7 +167,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sender_ack.is_set())
         current = database.get_job(job_id)
-        self.assertEqual(current["delivery_status"], "failed")
+        self.assertEqual(current["delivery_status"], "quarantined")
         self.assertIsNone(current["next_delivery_at"])
         self.assertIsNone(current["delivery_worker_id"])
         self.assertIn("manuelle Prüfung", current["delivery_error"])
