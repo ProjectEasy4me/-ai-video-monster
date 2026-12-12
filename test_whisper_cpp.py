@@ -638,6 +638,22 @@ class WhisperOverlapMatchingTests(unittest.TestCase):
             1,
         )
 
+    def test_distinct_repetition_inside_expanded_tail_overlap_is_not_deduplicated(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = [RecognizedWord("echo", 117.4, 117.7, 0.9)]
+        incoming = RecognizedWord("echo", 119.8, 120.1, 0.9)
+        self.assertIsNone(_find_overlap_duplicate(
+            prior, [0], current_window_index=1, normalized_text="echo",
+            shifted=incoming, window_start=110.0, overlap_end=120.0))
+
+    def test_same_overlap_word_with_small_timestamp_jitter_is_deduplicated(self):
+        from engines.whisper_cpp import _find_overlap_duplicate
+        prior = [RecognizedWord("seam", 119.5, 119.8, 0.8)]
+        incoming = RecognizedWord("seam", 120.1, 120.4, 0.9)
+        self.assertEqual(_find_overlap_duplicate(
+            prior, [0], current_window_index=1, normalized_text="seam",
+            shifted=incoming, window_start=110.0, overlap_end=120.0), 0)
+
     def test_matching_does_not_consume_distinct_repeated_word_farther_away(self):
         from engines.whisper_cpp import _find_overlap_duplicate
         prior = (RecognizedWord("go", 10.0, 10.2, 0.8),)

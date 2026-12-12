@@ -587,6 +587,43 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(state["waited"])
 
+    async def test_triple_cancellation_still_reaps_ffmpeg_child(self):
+        exited = asyncio.Event()
+        cleanup_started = asyncio.Event()
+        state = {"waited": False, "killed": False}
+
+        class FakeProcess:
+            async def communicate(self):
+                await asyncio.Event().wait()
+            def terminate(self):
+                pass
+            def kill(self):
+                state["killed"] = True
+                exited.set()
+            async def wait(self):
+                state["waited"] = True
+                cleanup_started.set()
+                await exited.wait()
+                return -9
+
+        process = FakeProcess()
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", return_value=process):
+            task = asyncio.create_task(_run(["ffmpeg", "-version"]))
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.wait_for(cleanup_started.wait(), timeout=1)
+            task.cancel()
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertTrue(state["waited"])
+            exited.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=1)
+        self.assertTrue(state["killed"])
+        self.assertTrue(state["waited"])
+
     async def test_new_safe_filters_are_accepted(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)

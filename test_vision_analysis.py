@@ -329,6 +329,30 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertIsNone(second["track_id"])
         self.assertNotEqual(first["track_id"], second["track_id"])
 
+    def test_track_identity_survives_short_occlusion_without_scene_cut(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": []},
+            {"timestamp_seconds": 2.0, "detections": [
+                self._detection(box=[0.205, 0.2, 0.405, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(result[2]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(result[2]["detections"][0]["tracking_status"], "matched")
+
+    def test_track_identity_is_not_carried_across_scene_cut_after_occlusion(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [self._detection()]},
+            {"timestamp_seconds": 1.0, "detections": []},
+            {"timestamp_seconds": 2.0, "detections": [
+                self._detection(box=[0.205, 0.2, 0.405, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples, [1.5])
+        self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(result[2]["detections"][0]["track_id"], "obj-002")
+        self.assertEqual(result[2]["detections"][0]["tracking_status"], "new")
+
     def test_motion_prediction_preserves_id_for_fast_linear_motion(self):
         boxes = [
             [0.10, 0.2, 0.20, 0.3],

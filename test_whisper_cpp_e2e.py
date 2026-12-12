@@ -78,6 +78,32 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[0].start_seconds, 119.5, delta=0.15)
         self.assertAlmostEqual(result.words[0].end_seconds, 119.8, delta=0.15)
 
+    async def test_distinct_repeated_words_survive_expanded_short_tail_overlap(self):
+        long_video = self.root / "distinct-repeats-125s.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=125",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=125",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(long_video)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "t=({'text':' echo','offsets':{'from':117400,'to':117700}} if d>100 else {'text':' echo','offsets':{'from':9800,'to':10100}})\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':[t]}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            long_video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=30,
+        )
+        self.assertEqual([word.text for word in result.words], ["echo", "echo"])
+        self.assertAlmostEqual(result.words[0].start_seconds, 117.4, delta=0.15)
+        self.assertAlmostEqual(result.words[1].start_seconds, 119.8, delta=0.15)
+
     async def test_short_final_chunk_is_processed_and_global_times_are_shifted(self):
         # 121.5 s shifts the terminal chunk to 106.5 s, retaining 15 s context.
         short_tail = self.root / "short-tail-1215.mp4"

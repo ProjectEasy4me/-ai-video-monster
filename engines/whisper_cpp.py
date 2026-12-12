@@ -363,7 +363,7 @@ def _find_overlap_duplicate(
         and old.start_seconds < overlap_end + 0.7
         and shifted.end_seconds > window_start - 0.7
         and shifted.start_seconds < overlap_end + 0.7
-        and abs(old.start_seconds - shifted.start_seconds) <= 2.5
+        and abs(old.start_seconds - shifted.start_seconds) <= 0.75
     ]
     return min(eligible)[2] if eligible else None
 
