@@ -88,12 +88,12 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "-c:a", "aac", str(long_video)
         ], check=True, timeout=90)
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,subprocess,sys\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
-            "t=({'text':' echo','offsets':{'from':117400,'to':117700}} if d>100 else {'text':' echo','offsets':{'from':9800,'to':10100}})\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':[t]}]}))\\n",
+            "#!/usr/bin/env python3\n"
+            "import json,pathlib,subprocess,sys\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
+            "t=({'text':' echo','offsets':{'from':117400,'to':117700}} if d>100 else {'text':' echo','offsets':{'from':9800,'to':10100}})\n"
+            "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':[t]}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
