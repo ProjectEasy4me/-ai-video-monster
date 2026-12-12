@@ -86,14 +86,27 @@ class Worker:
     async def _process_job(self, job: dict) -> None:
         job_id = job["id"]
 
+        lease_lost = asyncio.Event()
         heartbeat_task = asyncio.create_task(
-            self._heartbeat_loop(job_id)
+            self._heartbeat_loop(job_id, lease_lost)
         )
+        processor_task = asyncio.create_task(self.processor(job))
+        lease_wait_task = asyncio.create_task(lease_lost.wait())
 
         try:
             logger.info("Job gestartet: %s", job_id)
 
-            output_path = await self.processor(job)
+            done, _ = await asyncio.wait(
+                (processor_task, lease_wait_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lease_wait_task in done and lease_lost.is_set() and not processor_task.done():
+                processor_task.cancel()
+                await asyncio.gather(processor_task, return_exceptions=True)
+                raise database.WorkerOwnershipError(
+                    "Job-Lease während der Verarbeitung verloren; Processor abgebrochen"
+                )
+            output_path = await processor_task
 
             if not output_path:
                 raise RuntimeError(
@@ -115,6 +128,9 @@ class Worker:
 
         except asyncio.CancelledError:
             logger.warning("Job durch Worker-Stopp unterbrochen: %s", job_id)
+            if not processor_task.done():
+                processor_task.cancel()
+            await asyncio.gather(processor_task, return_exceptions=True)
             try:
                 database.update_job(
                     job_id=job_id,
@@ -164,15 +180,23 @@ class Worker:
                     job_id,
                 )
 
-        finally:
-            heartbeat_task.cancel()
+        except database.WorkerOwnershipError:
+            # The lease was reclaimed by recovery/another worker. Do not write
+            # retry/failure state using the stale owner's credentials.
+            logger.warning("Job-Lease verloren; stale worker fenced: %s", job_id)
 
+        finally:
+            lease_wait_task.cancel()
+            await asyncio.gather(lease_wait_task, return_exceptions=True)
+            heartbeat_task.cancel()
             try:
                 await heartbeat_task
             except asyncio.CancelledError:
                 pass
 
-    async def _heartbeat_loop(self, job_id: str) -> None:
+    async def _heartbeat_loop(
+        self, job_id: str, lease_lost: asyncio.Event | None = None
+    ) -> None:
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
 
@@ -187,6 +211,8 @@ class Worker:
                     "diesem Worker: %s",
                     job_id,
                 )
+                if lease_lost is not None:
+                    lease_lost.set()
                 return
             except Exception:
                 logger.exception(

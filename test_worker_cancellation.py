@@ -17,6 +17,38 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         database.DB_PATH = Path(self.temp_dir.name) / "worker-test.sqlite3"
         database.initialize()
 
+    async def test_lost_lease_cancels_processor_and_fences_stale_worker(self):
+        job_id = database.create_job(123, "Lease fencing")
+        claimed = database.claim_next_job("worker-old")
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def processor(_job):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        worker = Worker(processor, "worker-old")
+        with patch("engines.worker.HEARTBEAT_INTERVAL", 0.01):
+            task = asyncio.create_task(worker._process_job(claimed))
+            await started.wait()
+            # Simulate stale recovery/reclaim by a different owner.
+            with database.transaction() as connection:
+                connection.execute(
+                    "UPDATE jobs SET worker_id=?, heartbeat_at=? WHERE id=?",
+                    ("worker-new", __import__("time").time(), job_id),
+                )
+            await asyncio.wait_for(task, timeout=1.0)
+
+        self.assertTrue(cancelled.is_set())
+        result = database.get_job(job_id)
+        self.assertEqual(result["status"], "processing")
+        self.assertEqual(result["worker_id"], "worker-new")
+        self.assertIsNone(result["error"])
+
     async def test_transient_failures_stop_at_configured_attempt_limit(self):
         job_id = database.create_job(
             123,
