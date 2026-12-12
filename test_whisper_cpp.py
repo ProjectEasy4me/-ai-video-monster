@@ -652,7 +652,7 @@ class WhisperOverlapMatchingTests(unittest.TestCase):
         incoming = RecognizedWord("seam", 120.7, 121.0, 0.9)
         self.assertEqual(_find_overlap_duplicate(
             prior, [0], current_window_index=1, normalized_text="seam",
-            shifted=incoming, window_start=110.0, overlap_end=122.0), 0)
+            shifted=incoming, window_start=110.0, overlap_end=121.0), 0)
 
     def test_matching_does_not_consume_distinct_repeated_word_farther_away(self):
         from engines.whisper_cpp import _find_overlap_duplicate
