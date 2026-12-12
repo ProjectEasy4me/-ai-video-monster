@@ -164,6 +164,11 @@ class Worker:
             except database.WorkerOwnershipError:
                 logger.warning("Job-Zuständigkeit verloren: %s", job_id)
 
+        except database.WorkerOwnershipError:
+            # The lease was reclaimed by recovery/another worker. Do not write
+            # retry/failure state using the stale owner's credentials.
+            logger.warning("Job-Lease verloren; stale worker fenced: %s", job_id)
+
         except Exception as exc:
             logger.exception("Job fehlgeschlagen: %s", job_id)
 
@@ -179,11 +184,6 @@ class Worker:
                     "Job-Zuständigkeit verloren: %s",
                     job_id,
                 )
-
-        except database.WorkerOwnershipError:
-            # The lease was reclaimed by recovery/another worker. Do not write
-            # retry/failure state using the stale owner's credentials.
-            logger.warning("Job-Lease verloren; stale worker fenced: %s", job_id)
 
         finally:
             lease_wait_task.cancel()
