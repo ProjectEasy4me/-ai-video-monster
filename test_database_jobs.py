@@ -899,7 +899,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 [row["version"] for row in db.execute(
                     "SELECT version FROM schema_version ORDER BY rowid"
                 )],
-                [2, 1, 3],
+                [3, 1, 3],
             )
 
     def test_v1_migration_rolls_back_all_added_columns_on_version_write_failure(self):
@@ -987,7 +987,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
             index_names={item["name"] for item in db.execute(
                 "PRAGMA index_list(jobs)").fetchall()}
         self.assertEqual(len(version),1)
-        self.assertEqual(version[0]["version"],2)
+        self.assertEqual(version[0]["version"],3)
         self.assertEqual(row["delivery_status"],"failed")
         self.assertEqual(row["delivery_attempts"],3)
         self.assertEqual(row["max_delivery_attempts"],7)
@@ -1048,7 +1048,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 "SELECT * FROM jobs WHERE id='legacy-v1-preserve'"
             ).fetchone()
 
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
         self.assertTrue({
             "delivery_status", "delivery_attempts", "max_delivery_attempts",
             "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
@@ -1062,8 +1062,51 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertEqual(row["max_delivery_attempts"], 5)
 
 
+
+    def test_v2_migration_adds_quarantine_columns_and_preserves_delivery_state(self):
+        import sqlite3
+
+        legacy = Path(self.temp_dir.name) / "v2-quarantine.sqlite3"
+        database.DB_PATH = legacy
+        connection = sqlite3.connect(legacy)
+        try:
+            connection.executescript("""
+                CREATE TABLE jobs (
+                    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL,
+                    input_path TEXT NOT NULL, output_path TEXT, worker_id TEXT,
+                    heartbeat_at REAL, priority INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+                    error TEXT, created_at REAL NOT NULL, updated_at REAL,
+                    started_at REAL, finished_at REAL,
+                    delivery_status TEXT NOT NULL DEFAULT 'not_ready',
+                    delivery_attempts INTEGER NOT NULL DEFAULT 0,
+                    max_delivery_attempts INTEGER NOT NULL DEFAULT 5,
+                    delivery_worker_id TEXT, delivery_heartbeat_at REAL,
+                    next_delivery_at REAL, delivery_error TEXT
+                );
+                CREATE TABLE schema_version(version INTEGER NOT NULL);
+                INSERT INTO schema_version VALUES (2);
+                INSERT INTO jobs(id,user_id,prompt,input_path,created_at,updated_at,
+                    delivery_status,delivery_attempts,delivery_error)
+                VALUES ('v2-preserved',77,'preserve','',10,10,'failed',2,'review');
+            """)
+        finally:
+            connection.close()
+        database.initialize()
+        database.initialize()
+        with database._connect() as db:
+            row = db.execute("SELECT * FROM jobs WHERE id='v2-preserved'").fetchone()
+            version = db.execute("SELECT version FROM schema_version").fetchone()[0]
+            columns = {item["name"] for item in db.execute("PRAGMA table_info(jobs)")}
+        self.assertEqual(version, 3)
+        self.assertEqual(row["delivery_status"], "failed")
+        self.assertEqual(row["delivery_attempts"], 2)
+        self.assertEqual(row["delivery_error"], "review")
+        self.assertTrue({"delivery_quarantined_at", "delivery_quarantine_reason"} <= columns)
+
     def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):
-        for value in (0, 3, "future", 2.5):
+        for value in (0, 4, "future", 2.5):
             with self.subTest(version=value):
                 with database.transaction() as db:
                     db.execute("DELETE FROM schema_version")
@@ -1090,4 +1133,66 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
 
         with database._connect() as db:
             rows = db.execute("SELECT version FROM schema_version").fetchall()
-        self.assertEqual([row["version"] for row in rows], [2])
+        self.assertEqual([row["version"] for row in rows], [3])
+
+
+class DeliveryQuarantineDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "quarantine.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def _create_quarantined(self):
+        job_id = database.create_job(909, "Ambiguous delivery")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "output.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+        delivery = database.claim_next_delivery("delivery-worker")
+        database.quarantine_delivery(
+            job_id, delivery["delivery_worker_id"],
+            "Telegram outcome unknown; manual review required",
+        )
+        return job_id
+
+    def test_quarantine_requires_explicit_duplicate_risk_confirmation(self):
+        job_id = self._create_quarantined()
+        row = database.get_job(job_id)
+        self.assertEqual(row["delivery_status"], "quarantined")
+        self.assertIsNotNone(row["delivery_quarantined_at"])
+        self.assertIn("manual review", row["delivery_quarantine_reason"])
+        self.assertIsNone(database.claim_next_delivery("replacement"))
+        self.assertFalse(database.retry_failed_delivery_by_prefix(job_id[:12], 909))
+        self.assertFalse(database.retry_quarantined_delivery_by_prefix(job_id[:12], 909, "yes"))
+        self.assertTrue(database.has_quarantined_delivery_by_prefix(job_id[:12], 909))
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 909, "DUPLICATE_RISK"
+        ))
+        row = database.get_job(job_id)
+        self.assertEqual(row["delivery_status"], "pending")
+        self.assertIsNone(row["delivery_quarantined_at"])
+        self.assertIsNone(row["delivery_quarantine_reason"])
+        self.assertIsNotNone(database.claim_next_delivery("confirmed-retry"))
+
+    def test_quarantine_retry_is_owner_scoped_and_rejects_symlink_outputs(self):
+        job_id = self._create_quarantined()
+        self.assertFalse(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 910, "DUPLICATE_RISK"
+        ))
+        output = Path(self.temp_dir.name) / "output.mp4"
+        target = Path(self.temp_dir.name) / "target.mp4"
+        target.write_bytes(b"target")
+        output.unlink()
+        try:
+            output.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are not supported")
+        self.assertFalse(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 909, "DUPLICATE_RISK"
+        ))
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "quarantined")

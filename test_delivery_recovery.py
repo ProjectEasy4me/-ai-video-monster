@@ -283,7 +283,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             current = database.get_job(job_id)
             if recovered == 1:
                 self.assertEqual(ack_result, "fenced")
-                self.assertEqual(current["delivery_status"], "failed")
+                self.assertEqual(current["delivery_status"], "quarantined")
                 self.assertIsNone(current["delivery_worker_id"])
             else:
                 self.assertEqual(recovered, 0)
@@ -612,7 +612,7 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
             current = database.get_job(job_id)
             if recovered == 1:
                 self.assertIsInstance(heartbeat_result, Exception)
-                self.assertEqual(current["delivery_status"], "failed")
+                self.assertEqual(current["delivery_status"], "quarantined")
                 self.assertIsNone(current["delivery_worker_id"])
             else:
                 self.assertEqual(recovered, 0)

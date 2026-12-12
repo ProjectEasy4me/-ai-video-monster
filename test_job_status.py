@@ -155,3 +155,10 @@ class JobStatusTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_quarantine_delivery_state_has_clear_label_and_summary_count(self):
+        from engines.job_status import DELIVERY_LABELS, format_job_summary
+
+        self.assertEqual(DELIVERY_LABELS["quarantined"], "Quarantäne · manuelle Prüfung")
+        summary = format_job_summary({"jobs": {}, "deliveries": {"quarantined": 2}})
+        self.assertIn("In Versand-Quarantäne: 2", summary)

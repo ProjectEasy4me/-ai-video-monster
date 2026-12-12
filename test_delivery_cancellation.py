@@ -60,7 +60,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sender_cancelled.is_set(), "parent cancellation must cancel/reap the active sender")
 
         updated = database.get_job(job_id)
-        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertEqual(updated["delivery_status"], "quarantined")
         self.assertIsNone(updated["delivery_worker_id"])
         self.assertIsNone(updated["delivery_heartbeat_at"])
         self.assertIsNone(updated["next_delivery_at"])
@@ -84,7 +84,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         await worker._deliver(job)
 
         updated = database.get_job(job_id)
-        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertEqual(updated["delivery_status"], "quarantined")
         self.assertIsNone(updated["next_delivery_at"])
         self.assertIsNone(updated["delivery_worker_id"])
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
@@ -117,7 +117,7 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sent.is_set())
         updated = database.get_job(job_id)
-        self.assertEqual(updated["delivery_status"], "failed")
+        self.assertEqual(updated["delivery_status"], "quarantined")
         self.assertIsNone(updated["next_delivery_at"])
         self.assertIn("manuelle Prüfung", updated["delivery_error"])
         self.assertIsNone(database.claim_next_delivery("replacement-worker"))
