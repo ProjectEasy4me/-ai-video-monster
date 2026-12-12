@@ -1044,7 +1044,7 @@ def _track_detections(
                 track.update(box=list(detection["box"]), last_timestamp=timestamp,
                              observations=track["observations"] + 1)
             elif (detection_index in ranked_by_detection
-                  or len(potential_matches.get(detection_index, set())) >= 2):
+                  or detection_index in potential_matches):
                 # Multiple plausible contenders or a rejected match must remain unassigned.
                 item["track_id"] = None
                 item["velocity"] = [0.0, 0.0]

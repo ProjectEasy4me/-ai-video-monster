@@ -311,6 +311,24 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(result[0]["detections"][0]["track_id"], "obj-001")
         self.assertEqual(result[1]["detections"][0]["track_id"], "obj-002")
 
+    def test_single_low_confidence_candidate_is_ambiguous_not_falsely_new(self):
+        # This geometry yields a plausible score (~0.41): above the broad
+        # candidate floor (0.35), but below TRACK_MATCH_SCORE (0.52).
+        # It must not be relabelled as a brand-new physical object.
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [
+                self._detection(box=[0.2, 0.2, 0.4, 0.5])]},
+            {"timestamp_seconds": 1.0, "detections": [
+                self._detection(box=[0.3, 0.2, 0.5, 0.5])]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        first = result[0]["detections"][0]
+        second = result[1]["detections"][0]
+        self.assertEqual(first["tracking_status"], "new")
+        self.assertEqual(second["tracking_status"], "ambiguous")
+        self.assertIsNone(second["track_id"])
+        self.assertNotEqual(first["track_id"], second["track_id"])
+
     def test_motion_prediction_preserves_id_for_fast_linear_motion(self):
         boxes = [
             [0.10, 0.2, 0.20, 0.3],
