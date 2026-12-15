@@ -366,11 +366,11 @@ class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            old = root / ("render." + "e" * 32 + ".processing.mp4")
-            old.write_bytes(b"stale")
-            os.utime(old, (1, 1))
             output = root / "output"
             output.mkdir()
+            old = output / ("render." + "e" * 32 + ".processing.mp4")
+            old.write_bytes(b"stale")
+            os.utime(old, (1, 1))
             with (
                 patch.object(bot, "VIDEO_DIR", root),
                 patch.object(bot.database, "initialize"),
