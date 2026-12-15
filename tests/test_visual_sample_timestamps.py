@@ -8,10 +8,10 @@ from engines.scene_analysis import _parse_visual_samples
 class VisualSampleTimestampRegressionTests(unittest.TestCase):
     def _frame(self, pts: str, brightness: str = "100", saturation: str = "40", motion: str = "8") -> str:
         return (
-            f"[Parsed_metadata_0] frame: 1 pts: 1 pts_time:{pts}\\n"
-            f"lavfi.signalstats.YAVG={brightness}\\n"
-            f"lavfi.signalstats.SATAVG={saturation}\\n"
-            f"lavfi.signalstats.YDIF={motion}\\n"
+            f"[Parsed_metadata_0] frame: 1 pts: 1 pts_time:{pts}\n"
+            f"lavfi.signalstats.YAVG={brightness}\n"
+            f"lavfi.signalstats.SATAVG={saturation}\n"
+            f"lavfi.signalstats.YDIF={motion}\n"
         )
 
     def test_duplicate_and_non_monotonic_pts_do_not_bias_scene_scores(self) -> None:
