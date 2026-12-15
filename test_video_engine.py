@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from engines.video_engine import render_video, probe_video, _run, _build_command
+from engines.video_engine import (
+    render_video, probe_video, _run, _build_command,
+    _validate_audio_video_start_sync,
+)
 
 
 class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
@@ -2184,3 +2187,57 @@ class VideoPixelFormatCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
                 with self.assertRaisesRegex(RuntimeError, "Pixelformat"):
                     await probe_video(source)
+
+
+class AudioVideoStartSyncTests(unittest.TestCase):
+    def test_rejects_audio_track_starting_outside_sync_tolerance(self):
+        with self.assertRaisesRegex(RuntimeError, "Startzeit"):
+            _validate_audio_video_start_sync(
+                [{"start_time": "0.000"}],
+                [{"start_time": "0.400"}],
+                0.25,
+            )
+
+    def test_accepts_codec_delay_inside_sync_tolerance(self):
+        _validate_audio_video_start_sync(
+            [{"start_time": "0.000"}],
+            [{"start_time": "0.021"}],
+            0.25,
+        )
+
+    def test_missing_start_timestamps_remain_compatible(self):
+        _validate_audio_video_start_sync(
+            [{"codec_type": "video"}],
+            [{"codec_type": "audio"}],
+            0.25,
+        )
+
+    def test_rejects_non_finite_or_boolean_start_timestamps(self):
+        for value in (True, "nan", "inf", "not-a-time"):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, "Startzeit"):
+                _validate_audio_video_start_sync(
+                    [{"start_time": "0"}],
+                    [{"start_time": value}],
+                    0.25,
+                )
+
+    def test_render_command_caps_input_decoder_threads(self):
+        command = _build_command(
+            source=Path("input.mp4"),
+            temporary=Path("output.mp4"),
+            filters=["scale=720:1280"],
+            audio_filters=[],
+            width=720,
+            height=1280,
+            fps=30,
+            speed=1.0,
+            remove_audio=False,
+            encoder="libx264",
+            crf=19,
+            trim_start_seconds=0,
+            trim_duration_seconds=None,
+        )
+        input_index = command.index("-i")
+        self.assertIn(["-threads", "2"], [
+            command[index:index + 2] for index in range(input_index)
+        ])

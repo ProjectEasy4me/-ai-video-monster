@@ -292,7 +292,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "-show_entries",
         "format=duration,size,format_name:"
         "stream=codec_type,codec_name,width,height,pix_fmt,"
-        "avg_frame_rate,bit_rate,duration,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
+        "avg_frame_rate,bit_rate,duration,start_time,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
         "-of", "json", str(source),
     ], timeout=60)
 
@@ -390,6 +390,43 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
 
 
 
+def _validate_audio_video_start_sync(
+    video_streams: list[dict[str, Any]],
+    audio_streams: list[dict[str, Any]],
+    tolerance: float,
+) -> None:
+    """Reject output tracks whose first presentation timestamps are visibly misaligned."""
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("A/V-Synchronisationstoleranz ist ungültig")
+    if not video_streams:
+        return
+    video_start = video_streams[0].get("start_time")
+    if video_start is None:
+        return
+    try:
+        if isinstance(video_start, bool):
+            raise ValueError("boolean timestamp")
+        video_start = float(video_start)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise RuntimeError("Ungültiger Startzeitpunkt der Video-Ausgabespur") from exc
+    if not math.isfinite(video_start):
+        raise RuntimeError("Ungültiger Startzeitpunkt der Video-Ausgabespur")
+    for audio_stream in audio_streams:
+        audio_start = audio_stream.get("start_time")
+        if audio_start is None:
+            continue
+        try:
+            if isinstance(audio_start, bool):
+                raise ValueError("boolean timestamp")
+            audio_start = float(audio_start)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError("Ungültiger Startzeitpunkt der Audio-Ausgabespur") from exc
+        if not math.isfinite(audio_start):
+            raise RuntimeError("Ungültiger Startzeitpunkt der Audio-Ausgabespur")
+        if abs(audio_start - video_start) > tolerance:
+            raise RuntimeError("Audio-/Video-Startzeit der Ausgabe weicht zu stark ab")
+
+
 async def _verify_render_decode(path: str | Path) -> None:
     """Decode every output stream before publishing the rendered artifact.
 
@@ -436,6 +473,8 @@ def _build_command(
         "-loglevel", "error",
         # Bound libavfilter worker fan-out on memory-constrained Android devices.
         "-filter_threads", "2",
+        # Cap input decoder fan-out as well as filter workers on small devices.
+        "-threads", "2",
         "-y",
     ]
 
@@ -868,6 +907,9 @@ async def render_video(
                     for stream in metadata.get("streams", [])
                     if stream.get("codec_type") == "audio"
                 ]
+                _validate_audio_video_start_sync(
+                    video_streams, audio_streams, max(0.25, 2.0 / fps)
+                )
                 if remove_audio and audio_streams:
                     raise RuntimeError("Audio sollte entfernt werden, ist aber noch vorhanden")
                 if expected_audio is True and not audio_streams:
