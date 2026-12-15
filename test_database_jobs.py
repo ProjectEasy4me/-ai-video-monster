@@ -466,6 +466,24 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual(database.recover_stale_jobs(3600), 0)
         self.assertEqual(database.get_job(job_id)["status"], "processing")
 
+    def test_job_at_exact_heartbeat_cutoff_is_recovered(self):
+        job_id = database.create_job(1001, "Exact heartbeat cutoff")
+        database.claim_next_job("boundary-worker")
+        cutoff = 880.0
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET heartbeat_at=?, updated_at=? WHERE id=?",
+                (cutoff, cutoff, job_id),
+            )
+
+        with patch("engines.database.time.time", return_value=1000.0):
+            self.assertEqual(database.recover_stale_jobs(120), 1)
+
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "queued")
+        self.assertIsNone(job["worker_id"])
+        self.assertIsNone(job["heartbeat_at"])
+
     def test_stale_processing_job_at_max_attempts_is_failed(self):
         job_id = database.create_job(
             1001,

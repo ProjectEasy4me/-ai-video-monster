@@ -257,6 +257,13 @@ class DeliveryWorker:
                 job["output_path"] = str(compressed)
                 logger.info("Video komprimiert: %s", job_id)
 
+            # The lease may expire while FFmpeg is compressing the upload.
+            # Do not even start a Telegram request after ownership was lost.
+            if lease_lost.is_set():
+                raise database.WorkerOwnershipError(
+                    "Versand-Lease während der Komprimierung verloren; Upload nicht gestartet"
+                )
+
             send_started = True
             sender_task = asyncio.create_task(self.sender(job))
             lease_wait_task = asyncio.create_task(lease_lost.wait())

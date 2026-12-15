@@ -648,8 +648,8 @@ def recover_stale_jobs(timeout_seconds: int = 120) -> int:
                 error = 'Worker-Heartbeat abgelaufen'
             WHERE status = 'processing'
             AND (
-                heartbeat_at < ?
-                OR (heartbeat_at IS NULL AND updated_at < ?)
+                heartbeat_at <= ?
+                OR (heartbeat_at IS NULL AND updated_at <= ?)
             )
         """, (now, now, cutoff, cutoff))
 

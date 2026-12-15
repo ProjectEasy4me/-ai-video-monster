@@ -535,6 +535,50 @@ class DeliveryLeaseLostDuringUploadTests(unittest.IsolatedAsyncioTestCase):
         fail.assert_not_called()
 
 
+class DeliveryLeaseLostDuringCompressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lost_lease_during_compression_prevents_telegram_upload_start(self):
+        import tempfile
+        from pathlib import Path
+        from engines.delivery_worker import DeliveryWorker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ready.mp4"
+            output.write_bytes(b"video")
+            sender = AsyncMock()
+
+            async def slow_compression(_path):
+                await asyncio.sleep(0.02)
+                return None
+
+            with (
+                patch(
+                    "engines.delivery_worker.compress_for_delivery",
+                    new=AsyncMock(side_effect=slow_compression),
+                ),
+                patch("engines.delivery_worker.HEARTBEAT_INTERVAL", 0.001),
+                patch(
+                    "engines.delivery_worker.database.heartbeat_delivery",
+                    side_effect=WorkerOwnershipError("lease reclaimed during compression"),
+                ),
+                patch("engines.delivery_worker.database.finish_delivery") as finish,
+                patch("engines.delivery_worker.database.fail_delivery") as fail,
+            ):
+                worker = DeliveryWorker(sender=sender)
+                await asyncio.wait_for(
+                    worker._deliver({
+                        "id": "lease-lost-compression",
+                        "output_path": str(output),
+                        "delivery_worker_id": "old-owner-token",
+                        "delivery_attempts": 1,
+                    }),
+                    timeout=1,
+                )
+
+            sender.assert_not_awaited()
+            finish.assert_not_called()
+            fail.assert_not_called()
+
+
 class DeliveryMotionVideoStreamMappingTests(unittest.IsolatedAsyncioTestCase):
     async def test_compression_maps_motion_video_not_attached_cover_art(self):
         import tempfile
