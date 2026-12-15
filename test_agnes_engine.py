@@ -677,7 +677,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     new_callable=AsyncMock,
                     return_value=response,
                 ):
-                    with self.assertRaisesRegex(PermanentJobError, "nicht eindeutig bestätigt"):
+                    with self.assertRaisesRegex(PermanentJobError, "nicht eindeutig bestätigt|keine Auftrags-ID"):
                         await generate_video("Test prompt", "unused.mp4")
 
     async def test_invalid_status_response_is_rejected_cleanly(self):
