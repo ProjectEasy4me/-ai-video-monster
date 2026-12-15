@@ -352,6 +352,7 @@ def _probe_has_real_video_stream(probe_data: object) -> bool:
     streams = probe_data.get("streams")
     if not isinstance(streams, list):
         return False
+    has_real_video = False
     for stream in streams:
         if not isinstance(stream, dict) or stream.get("codec_type") != "video":
             continue
@@ -362,8 +363,10 @@ def _probe_has_real_video_stream(probe_data: object) -> bool:
         if type(attached_pic) is not int or attached_pic not in (0, 1):
             return False
         if attached_pic == 0:
-            return True
-    return False
+            has_real_video = True
+    # Validate every video stream before accepting the container. Returning
+    # on the first playable stream could hide malformed later stream metadata.
+    return has_real_video
 
 
 async def compress_for_delivery(output: Path) -> Path | None:

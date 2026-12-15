@@ -945,6 +945,12 @@ async def send_delivery(app: Application, job: dict) -> None:
                 video=video_file,
                 caption="🔥 Dein Video ist fertig!",
                 supports_streaming=True,
+                # Large uploads on mobile networks need a generous write timeout;
+                # the default request timeout can expire before Telegram receives the file.
+                connect_timeout=30,
+                write_timeout=600,
+                read_timeout=120,
+                pool_timeout=30,
             )
         except RetryAfter as exc:
             retry_after = exc.retry_after

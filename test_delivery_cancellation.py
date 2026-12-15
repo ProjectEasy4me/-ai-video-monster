@@ -883,6 +883,18 @@ class DeliveryCompressionMetadataAndResourceTests(unittest.TestCase):
             "streams": [{"codec_type": "video", "disposition": {"attached_pic": 1}}]
         }))
         self.assertFalse(_probe_has_real_video_stream({"streams": None}))
+        self.assertFalse(_probe_has_real_video_stream({
+            "streams": [
+                {"codec_type": "video", "disposition": {"attached_pic": 0}},
+                {"codec_type": "video", "disposition": {"attached_pic": True}},
+            ]
+        }))
+        self.assertTrue(_probe_has_real_video_stream({
+            "streams": [
+                {"codec_type": "video", "disposition": {"attached_pic": 1}},
+                {"codec_type": "video", "disposition": {"attached_pic": 0}},
+            ]
+        }))
 
     def test_delivery_compression_bounds_cpu_and_disables_interactive_stdin(self):
         import inspect
