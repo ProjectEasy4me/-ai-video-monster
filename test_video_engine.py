@@ -2190,6 +2190,16 @@ class VideoPixelFormatCompatibilityTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AudioVideoStartSyncTests(unittest.TestCase):
+    def test_rejects_invalid_sync_tolerance_without_type_or_overflow_leaks(self):
+        for value in (True, False, "0.25", None, float("nan"),
+                      float("inf"), -0.01, 10 ** 1000):
+            with self.subTest(value=repr(value)), self.assertRaisesRegex(
+                ValueError, "Synchronisationstoleranz"
+            ):
+                _validate_audio_video_start_sync(
+                    [{"start_time": "0"}], [{"start_time": "0"}], value
+                )
+
     def test_rejects_audio_track_starting_outside_sync_tolerance(self):
         with self.assertRaisesRegex(RuntimeError, "Startzeit"):
             _validate_audio_video_start_sync(
