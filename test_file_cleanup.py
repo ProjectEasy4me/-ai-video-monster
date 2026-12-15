@@ -402,8 +402,12 @@ class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
             stale.write_bytes(b"stale")
             os.utime(stale, (1, 1))
 
+            sleep_calls = 0
             async def stop_after_one_cycle(_seconds):
-                raise asyncio.CancelledError
+                nonlocal sleep_calls
+                sleep_calls += 1
+                if sleep_calls > 1:
+                    raise asyncio.CancelledError
 
             with (
                 patch.object(bot, "VIDEO_DIR", root),
