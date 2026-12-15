@@ -148,6 +148,9 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             with patch(
                 "engines.delivery_worker.asyncio.create_subprocess_exec",
                 side_effect=spawn,
+            ), patch(
+                "engines.delivery_worker._verify_render_decode",
+                new_callable=AsyncMock,
             ):
                 compressed = await compress_for_delivery(source)
 
@@ -252,6 +255,9 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
             with patch(
                 "engines.delivery_worker.asyncio.create_subprocess_exec",
                 side_effect=spawn,
+            ), patch(
+                "engines.delivery_worker._verify_render_decode",
+                new_callable=AsyncMock,
             ):
                 compressed = await compress_for_delivery(source)
 
