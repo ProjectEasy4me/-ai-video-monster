@@ -328,7 +328,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
                     "Agnes lieferte einen unerwarteten Ausgabepfad."
                 )
             if generated_file.is_symlink() or not generated_file.is_file() or generated_file.stat().st_size <= 0:
-                raise RuntimeError(
+                raise PermanentJobError(
                     "Agnes meldete Erfolg, aber die Videodatei fehlt, ist leer oder kein reguläres Artefakt."
                 )
             generated_metadata = _validate_input_metadata(
@@ -337,7 +337,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             _validate_generated_video_duration(generated_metadata)
             generated_video_streams = _active_video_streams(generated_metadata)
             if not generated_video_streams:
-                raise RuntimeError(
+                raise PermanentJobError(
                     "Agnes lieferte eine Datei ohne gültigen Videostream."
                 )
             if len(generated_video_streams) != 1:

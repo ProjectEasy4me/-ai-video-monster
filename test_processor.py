@@ -102,7 +102,7 @@ async def main():
                     "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
                     "input_path": "",
                 })
-            except RuntimeError as exc:
+            except PermanentJobError as exc:
                 assert "Videodatei fehlt, ist leer oder kein reguläres Artefakt" in str(exc)
             else:
                 raise AssertionError("Fehlendes Agnes-Artefakt wurde akzeptiert")
@@ -123,7 +123,7 @@ async def main():
                     "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
                     "input_path": "",
                 })
-            except RuntimeError as exc:
+            except PermanentJobError as exc:
                 assert "ohne gültigen Videostream" in str(exc)
             else:
                 raise AssertionError("Agnes-Artefakt ohne Videostream wurde akzeptiert")
