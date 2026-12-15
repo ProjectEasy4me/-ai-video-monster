@@ -278,7 +278,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1), patch(
                 "engines.delivery_worker.asyncio.create_subprocess_exec",
                 side_effect=fake_spawn,
-            ):
+            ), patch("engines.delivery_worker._verify_render_decode", new=AsyncMock()):
                 result = await compress_for_delivery(source)
 
             self.assertIsNotNone(result)
@@ -355,7 +355,7 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 100), patch(
                 "engines.delivery_worker.asyncio.create_subprocess_exec",
                 side_effect=fake_spawn,
-            ):
+            ), patch("engines.delivery_worker._verify_render_decode", new=AsyncMock()):
                 result = await compress_for_delivery(source)
 
             self.assertEqual(ffmpeg_count, 2)
@@ -700,6 +700,50 @@ class DurablePublicationTests(unittest.TestCase):
                 atomic_files.durable_replace(source, destination)
             self.assertEqual(destination.read_bytes(), b"durable")
             self.assertEqual(len(calls), 4)
+
+
+class DeliveryCompressedDecodeValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_metadata_is_not_enough_when_packets_fail_to_decode(self):
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "oversized.mp4"
+            source.write_bytes(b"source" * 2048)
+            current_command = []
+            decode_calls = 0
+
+            class FakeProcess:
+                returncode = 0
+
+                async def communicate(self):
+                    if current_command[0] == "ffmpeg":
+                        Path(current_command[-1]).write_bytes(b"small-but-corrupt")
+                        return b"", b""
+                    return b'{"streams":[{"codec_type":"video"}]}', b""
+
+            async def fake_spawn(*args, **kwargs):
+                current_command[:] = args
+                return FakeProcess()
+
+            async def reject_decode(_path):
+                nonlocal decode_calls
+                decode_calls += 1
+                raise RuntimeError("corrupt encoded packet")
+
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1024), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ), patch(
+                "engines.delivery_worker._verify_render_decode",
+                side_effect=reject_decode,
+            ):
+                with self.assertRaisesRegex(
+                    PermanentDeliveryError, "valide MP4 mit Videostream"
+                ):
+                    await compress_for_delivery(source)
+
+            self.assertEqual(decode_calls, 6)
+            self.assertEqual(list(Path(directory).glob("*.delivery.mp4")), [])
 
 
 class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):

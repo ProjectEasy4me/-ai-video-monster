@@ -1,4 +1,5 @@
 import os
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -885,6 +886,41 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
                         with self.assertRaisesRegex(RuntimeError, "gültige Video-URL"):
                             await generate_video("Test prompt", "unused.mp4")
+
+
+class AgnesThreadCancellationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancellation_waits_for_blocking_thread_and_consumes_late_result(self):
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+
+        def blocking_operation():
+            started.set()
+            release.wait(timeout=3)
+            finished.set()
+            return "finished"
+
+        task = asyncio.create_task(
+            agnes_engine._to_thread_cancellation_safe(blocking_operation)
+        )
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 1))
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(
+                task.done(),
+                "cancellation must not detach a still-running OS thread",
+            )
+            # A second cancellation request must not detach the same worker.
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+        finally:
+            release.set()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(finished.is_set())
 
 
 if __name__ == "__main__":

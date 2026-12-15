@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, Awaitable
 
 from engines import database
+from engines.video_engine import _verify_render_decode
 
 logger = logging.getLogger(__name__)
 
@@ -480,6 +481,24 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 logger.warning(
                     "Komprimierungsprofil CRF %s erzeugte keinen validen Videostream",
                     crf,
+                )
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
+
+            # ffprobe stream metadata alone does not prove that encoded packets
+            # can be decoded. Reject truncated/corrupt compressed candidates
+            # before they are handed to Telegram.
+            try:
+                await _verify_render_decode(compressed)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                invalid_video_artifact = True
+                logger.warning(
+                    "Komprimierungsprofil CRF %s lieferte nicht vollständig "
+                    "decodierbare Videodaten: %s",
+                    crf,
+                    exc,
                 )
                 _cleanup_compressed_copy(compressed, "compression")
                 continue

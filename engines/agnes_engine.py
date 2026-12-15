@@ -25,6 +25,34 @@ MAX_GENERATED_VIDEO_BYTES = 512 * 1024 * 1024
 MAX_API_RESPONSE_BYTES = 1024 * 1024
 
 
+async def _to_thread_cancellation_safe(function, *args, **kwargs):
+    """Wait for a blocking worker-thread operation to finish before propagating cancellation.
+
+    Cancelling asyncio.to_thread() only cancels the awaiter, not the underlying
+    OS thread. Leaving a POST or download detached can submit an untracked
+    provider job or leave a .part file being written after processor cleanup.
+    """
+    operation = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(operation)
+    except asyncio.CancelledError:
+        # Repeated shutdown/cancel requests must not detach the thread either.
+        while not operation.done():
+            try:
+                await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                continue
+            except BaseException:
+                break
+        # Consume any late worker exception; cancellation remains authoritative.
+        try:
+            operation.result()
+        except BaseException:
+            pass
+        raise
+
+
+
 def _link_without_overwrite(source: Path, destination: Path) -> None:
     """Atomically publish a same-filesystem file without replacing a racing target.
 
@@ -442,7 +470,7 @@ async def generate_video(
     # The caller's timeout covers submission as well as status polling. Bound
     # the potentially blocking creation request by the same overall deadline.
     started = time.monotonic()
-    created = await asyncio.to_thread(
+    created = await _to_thread_cancellation_safe(
         _request,
         "POST",
         create_url,
@@ -482,7 +510,7 @@ async def generate_video(
         # Keep each network poll bounded by the remaining overall generation time.
         request_timeout = min(90.0, remaining)
         try:
-            result = await asyncio.to_thread(
+            result = await _to_thread_cancellation_safe(
                 _request,
                 "GET",
                 poll_url,
@@ -522,7 +550,7 @@ async def generate_video(
                 raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
             video_url = video_url.strip()
 
-            await asyncio.to_thread(
+            await _to_thread_cancellation_safe(
                 _download,
                 video_url,
                 destination,
