@@ -12,6 +12,7 @@ import uuid
 from fractions import Fraction
 from pathlib import Path
 from engines.atomic_files import durable_replace
+from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.file_cleanup import cleanup_stale_render_artifacts
 from typing import Any
 
@@ -143,7 +144,7 @@ async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
         raise asyncio.CancelledError
 
 
-async def _run(command: list[str], timeout: int = 1800) -> str:
+async def _run_unlocked(command: list[str], timeout: int = 1800) -> str:
     # Validate the execution contract before spawning a native process. In
     # particular bool is an int in Python, and NaN bypasses ordinary bounds.
     try:
@@ -273,6 +274,12 @@ async def _run(command: list[str], timeout: int = 1800) -> str:
         )
 
     return stdout.decode("utf-8", errors="replace")
+
+
+async def _run(command: list[str], timeout: int = 1800) -> str:
+    """Run one FFmpeg/ffprobe child within the shared process budget."""
+    async with ffmpeg_process_slot():
+        return await _run_unlocked(command, timeout)
 
 
 async def probe_video(path: str | Path) -> dict[str, Any]:
@@ -467,6 +474,21 @@ async def _verify_render_decode(path: str | Path) -> None:
     ], timeout=1800)
 
 
+def _hardware_video_bitrate_mbps(
+    width: int, height: int, fps: int, crf: int
+) -> int:
+    """Approximate x264 CRF bitrate while scaling for pixels and frame rate.
+
+    The reference point is 1080x1920 at 30 fps. Hardware encoders do not
+    implement x264 CRF, so this is a bounded target rather than a quality
+    equivalence guarantee; real-device benchmarks remain authoritative.
+    """
+    pixel_scale = (width * height) / (1080 * 1920)
+    frame_scale = fps / 30
+    quality_scale = 2 ** ((19 - crf) / 6)
+    return max(1, min(30, round(10 * pixel_scale * frame_scale * quality_scale)))
+
+
 def _build_command(
     source: Path,
     temporary: Path,
@@ -512,10 +534,8 @@ def _build_command(
     if encoder == "h264_mediacodec":
         # MediaCodec unterstützt kein x264-CRF. Nähern wir die festen
         # Qualitätsprofile deshalb über eine CRF-basierte Bitrate an.
-        pixel_scale = (width * height) / (1080 * 1920)
-        hardware_bitrate = max(
-            1,
-            min(20, round(10 * (2 ** ((19 - crf) / 6)) * pixel_scale)),
+        hardware_bitrate = _hardware_video_bitrate_mbps(
+            width, height, fps, crf
         )
         command.extend([
             "-c:v", "h264_mediacodec",
