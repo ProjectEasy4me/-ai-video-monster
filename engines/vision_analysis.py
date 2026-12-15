@@ -1101,23 +1101,81 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
     process = await asyncio.create_subprocess_exec(
         *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
-    try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
-        await _terminate_subprocess(process)
-        raise RuntimeError("Zeitlimit für lokale Objekterkennung überschritten.")
-    except asyncio.CancelledError:
-        await _terminate_subprocess(process)
-        raise
-    except BaseException:
-        # FFmpeg may fail while its pipe transport is being drained; never
-        # abandon the subprocess merely because communicate() raised OSError.
-        await _terminate_subprocess(process)
-        raise
+    stdout_reader = getattr(process, "stdout", None)
+    stderr_reader = getattr(process, "stderr", None)
+    if stdout_reader is None or stderr_reader is None:
+        # Compatibility for lightweight process adapters used by tests.
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            await _terminate_subprocess(process)
+            raise RuntimeError("Zeitlimit für lokale Objekterkennung überschritten.")
+        except asyncio.CancelledError:
+            await _terminate_subprocess(process)
+            raise
+        except BaseException:
+            await _terminate_subprocess(process)
+            raise
+        stdout = b"" if stdout is None else stdout
+        stderr = b"" if stderr is None else stderr
+        if not isinstance(stdout, bytes) or not isinstance(stderr, bytes):
+            raise RuntimeError("FFmpeg lieferte ungültige Vision-Prozessausgabe.")
+        if len(stdout) > FRAME_BYTES * MAX_FRAMES:
+            raise RuntimeError("FFmpeg lieferte eine ungültige oder zu große Bildmenge.")
+        if len(stderr) > 1024 * 1024:
+            raise RuntimeError("FFmpeg-Vision-Fehlerausgabe überschreitet das 1-MiB-Limit.")
+    else:
+        async def read_bounded(reader, limit: int, label: str) -> bytes:
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = await reader.read(min(64 * 1024, limit - total + 1))
+                if not chunk:
+                    return b"".join(chunks)
+                total += len(chunk)
+                if total > limit:
+                    raise RuntimeError(
+                        f"FFmpeg-Vision {label} überschreitet das "
+                        f"{limit // (1024 * 1024)}-MiB-Ausgabelimit."
+                    )
+                chunks.append(chunk)
+
+        readers = [
+            asyncio.create_task(read_bounded(stdout_reader, FRAME_BYTES * MAX_FRAMES, "stdout")),
+            asyncio.create_task(read_bounded(stderr_reader, 1024 * 1024, "stderr")),
+        ]
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                asyncio.gather(*readers), timeout=timeout
+            )
+            await asyncio.wait_for(process.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise RuntimeError("Zeitlimit für lokale Objekterkennung überschritten.")
+        except asyncio.CancelledError:
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise
+        except BaseException:
+            # Output-limit and pipe failures must stop the producer before
+            # cancelling readers; otherwise FFmpeg could block on a full pipe.
+            await _terminate_subprocess(process)
+            for task in readers:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*readers, return_exceptions=True)
+            raise
     if process.returncode != 0:
         detail = stderr.decode("utf-8", errors="replace")[-1000:] if stderr else ""
         raise RuntimeError(detail or "FFmpeg konnte keine Analysebilder extrahieren.")
-    if len(stdout) > FRAME_BYTES * MAX_FRAMES or len(stdout) % FRAME_BYTES:
+    if len(stdout) % FRAME_BYTES:
         raise RuntimeError("FFmpeg lieferte eine ungültige oder zu große Bildmenge.")
     if not stdout:
         raise RuntimeError("Für die lokale Objekterkennung wurden keine Bilder extrahiert.")

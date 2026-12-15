@@ -1416,3 +1416,59 @@ class VisionRawScoreAndPermutationRegressionTests(unittest.TestCase):
         self.assertEqual(vision_analysis._nms([left, right]),
                          vision_analysis._nms([right, left]))
         self.assertEqual(vision_analysis._nms([left, right]), [left])
+
+
+class VisionBoundedPipeRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_pipe_output_is_bounded_before_full_buffer_accumulation(self):
+        class Reader:
+            def __init__(self, payload):
+                self.payload, self.offset = payload, 0
+            async def read(self, size):
+                chunk = self.payload[self.offset:self.offset + size]
+                self.offset += len(chunk)
+                return chunk
+        class Child:
+            returncode = None
+            def __init__(self, out, err):
+                self.stdout, self.stderr = Reader(out), Reader(err)
+                self.reaped = False
+            def terminate(self):
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = Child(b"x" * (vision_analysis.FRAME_BYTES * vision_analysis.MAX_FRAMES + 1), b"")
+        with patch("engines.vision_analysis.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(RuntimeError, "stdout.*Ausgabelimit"):
+                await vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
+        self.assertTrue(child.reaped)
+
+    async def test_vision_stderr_is_bounded_and_child_is_reaped(self):
+        class Reader:
+            def __init__(self, payload):
+                self.payload, self.offset = payload, 0
+            async def read(self, size):
+                chunk = self.payload[self.offset:self.offset + size]
+                self.offset += len(chunk)
+                return chunk
+        class Child:
+            returncode = None
+            def __init__(self):
+                self.stdout, self.stderr = Reader(b""), Reader(b"x" * (1024 * 1024 + 1))
+                self.reaped = False
+            def terminate(self):
+                self.returncode = -15
+            def kill(self):
+                self.returncode = -9
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+        child = Child()
+        with patch("engines.vision_analysis.asyncio.create_subprocess_exec",
+                   new=AsyncMock(return_value=child)):
+            with self.assertRaisesRegex(RuntimeError, "stderr.*Ausgabelimit"):
+                await vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
+        self.assertTrue(child.reaped)

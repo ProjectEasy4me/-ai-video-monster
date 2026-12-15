@@ -668,6 +668,20 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
     return AlignmentResult(tuple(words), detected, None, backend="whisper.cpp-local")
 
 
+def _read_whisper_json_bounded(path: str | Path, limit: int = 16 * 1024**2) -> str:
+    """Read at most limit+1 bytes so a changing file cannot bypass stat checks."""
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("Whisper-JSON-Limit muss eine positive Ganzzahl sein.")
+    with Path(path).open("rb") as source:
+        payload = source.read(limit + 1)
+    if len(payload) > limit:
+        raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
+    try:
+        return payload.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError("whisper.cpp-Chunk-JSON enthält ungültiges UTF-8.") from exc
+
+
 async def transcribe_whisper_cpp(
     video_path: str | Path,
     model_path: str | Path,
@@ -777,9 +791,11 @@ async def transcribe_whisper_cpp(
             if proc.returncode:
                 raise RuntimeError("whisper.cpp fehlgeschlagen: " + stderr.decode("utf-8", "replace")[-1200:])
             json_path = prefix.with_suffix(".json")
-            if not json_path.is_file() or json_path.stat().st_size > 16 * 1024**2:
+            if not json_path.is_file():
                 raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
-            local = parse_whisper_cpp_full_json(json_path.read_text(encoding="utf-8"), language)
+            local = parse_whisper_cpp_full_json(
+                _read_whisper_json_bounded(json_path), language
+            )
             _validate_chunk_word_bounds(local.words, window_duration)
             # One old cue may deduplicate only one new cue; otherwise a single
             # prior 'go' can absorb both tokens in an incoming 'go go'.

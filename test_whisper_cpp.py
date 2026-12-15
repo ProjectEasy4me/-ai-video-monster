@@ -1063,3 +1063,28 @@ class WhisperUnicodeScalarRegressionTests(unittest.TestCase):
         payload = r'{"transcription":[{"tokens":[{"text":" \ud83d\ude00","offsets":{"from":100,"to":300}}]}]}'
         result = parse_whisper_cpp_full_json(payload, "en")
         self.assertEqual(result.words[0].text, "😀")
+
+
+class WhisperBoundedJSONFileTests(unittest.TestCase):
+    def test_reads_json_with_a_single_bounded_read(self):
+        from engines.whisper_cpp import _read_whisper_json_bounded
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "chunk.json"
+            path.write_text('{"transcription":[]}', encoding="utf-8")
+            self.assertEqual(_read_whisper_json_bounded(path), '{"transcription":[]}')
+
+    def test_rejects_file_over_limit(self):
+        from engines.whisper_cpp import _read_whisper_json_bounded
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "chunk.json"
+            path.write_bytes(b"x" * 17)
+            with self.assertRaisesRegex(RuntimeError, "zu groß"):
+                _read_whisper_json_bounded(path, limit=16)
+
+    def test_rejects_invalid_utf8_as_controlled_runtime_error(self):
+        from engines.whisper_cpp import _read_whisper_json_bounded
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "chunk.json"
+            path.write_bytes(b'{"x":"' + bytes([255]) + b'"}')
+            with self.assertRaisesRegex(RuntimeError, "UTF-8"):
+                _read_whisper_json_bounded(path)

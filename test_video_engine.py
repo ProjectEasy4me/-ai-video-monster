@@ -2241,3 +2241,31 @@ class AudioVideoStartSyncTests(unittest.TestCase):
         self.assertIn(["-threads:v:0", "2"], [
             command[index:index + 2] for index in range(input_index)
         ])
+
+
+class ProbeStreamStartTimeValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.source = Path(self.temp_dir.name) / "input.mp4"
+        self.source.write_bytes(b"placeholder")
+
+    async def test_probe_accepts_finite_negative_and_positive_stream_start_times(self):
+        payload = (
+            '{"streams":[{"codec_type":"video","start_time":"-0.021"},'
+            '{"codec_type":"audio","start_time":0.0}]}'
+        )
+        with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
+            metadata = await probe_video(self.source)
+        self.assertEqual(len(metadata["streams"]), 2)
+
+    async def test_probe_rejects_nonfinite_boolean_and_malformed_stream_start_times(self):
+        for value in ('"nan"', '"inf"', "1e999", "true", '"N/A"'):
+            payload = (
+                '{"streams":[{"codec_type":"video","start_time":' + value + '}]}'
+            )
+            with self.subTest(value=value), patch(
+                "engines.video_engine._run", new=AsyncMock(return_value=payload)
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Streamstartzeit"):
+                    await probe_video(self.source)

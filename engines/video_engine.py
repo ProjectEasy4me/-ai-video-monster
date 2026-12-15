@@ -346,6 +346,16 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         if size < 0:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig")
     for stream in metadata["streams"]:
+        if "start_time" in stream:
+            raw_start_time = stream["start_time"]
+            try:
+                if isinstance(raw_start_time, bool):
+                    raise ValueError("boolean stream start time")
+                start_time = float(raw_start_time)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise RuntimeError("FFprobe-Streamstartzeit ist ungültig") from exc
+            if not math.isfinite(start_time):
+                raise RuntimeError("FFprobe-Streamstartzeit ist ungültig")
         if stream.get("codec_type") == "video" and "pix_fmt" in stream:
             if not isinstance(stream["pix_fmt"], str) or not stream["pix_fmt"]:
                 raise RuntimeError("FFprobe-Video-Pixelformat ist ungültig")
