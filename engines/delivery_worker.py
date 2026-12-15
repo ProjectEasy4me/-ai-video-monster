@@ -12,6 +12,7 @@ from typing import Callable, Awaitable
 
 from engines import database
 from engines.video_engine import _verify_render_decode
+from engines.ffmpeg_resources import ffmpeg_process_slot
 
 logger = logging.getLogger(__name__)
 
@@ -474,50 +475,51 @@ async def compress_for_delivery(output: Path) -> Path | None:
         for crf, audio_bitrate in compression_profiles:
             _cleanup_compressed_copy(compressed, "compression")
 
-            process = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                "-filter_threads", "2",
-                "-i", str(output),
-                "-map", "0:V:0",
-                "-map", "0:a?",
-                "-c:v", "libx264",
-                "-threads", "2",
-                "-preset", "veryfast",
-                "-crf", str(crf),
-                "-c:a", "aac",
-                "-b:a", audio_bitrate,
-                "-movflags", "+faststart",
-                str(compressed),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            async with ffmpeg_process_slot():
+                process = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    "-filter_threads", "2",
+                    "-i", str(output),
+                    "-map", "0:V:0",
+                    "-map", "0:a?",
+                    "-c:v", "libx264",
+                    "-threads", "2",
+                    "-preset", "veryfast",
+                    "-crf", str(crf),
+                    "-c:a", "aac",
+                    "-b:a", audio_bitrate,
+                    "-movflags", "+faststart",
+                    str(compressed),
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
 
-            try:
-                _, error, _, error_truncated = await asyncio.wait_for(
-                    _communicate_bounded(
-                        process, stdout_limit=64 * 1024,
-                        stderr_limit=1024 * 1024,
-                    ),
-                    timeout=600,
-                )
-                if error_truncated:
-                    logger.warning("FFmpeg-Fehlerausgabe wurde auf 1 MiB begrenzt")
-            except asyncio.TimeoutError:
-                # The timeout path must reap the process even if another
-                # cancellation arrives while shutdown is in progress.
-                await _terminate_subprocess(process)
-                raise RuntimeError(
-                    "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
-                )
-            except asyncio.CancelledError:
-                # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
-                await _terminate_subprocess(process)
-                raise
-            except BaseException:
-                # Pipe/transport errors are not limited to timeout/cancellation.
-                # Reap the encoder before its temporary path can be retried or removed.
-                await _terminate_subprocess(process)
-                raise
+                try:
+                    _, error, _, error_truncated = await asyncio.wait_for(
+                        _communicate_bounded(
+                            process, stdout_limit=64 * 1024,
+                            stderr_limit=1024 * 1024,
+                        ),
+                        timeout=600,
+                    )
+                    if error_truncated:
+                        logger.warning("FFmpeg-Fehlerausgabe wurde auf 1 MiB begrenzt")
+                except asyncio.TimeoutError:
+                    # The timeout path must reap the process even if another
+                    # cancellation arrives while shutdown is in progress.
+                    await _terminate_subprocess(process)
+                    raise RuntimeError(
+                        "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
+                    )
+                except asyncio.CancelledError:
+                    # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
+                    await _terminate_subprocess(process)
+                    raise
+                except BaseException:
+                    # Pipe/transport errors are not limited to timeout/cancellation.
+                    # Reap the encoder before its temporary path can be retried or removed.
+                    await _terminate_subprocess(process)
+                    raise
 
             if process.returncode != 0:
                 error_text = error.decode(errors="replace")[-1000:]
@@ -556,47 +558,48 @@ async def compress_for_delivery(output: Path) -> Path | None:
             # FFmpeg kann eine nicht-leere MP4-Datei hinterlassen, die
             # trotzdem keinen dekodierbaren Videostream enthält. Prüfe den
             # Container vor Übergabe an Telegram mit ffprobe.
-            try:
-                probe = await asyncio.create_subprocess_exec(
-                    "ffprobe", "-v", "error",
-                    "-select_streams", "V:0",
-                    "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
-                    "-of", "json",
-                    str(compressed),
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-            except OSError as exc:
-                raise PermanentDeliveryError(
-                    "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
-                ) from exc
-            try:
-                probe_stdout, _, probe_truncated, _ = await asyncio.wait_for(
-                    _communicate_bounded(
-                        probe, stdout_limit=1024 * 1024,
-                        stderr_limit=256 * 1024,
-                    ),
-                    timeout=30,
-                )
-            except asyncio.CancelledError:
-                # A cancelled delivery must not leave a detached ffprobe
-                # process running against a temporary artifact.
-                await _terminate_subprocess(probe)
-                raise
-            except asyncio.TimeoutError:
-                # Keep timeout cleanup cancellation-safe just like shutdown.
-                await _terminate_subprocess(probe)
-                _cleanup_compressed_copy(compressed, "compression")
-                logger.warning(
-                    "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
-                    crf,
-                )
-                continue
-            except BaseException:
-                # A pipe read/transport failure can happen before communicate()
-                # returns; do not leave ffprobe attached to a temporary MP4.
-                await _terminate_subprocess(probe)
-                raise
+            async with ffmpeg_process_slot():
+                try:
+                    probe = await asyncio.create_subprocess_exec(
+                        "ffprobe", "-v", "error",
+                        "-select_streams", "V:0",
+                        "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+                        "-of", "json",
+                        str(compressed),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                except OSError as exc:
+                    raise PermanentDeliveryError(
+                        "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
+                    ) from exc
+                try:
+                    probe_stdout, _, probe_truncated, _ = await asyncio.wait_for(
+                        _communicate_bounded(
+                            probe, stdout_limit=1024 * 1024,
+                            stderr_limit=256 * 1024,
+                        ),
+                        timeout=30,
+                    )
+                except asyncio.CancelledError:
+                    # A cancelled delivery must not leave a detached ffprobe
+                    # process running against a temporary artifact.
+                    await _terminate_subprocess(probe)
+                    raise
+                except asyncio.TimeoutError:
+                    # Keep timeout cleanup cancellation-safe just like shutdown.
+                    await _terminate_subprocess(probe)
+                    _cleanup_compressed_copy(compressed, "compression")
+                    logger.warning(
+                        "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
+                        crf,
+                    )
+                    continue
+                except BaseException:
+                    # A pipe read/transport failure can happen before communicate()
+                    # returns; do not leave ffprobe attached to a temporary MP4.
+                    await _terminate_subprocess(probe)
+                    raise
 
             try:
                 if probe_truncated:
