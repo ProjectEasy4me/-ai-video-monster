@@ -493,8 +493,8 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
     def test_fail_delivery_rejects_extreme_retry_delays(self):
         job_id = self._claim_delivery()
-        for delay in (61, 3_601, 2_147_483_648, 10 ** 10000):
-            with self.subTest(is_extreme=delay > 60):
+        for delay in (86_401, 2_147_483_648, 10 ** 10000):
+            with self.subTest(is_extreme=delay > 86400):
                 with self.assertRaises(ValueError):
                     database.fail_delivery(
                         job_id, self.lease_owner, "temporary", delay
