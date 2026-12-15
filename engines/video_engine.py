@@ -474,7 +474,7 @@ def _build_command(
         # Bound libavfilter worker fan-out on memory-constrained Android devices.
         "-filter_threads", "2",
         # Cap input decoder fan-out as well as filter workers on small devices.
-        "-threads", "2",
+        "-threads:v:0", "2",
         "-y",
     ]
 

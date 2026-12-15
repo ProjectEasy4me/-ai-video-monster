@@ -2238,6 +2238,6 @@ class AudioVideoStartSyncTests(unittest.TestCase):
             trim_duration_seconds=None,
         )
         input_index = command.index("-i")
-        self.assertIn(["-threads", "2"], [
+        self.assertIn(["-threads:v:0", "2"], [
             command[index:index + 2] for index in range(input_index)
         ])
