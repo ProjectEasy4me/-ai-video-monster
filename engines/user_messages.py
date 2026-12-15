@@ -1,12 +1,19 @@
 """Safe, user-facing messages for failed video processing."""
 
 
+def is_paid_generation_allowed(allow_paid: str | None) -> bool:
+    """Return true only for an explicit, recognized paid-generation opt-in."""
+    return isinstance(allow_paid, str) and allow_paid.strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 def format_text_to_video_availability(api_key: str | None, allow_paid: str | None) -> str:
     """Explain text-to-video availability without implying that an API key is free."""
     if not api_key:
         return "🤖 KI-Videoerstellung ist aktuell nicht eingerichtet.\n\n"
 
-    allowed = (allow_paid or "").strip().lower() in {"1", "true", "yes", "on"}
+    allowed = is_paid_generation_allowed(allow_paid)
     if not allowed:
         return (
             "🤖 KI-Videoerstellung ist aus Kostenschutz standardmäßig deaktiviert. "

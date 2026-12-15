@@ -13,6 +13,7 @@ from typing import Any
 from engines.video_engine import probe_video, render_video
 from engines.prompt_engine import parse_prompt
 from engines.errors import PermanentJobError
+from engines.user_messages import is_paid_generation_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -286,8 +287,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
         # Kein versehentlicher API-Verbrauch: externe Generierung bleibt
         # standardmäßig gesperrt, bis der Betreiber sie ausdrücklich freigibt.
-        allow_paid_generation = os.getenv("AGNES_ALLOW_PAID", "").strip().lower()
-        if allow_paid_generation not in ("1", "true", "yes", "on"):
+        if not is_paid_generation_allowed(os.getenv("AGNES_ALLOW_PAID")):
             raise PermanentJobError(
                 "Text-zu-Video ist aus Kostenschutz standardmäßig deaktiviert. "
                 "Eine externe Agnes-Generierung wird erst nach ausdrücklicher "

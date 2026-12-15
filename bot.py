@@ -43,6 +43,7 @@ from engines.speech_alignment import (
 from engines.whisper_cpp import transcribe_whisper_cpp_with_fallback
 from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
+from engines.user_messages import is_paid_generation_allowed
 from engines.worker import create_worker
 from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
 from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
@@ -657,6 +658,20 @@ async def receive_prompt(
         await message.reply_text(
             "❌ Text-zu-Video ist aktuell nicht eingerichtet. "
             "Sende zuerst ein Video, wenn du eine vorhandene Aufnahme bearbeiten möchtest."
+        )
+        return
+
+    # Reject paid generation before creating a queued job. The processor uses
+    # the same shared gate, so the bot cannot promise work it must later reject.
+    if video_path is None and not is_paid_generation_allowed(os.getenv("AGNES_ALLOW_PAID")):
+        availability = format_text_to_video_availability(
+            os.getenv("AGNES_API_KEY"),
+            os.getenv("AGNES_ALLOW_PAID"),
+        )
+        await message.reply_text(
+            "❌ " + availability.strip() + "\n"
+            "Für externe KI-Videoerstellung muss der Betreiber "
+            "AGNES_ALLOW_PAID=true ausdrücklich in der lokalen .env freigeben."
         )
         return
 
