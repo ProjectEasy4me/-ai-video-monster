@@ -933,7 +933,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         agnes_engine, "time",
                         SimpleNamespace(monotonic=Mock(side_effect=[0.0, 0.0, 1.0]), time=time_module.time),
                     ):
-                        with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                        with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                             await generate_video(
                                 "Test prompt",
                                 Path(directory) / "video.mp4",
