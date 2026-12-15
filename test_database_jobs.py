@@ -957,7 +957,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 [row["version"] for row in db.execute(
                     "SELECT version FROM schema_version ORDER BY rowid"
                 )],
-                [3, 1, 3],
+                [4, 1, 3],
             )
 
     def test_v1_migration_rolls_back_all_added_columns_on_version_write_failure(self):
@@ -1046,7 +1046,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
             index_names={item["name"] for item in db.execute(
                 "PRAGMA index_list(jobs)").fetchall()}
         self.assertEqual(len(version),1)
-        self.assertEqual(version[0]["version"],3)
+        self.assertEqual(version[0]["version"],4)
         self.assertEqual(row["delivery_status"],"failed")
         self.assertEqual(row["delivery_attempts"],3)
         self.assertEqual(row["max_delivery_attempts"],7)
@@ -1107,7 +1107,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
                 "SELECT * FROM jobs WHERE id='legacy-v1-preserve'"
             ).fetchone()
 
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertTrue({
             "delivery_status", "delivery_attempts", "max_delivery_attempts",
             "delivery_worker_id", "delivery_heartbeat_at", "next_delivery_at",
@@ -1164,7 +1164,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
             row = db.execute("SELECT * FROM jobs WHERE id='v2-preserved'").fetchone()
             version = db.execute("SELECT version FROM schema_version").fetchone()[0]
             columns = {item["name"] for item in db.execute("PRAGMA table_info(jobs)")}
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertEqual(row["delivery_status"], "failed")
         self.assertEqual(row["delivery_attempts"], 2)
         self.assertEqual(row["delivery_error"], "review")
@@ -1175,7 +1175,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertTrue({"delivery_quarantined_at", "delivery_quarantine_reason"} <= columns)
 
     def test_unsupported_and_noninteger_schema_versions_are_not_downgraded(self):
-        for value in (0, 4, "future", 2.5):
+        for value in (0, 5, "future", 2.5):
             with self.subTest(version=value):
                 with database.transaction() as db:
                     db.execute("DELETE FROM schema_version")
@@ -1202,7 +1202,7 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
 
         with database._connect() as db:
             rows = db.execute("SELECT version FROM schema_version").fetchall()
-        self.assertEqual([row["version"] for row in rows], [3])
+        self.assertEqual([row["version"] for row in rows], [4])
 
 
 class DeliveryQuarantineDatabaseTests(unittest.TestCase):
