@@ -552,6 +552,7 @@ def build_tiktok_cut_plan(
     if not isinstance(vision_samples, list) or len(vision_samples) > 8:
         raise ValueError("Die Objekt-Erkennungsergebnisse sind ungültig.")
     previous_vision_timestamp = -1.0
+    checked_vision_samples: list[dict[str, Any]] = []
     for sample in vision_samples:
         if not isinstance(sample, dict):
             raise ValueError("Ein Ergebnis der lokalen Objekterkennung ist ungültig.")
@@ -565,6 +566,12 @@ def build_tiktok_cut_plan(
                 or len(sample["detections"]) > 20):
             raise ValueError("Ein Ergebnis der lokalen Objekterkennung ist ungültig.")
         previous_vision_timestamp = vision_timestamp
+        normalized_sample = {
+            **sample,
+            "timestamp_seconds": vision_timestamp,
+            "composition_score": composition_score,
+        }
+        checked_vision_samples.append(normalized_sample)
         for detection in sample["detections"]:
             if (not isinstance(detection, dict)
                     or detection.get("category") not in ("person", "vehicle", "object")
@@ -574,7 +581,7 @@ def build_tiktok_cut_plan(
                     and (not isinstance(detection.get("track_id"), str)
                          or len(detection["track_id"]) > 16)):
                 raise ValueError("Ein erkanntes Objekt enthält ungültige Angaben.")
-    vision_scores = _scene_vision_scores(usable, vision_samples)
+    vision_scores = _scene_vision_scores(usable, checked_vision_samples)
     visual_scores = _visual_segment_scores(usable, checked_samples)
     hook_pool = list(enumerate(usable[:min(len(usable), max_scenes * 2)]))
     def hook_evidence(segment: dict[str, float | int]) -> dict[str, float]:
