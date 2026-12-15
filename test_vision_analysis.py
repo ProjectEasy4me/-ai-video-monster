@@ -1531,8 +1531,8 @@ class VisionStaleTrackCapacityRegressionTests(unittest.TestCase):
             "box": [0.72, 0.72, 0.82, 0.88],
         }
         tracked = vision_analysis._track_detections([
-            {"timestamp_seconds": 0.0, "detections": [detection(i) for i in range(32)]},
-            {"timestamp_seconds": 1.0, "detections": [detection(i) for i in range(32, 40)]},
+            {"timestamp_seconds": 0.0, "detections": [detection(i) for i in range(20)]},
+            {"timestamp_seconds": 1.0, "detections": [detection(i) for i in range(20, 40)]},
             {"timestamp_seconds": 2.0, "detections": []},
             {"timestamp_seconds": 12.0, "detections": [later_object]},
         ])
