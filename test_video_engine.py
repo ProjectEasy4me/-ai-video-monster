@@ -132,7 +132,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             async def fake_run(_command, timeout=1800):
                 return payload
             with self.subTest(payload=payload), patch("engines.video_engine._run", side_effect=fake_run):
-                with self.assertRaisesRegex(RuntimeError, "Disposition"):
+                with self.assertRaisesRegex(RuntimeError, "(?i)disposition"):
                     await probe_video(self.source)
 
     async def test_probe_rejects_invalid_audio_sample_rate(self):
