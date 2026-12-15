@@ -1014,7 +1014,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             }
             try:
                 import engines.agnes_engine as agnes
-                with patch.object(processor, "probe_video", return_value=invalid_metadata), patch.object(
+                with patch.object(processor, "probe_video", side_effect=RuntimeError("ffprobe could not parse generated media")), patch.object(
                     agnes, "generate_video", side_effect=invalid_generation
                 ):
                     with self.assertRaisesRegex(
@@ -1174,7 +1174,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
     def test_generated_video_frame_rate_validation_rejects_invalid_rates(self):
         for rate in ("0/0", "0/1", "121/1", "N/A", "nan", float("inf"), True, None):
             with self.subTest(rate=rate):
-                with self.assertRaises(PermanentJobError):
+                with self.assertRaisesRegex(RuntimeError, "Bildrate"):
                     processor._validate_generated_video_frame_rate(
                         {"avg_frame_rate": rate}
                     )
