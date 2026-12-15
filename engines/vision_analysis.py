@@ -874,6 +874,14 @@ def _track_detections(
             # Hard cuts invalidate motion vectors and camera-space geometry.
             active.clear()
             previous_scene = scene_number
+        else:
+            # Expired tracks cannot be matched and must not occupy the fixed
+            # identity budget forever. Otherwise 40 early objects permanently
+            # force every later, unrelated object into the "capacity" state.
+            active = [
+                track for track in active
+                if 0 <= timestamp - track["last_timestamp"] <= max_gap
+            ]
         detections = sample.get("detections", [])
         if not isinstance(detections, list) or len(detections) > MAX_DETECTIONS:
             raise ValueError("Die Tracking-Trefferliste ist ungültig.")

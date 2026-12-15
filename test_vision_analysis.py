@@ -1512,3 +1512,30 @@ class VisionBoundedPipeRegressionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "stderr.*Ausgabelimit"):
                 await vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
         self.assertTrue(child.reaped)
+
+
+class VisionStaleTrackCapacityRegressionTests(unittest.TestCase):
+    def test_expired_tracks_release_capacity_for_later_objects(self):
+        first_frame = []
+        for index in range(40):
+            column, row = index % 10, index // 10
+            left, top = column * 0.09, row * 0.2
+            first_frame.append({
+                "label": "car",
+                "confidence": 0.9,
+                "box": [left, top, left + 0.04, top + 0.08],
+            })
+        later_object = {
+            "label": "car",
+            "confidence": 0.95,
+            "box": [0.72, 0.72, 0.82, 0.88],
+        }
+        tracked = vision_analysis._track_detections([
+            {"timestamp_seconds": 0.0, "detections": first_frame},
+            {"timestamp_seconds": 1.0, "detections": []},
+            {"timestamp_seconds": 2.0, "detections": []},
+            {"timestamp_seconds": 12.0, "detections": [later_object]},
+        ])
+        result = tracked[-1]["detections"][0]
+        self.assertEqual(result["tracking_status"], "new")
+        self.assertEqual(result["track_id"], "obj-041")

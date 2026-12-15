@@ -930,11 +930,10 @@ async def render_video(
                 # Some containers expose a per-stream duration even when the
                 # overall file duration looks correct. Catch truncated or
                 # badly desynchronized audio before publishing the artifact.
-                stream_duration_tolerance = max(
-                    0.25,
-                    2.0 / fps,
-                    rendered_duration * 0.02,
-                )
+                # Stream duration drift is a synchronization error, not a
+                # percentage-of-runtime allowance. A 2% tolerance would
+                # silently accept 12 seconds of A/V drift on a 10-minute clip.
+                stream_duration_tolerance = max(0.25, 2.0 / fps)
                 for audio_stream in audio_streams:
                     if "sample_rate" in audio_stream:
                         raw_sample_rate = audio_stream["sample_rate"]

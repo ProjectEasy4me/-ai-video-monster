@@ -2243,6 +2243,35 @@ class AudioVideoStartSyncTests(unittest.TestCase):
         ])
 
 
+    async def test_render_rejects_multi_second_audio_drift_on_long_video(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "600"},
+                "streams": [
+                    {
+                        "codec_type": "video",
+                        "width": 1080,
+                        "height": 1920,
+                        "avg_frame_rate": "30/1",
+                        "duration": "600",
+                    },
+                    {"codec_type": "audio", "duration": "595"},
+                ],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
+                await render_video(self.source, self.output, expected_audio=True)
+
+        self.assertFalse(self.output.exists())
+
+
 class ProbeStreamStartTimeValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
