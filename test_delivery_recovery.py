@@ -627,3 +627,31 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TelegramRetryAfterPersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "retry-after.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_server_retry_after_longer_than_sixty_seconds_is_preserved(self):
+        job_id = database.create_job(88, "Telegram RetryAfter")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "output.mp4"
+        output.write_bytes(b"video")
+        database.update_job(job_id, "render-worker", output_path=str(output))
+        claimed = database.claim_next_delivery("delivery-worker")
+        database.fail_delivery(
+            job_id, claimed["delivery_worker_id"], "retry after 75 seconds",
+            retry_delay_seconds=75, retry_on_error=True,
+        )
+        job = database.get_job(job_id)
+        self.assertEqual(job["delivery_status"], "pending")
+        self.assertGreaterEqual(job["next_delivery_at"], time.time() + 74)

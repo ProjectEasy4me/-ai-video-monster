@@ -3,7 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
+from engines.file_cleanup import (
+    cleanup_delivered_outputs, cleanup_stale_uploads,
+    cleanup_stale_delivery_artifacts,
+)
 
 
 class StaleUploadCleanupTests(unittest.TestCase):
@@ -303,3 +306,51 @@ class StaleRenderArtifactCleanupTests(unittest.TestCase):
             for now in (True, float("nan"), float("inf"), "100"):
                 with self.subTest(now=now), self.assertRaises(ValueError):
                     cleanup_stale_render_artifacts(directory, now=now)
+
+
+
+class StaleDeliveryArtifactCleanupTests(unittest.TestCase):
+    def test_removes_only_old_uuid_delivery_copies_and_preserves_active_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = root / ("render." + "a" * 32 + ".delivery.mp4")
+            fresh = root / ("render." + "b" * 32 + ".delivery.mp4")
+            active = root / ("active." + "c" * 32 + ".delivery.mp4")
+            unrelated = root / "notes.delivery.mp4"
+            for path in (stale, fresh, active, unrelated):
+                path.write_bytes(b"artifact")
+            os.utime(stale, (100, 100))
+            os.utime(active, (100, 100))
+            os.utime(fresh, (950, 950))
+            removed = cleanup_stale_delivery_artifacts(
+                root, max_age_seconds=100, now=1000,
+                protected_paths={str(root / "active.mp4")},
+            )
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale.exists())
+            self.assertTrue(fresh.exists())
+            self.assertTrue(active.exists())
+            self.assertTrue(unrelated.exists())
+
+    def test_does_not_follow_symlink_or_remove_fifo_delivery_artifacts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            outside = Path(directory).parent / (Path(directory).name + "-outside.mp4")
+            outside.write_bytes(b"outside")
+            link = root / ("render." + "d" * 32 + ".delivery.mp4")
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                outside.unlink(missing_ok=True)
+                self.skipTest("Symlinks are not supported")
+            os.utime(link, (1, 1), follow_symlinks=False)
+            self.assertEqual(cleanup_stale_delivery_artifacts(root, max_age_seconds=1, now=1000), 0)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(outside.exists())
+            outside.unlink(missing_ok=True)
+
+    def test_invalid_age_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for age in (0, -1, True, 1.5, "10"):
+                with self.subTest(age=age), self.assertRaises(ValueError):
+                    cleanup_stale_delivery_artifacts(directory, max_age_seconds=age)

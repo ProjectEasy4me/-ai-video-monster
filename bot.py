@@ -7,13 +7,14 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
 from telegram import InputMediaPhoto, Update
-from telegram.error import BadRequest, Forbidden
+from telegram.error import BadRequest, Forbidden, RetryAfter
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -45,8 +46,14 @@ from engines.errors import PermanentJobError
 from engines.user_messages import format_processing_failure
 from engines.user_messages import is_paid_generation_allowed
 from engines.worker import create_worker
-from engines.delivery_worker import DeliveryWorker, PermanentDeliveryError
-from engines.file_cleanup import cleanup_delivered_outputs, cleanup_stale_uploads
+from engines.delivery_worker import (
+    DeliveryWorker, PermanentDeliveryError, RetryableDeliveryError,
+    MAX_UPLOAD_BYTES,
+)
+from engines.file_cleanup import (
+    cleanup_delivered_outputs, cleanup_stale_uploads,
+    cleanup_stale_delivery_artifacts,
+)
 from engines.runtime_health import format_runtime_health
 from engines.user_messages import format_text_to_video_availability
 from engines.upload_validation import (
@@ -911,15 +918,40 @@ async def send_delivery(app: Application, job: dict) -> None:
 
     try:
         with output_path.open("rb") as video_file:
+            metadata = os.fstat(video_file.fileno())
+            if not stat.S_ISREG(metadata.st_mode):
+                raise PermanentDeliveryError(
+                    "Telegram-Versand benötigt eine reguläre Videodatei"
+                )
+            if metadata.st_size > MAX_UPLOAD_BYTES:
+                raise PermanentDeliveryError(
+                    f"Videodatei überschreitet das Versandlimit von {MAX_UPLOAD_BYTES} Bytes"
+                )
             await app.bot.send_video(
                 chat_id=job["user_id"],
                 video=video_file,
                 caption="🔥 Dein Video ist fertig!",
                 supports_streaming=True,
             )
+    except RetryAfter as exc:
+        retry_after = exc.retry_after
+        if hasattr(retry_after, "total_seconds"):
+            retry_after = retry_after.total_seconds()
+        try:
+            delay = max(1, min(86400, math.ceil(float(retry_after))))
+        except (TypeError, ValueError, OverflowError):
+            delay = 60
+        raise RetryableDeliveryError(
+            f"Telegram verlangt eine Versandpause von {delay} Sekunden: {exc}",
+            retry_after_seconds=delay,
+        ) from exc
     except (BadRequest, Forbidden) as exc:
         raise PermanentDeliveryError(
             f"Telegram lehnt den Video-Versand dauerhaft ab: {exc}"
+        ) from exc
+    except OSError as exc:
+        raise PermanentDeliveryError(
+            f"Videodatei konnte vor dem Telegram-Upload nicht gelesen werden: {exc}"
         ) from exc
 
 
@@ -932,15 +964,21 @@ async def maintenance_loop(app: Application):
             removed_uploads = cleanup_stale_uploads(
                 VIDEO_DIR, protected_paths=database.active_input_paths()
             )
+            output_dir = VIDEO_DIR / "output"
             removed_outputs = cleanup_delivered_outputs(
-                VIDEO_DIR / "output",
+                output_dir,
                 database.delivered_output_paths_older_than(),
             )
-            if removed_uploads or removed_outputs:
+            removed_delivery_copies = cleanup_stale_delivery_artifacts(
+                output_dir,
+                protected_paths=database.active_delivery_output_paths(),
+            )
+            if removed_uploads or removed_outputs or removed_delivery_copies:
                 logger.info(
-                    "Wartung: %s Uploads und %s zugestellte Videos entfernt",
+                    "Wartung: %s Uploads, %s zugestellte Videos und %s verwaiste Versandkopien entfernt",
                     removed_uploads,
                     removed_outputs,
+                    removed_delivery_copies,
                 )
         except asyncio.CancelledError:
             raise
@@ -955,11 +993,18 @@ async def post_init(app: Application):
     )
     if removed_uploads:
         logger.info("%s abgelaufene Upload-Dateien entfernt", removed_uploads)
+    output_dir = VIDEO_DIR / "output"
     removed_outputs = cleanup_delivered_outputs(
-        VIDEO_DIR / "output", database.delivered_output_paths_older_than()
+        output_dir, database.delivered_output_paths_older_than()
     )
-    if removed_outputs:
-        logger.info("%s bereits zugestellte Videos bereinigt", removed_outputs)
+    removed_delivery_copies = cleanup_stale_delivery_artifacts(
+        output_dir, protected_paths=database.active_delivery_output_paths()
+    )
+    if removed_outputs or removed_delivery_copies:
+        logger.info(
+            "%s zugestellte Videos und %s verwaiste Versandkopien bereinigt",
+            removed_outputs, removed_delivery_copies,
+        )
 
     worker = create_worker(
         processor=lambda job: process_video_and_notify(app, job)

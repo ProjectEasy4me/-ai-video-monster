@@ -109,6 +109,50 @@ def cleanup_delivered_outputs(
     return removed
 
 
+def cleanup_stale_delivery_artifacts(
+    directory: str | Path,
+    max_age_seconds: int = 24 * 60 * 60,
+    now: float | None = None,
+    protected_paths: set[str] | None = None,
+) -> int:
+    """Remove orphaned UUID delivery copies after a crash, never active ones."""
+    if type(max_age_seconds) is not int or max_age_seconds <= 0:
+        raise ValueError("max_age_seconds muss eine positive ganze Zahl sein")
+    if now is not None and (
+        isinstance(now, bool) or not isinstance(now, (int, float))
+        or not math.isfinite(now)
+    ):
+        raise ValueError("now muss ein endlicher Zeitstempel sein")
+
+    configured_root = Path(directory)
+    if configured_root.is_symlink() or not configured_root.is_dir():
+        return 0
+    try:
+        root = configured_root.resolve()
+        protected_stems = {Path(item).stem for item in (protected_paths or set())}
+    except (OSError, RuntimeError, TypeError, ValueError):
+        logger.warning("Aktive Delivery-Pfade nicht sicher prüfbar; Bereinigung übersprungen", exc_info=True)
+        return 0
+
+    cutoff = (time.time() if now is None else float(now)) - max_age_seconds
+    removed = 0
+    for candidate in root.glob("*.delivery.mp4"):
+        if not re.fullmatch(r".+\.[0-9a-f]{32}\.delivery\.mp4", candidate.name):
+            continue
+        if any(candidate.name.startswith(stem + ".") for stem in protected_stems):
+            continue
+        try:
+            metadata = candidate.lstat()
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_mtime < cutoff:
+                candidate.unlink()
+                removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning("Verwaiste komprimierte Versandkopie konnte nicht entfernt werden: %s", candidate, exc_info=True)
+    return removed
+
+
 def cleanup_stale_render_artifacts(
     directory: str | Path,
     max_age_seconds: int = 12 * 60 * 60,

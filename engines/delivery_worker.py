@@ -20,6 +20,18 @@ Sender = Callable[[dict], Awaitable[None]]
 
 class PermanentDeliveryError(RuntimeError):
     """A delivery failure that cannot succeed by retrying unchanged."""
+
+
+class RetryableDeliveryError(RuntimeError):
+    """A Telegram rejection that is safe to retry after the supplied delay."""
+
+    def __init__(self, message: str, retry_after_seconds: int):
+        if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 86400:
+            raise ValueError("retry_after_seconds muss zwischen 1 und 86400 liegen")
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
 HEARTBEAT_INTERVAL = 20
 IDLE_INTERVAL = 3
 SENDER_CANCEL_GRACE_SECONDS = 1.0
@@ -242,21 +254,29 @@ class DeliveryWorker:
             logger.exception("Versand fehlgeschlagen: %s", job_id)
             if not sent:
                 try:
-                    if send_started:
-                        # Telegram may have accepted the upload before a
-                        # timeout/connection reset reached the client. Never
-                        # blindly retry this ambiguous outcome: it can duplicate.
+                    # Telegram's explicit RetryAfter/BadRequest/Forbidden
+                    # responses prove that this request was rejected. They
+                    # are not ambiguous network outcomes and must not be
+                    # quarantined as possible duplicate sends.
+                    retryable_rejection = isinstance(exc, RetryableDeliveryError)
+                    permanent_rejection = isinstance(exc, PermanentDeliveryError)
+                    if send_started and not (retryable_rejection or permanent_rejection):
                         database.quarantine_delivery(
                             job_id, lease_owner,
                             f"{type(exc).__name__}: Versandantwort unklar; manuelle Prüfung vor erneutem Senden erforderlich",
                         )
                     else:
+                        delay = (
+                            exc.retry_after_seconds
+                            if retryable_rejection
+                            else _delivery_retry_delay(job.get("delivery_attempts", 1))
+                        )
                         database.fail_delivery(
                             job_id,
                             lease_owner,
                             f"{type(exc).__name__}: {exc}",
-                            _delivery_retry_delay(job.get("delivery_attempts", 1)),
-                            retry_on_error=not isinstance(exc, PermanentDeliveryError),
+                            delay,
+                            retry_on_error=not permanent_rejection,
                         )
                 except Exception:
                     logger.exception(
@@ -426,8 +446,8 @@ async def compress_for_delivery(output: Path) -> Path | None:
             try:
                 probe = await asyncio.create_subprocess_exec(
                     "ffprobe", "-v", "error",
-                    "-select_streams", "v:0",
-                    "-show_entries", "stream=codec_type",
+                    "-select_streams", "V:0",
+                    "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
                     "-of", "json",
                     str(compressed),
                     stdout=asyncio.subprocess.PIPE,
@@ -473,6 +493,9 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 and any(
                     isinstance(stream, dict)
                     and stream.get("codec_type") == "video"
+                    and not bool(
+                        (stream.get("disposition") or {}).get("attached_pic", 0)
+                    )
                     for stream in probe_data["streams"]
                 )
             )

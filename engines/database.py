@@ -840,10 +840,10 @@ def fail_delivery(job_id, worker_id, error, retry_delay_seconds=60, retry_on_err
         raise ValueError("retry_on_error muss boolesch sein")
     if (
         type(retry_delay_seconds) is not int
-        or not 0 <= retry_delay_seconds <= 60
+        or not 0 <= retry_delay_seconds <= 86400
     ):
         raise ValueError(
-            "retry_delay_seconds muss eine ganze Zahl zwischen 0 und 60 Sekunden sein"
+            "retry_delay_seconds muss eine ganze Zahl zwischen 0 und 86400 Sekunden sein"
         )
     with transaction() as db:
         # Retry delay starts after obtaining the write lock; otherwise lock
@@ -985,6 +985,16 @@ def recover_stale_deliveries(timeout_seconds: int = 120):
         )
         return result.rowcount
 
+
+
+def active_delivery_output_paths() -> set[str]:
+    """Return output paths owned by active delivery leases."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT output_path FROM jobs "
+            "WHERE delivery_status='sending' AND output_path IS NOT NULL"
+        ).fetchall()
+    return {str(Path(row["output_path"]).resolve()) for row in rows}
 
 
 def active_input_paths() -> set[str]:
