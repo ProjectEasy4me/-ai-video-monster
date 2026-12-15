@@ -861,3 +861,35 @@ class AndroidDirectoryFsyncCompatibilityTests(unittest.TestCase):
                 with self.assertRaises(OSError) as caught:
                     atomic_files.fsync_directory(directory)
             self.assertEqual(caught.exception.errno, errno.EIO)
+
+
+class DeliveryCompressionMetadataAndResourceTests(unittest.TestCase):
+    def test_ffprobe_video_stream_requires_well_formed_disposition(self):
+        from engines.delivery_worker import _probe_has_real_video_stream
+
+        self.assertTrue(_probe_has_real_video_stream({
+            "streams": [{"codec_type": "video"}]
+        }))
+        self.assertFalse(_probe_has_real_video_stream({
+            "streams": [{"codec_type": "video", "disposition": None}]
+        }))
+        self.assertFalse(_probe_has_real_video_stream({
+            "streams": [{"codec_type": "video", "disposition": {"attached_pic": True}}]
+        }))
+        self.assertFalse(_probe_has_real_video_stream({
+            "streams": [{"codec_type": "video", "disposition": {"attached_pic": 2}}]
+        }))
+        self.assertFalse(_probe_has_real_video_stream({
+            "streams": [{"codec_type": "video", "disposition": {"attached_pic": 1}}]
+        }))
+        self.assertFalse(_probe_has_real_video_stream({"streams": None}))
+
+    def test_delivery_compression_bounds_cpu_and_disables_interactive_stdin(self):
+        import inspect
+        from engines.delivery_worker import compress_for_delivery
+
+        source = inspect.getsource(compress_for_delivery)
+        self.assertIn('"-filter_threads", "2"', source)
+        self.assertIn('" -threads", "2"'.strip(), source)
+        self.assertIn('" -nostdin"'.strip(), source)
+        self.assertIn('" -loglevel", "error"'.strip(), source)

@@ -345,6 +345,27 @@ class DeliveryWorker:
 MAX_UPLOAD_BYTES = 45 * 1024 * 1024
 
 
+def _probe_has_real_video_stream(probe_data: object) -> bool:
+    """Accept only well-formed ffprobe metadata with a non-cover-art video stream."""
+    if not isinstance(probe_data, dict):
+        return False
+    streams = probe_data.get("streams")
+    if not isinstance(streams, list):
+        return False
+    for stream in streams:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "video":
+            continue
+        disposition = stream.get("disposition", {})
+        if not isinstance(disposition, dict):
+            return False
+        attached_pic = disposition.get("attached_pic", 0)
+        if type(attached_pic) is not int or attached_pic not in (0, 1):
+            return False
+        if attached_pic == 0:
+            return True
+    return False
+
+
 async def compress_for_delivery(output: Path) -> Path | None:
     _require_regular_file(output, "Ausgabevideo")
     if output.stat().st_size <= MAX_UPLOAD_BYTES:
@@ -369,11 +390,13 @@ async def compress_for_delivery(output: Path) -> Path | None:
             _cleanup_compressed_copy(compressed, "compression")
 
             process = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y",
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                "-filter_threads", "2",
                 "-i", str(output),
                 "-map", "0:V:0",
                 "-map", "0:a?",
                 "-c:v", "libx264",
+                "-threads", "2",
                 "-preset", "veryfast",
                 "-crf", str(crf),
                 "-c:a", "aac",
@@ -488,16 +511,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 probe_data = None
             has_video = (
                 probe.returncode == 0
-                and isinstance(probe_data, dict)
-                and isinstance(probe_data.get("streams"), list)
-                and any(
-                    isinstance(stream, dict)
-                    and stream.get("codec_type") == "video"
-                    and not bool(
-                        (stream.get("disposition") or {}).get("attached_pic", 0)
-                    )
-                    for stream in probe_data["streams"]
-                )
+                and _probe_has_real_video_stream(probe_data)
             )
             if not has_video:
                 invalid_video_artifact = True
