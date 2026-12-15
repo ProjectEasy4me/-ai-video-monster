@@ -644,6 +644,21 @@ class TelegramDeliverySenderClassificationTests(unittest.IsolatedAsyncioTestCase
             self.assertEqual(raised.exception.retry_after_seconds, 73)
             app.bot.send_video.assert_awaited_once()
 
+    async def test_network_oserror_is_not_misclassified_as_permanent_file_failure(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "ready.mp4"
+            video.write_bytes(b"video")
+            app = SimpleNamespace(bot=SimpleNamespace(send_video=AsyncMock(side_effect=OSError("socket reset"))))
+            with self.assertRaises(OSError):
+                await self.bot_module.send_delivery(app, {"output_path": str(video), "user_id": 123})
+            app.bot.send_video.assert_awaited_once()
+
     async def test_bad_request_is_permanent_and_oversize_is_rejected_before_api(self):
         import tempfile
         from pathlib import Path

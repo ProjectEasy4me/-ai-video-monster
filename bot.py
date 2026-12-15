@@ -917,42 +917,51 @@ async def send_delivery(app: Application, job: dict) -> None:
     output_path = Path(job["output_path"])
 
     try:
-        with output_path.open("rb") as video_file:
+        video_file = output_path.open("rb")
+    except OSError as exc:
+        raise PermanentDeliveryError(
+            f"Videodatei konnte vor dem Telegram-Upload nicht geöffnet werden: {exc}"
+        ) from exc
+
+    with video_file:
+        try:
             metadata = os.fstat(video_file.fileno())
-            if not stat.S_ISREG(metadata.st_mode):
-                raise PermanentDeliveryError(
-                    "Telegram-Versand benötigt eine reguläre Videodatei"
-                )
-            if metadata.st_size > MAX_UPLOAD_BYTES:
-                raise PermanentDeliveryError(
-                    f"Videodatei überschreitet das Versandlimit von {MAX_UPLOAD_BYTES} Bytes"
-                )
+        except OSError as exc:
+            raise PermanentDeliveryError(
+                f"Videodatei konnte vor dem Telegram-Upload nicht geprüft werden: {exc}"
+            ) from exc
+        if not stat.S_ISREG(metadata.st_mode):
+            raise PermanentDeliveryError(
+                "Telegram-Versand benötigt eine reguläre Videodatei"
+            )
+        if metadata.st_size > MAX_UPLOAD_BYTES:
+            raise PermanentDeliveryError(
+                f"Videodatei überschreitet das Versandlimit von {MAX_UPLOAD_BYTES} Bytes"
+            )
+
+        try:
             await app.bot.send_video(
                 chat_id=job["user_id"],
                 video=video_file,
                 caption="🔥 Dein Video ist fertig!",
                 supports_streaming=True,
             )
-    except RetryAfter as exc:
-        retry_after = exc.retry_after
-        if hasattr(retry_after, "total_seconds"):
-            retry_after = retry_after.total_seconds()
-        try:
-            delay = max(1, min(86400, math.ceil(float(retry_after))))
-        except (TypeError, ValueError, OverflowError):
-            delay = 60
-        raise RetryableDeliveryError(
-            f"Telegram verlangt eine Versandpause von {delay} Sekunden: {exc}",
-            retry_after_seconds=delay,
-        ) from exc
-    except (BadRequest, Forbidden) as exc:
-        raise PermanentDeliveryError(
-            f"Telegram lehnt den Video-Versand dauerhaft ab: {exc}"
-        ) from exc
-    except OSError as exc:
-        raise PermanentDeliveryError(
-            f"Videodatei konnte vor dem Telegram-Upload nicht gelesen werden: {exc}"
-        ) from exc
+        except RetryAfter as exc:
+            retry_after = exc.retry_after
+            if hasattr(retry_after, "total_seconds"):
+                retry_after = retry_after.total_seconds()
+            try:
+                delay = max(1, min(86400, math.ceil(float(retry_after))))
+            except (TypeError, ValueError, OverflowError):
+                delay = 60
+            raise RetryableDeliveryError(
+                f"Telegram verlangt eine Versandpause von {delay} Sekunden: {exc}",
+                retry_after_seconds=delay,
+            ) from exc
+        except (BadRequest, Forbidden) as exc:
+            raise PermanentDeliveryError(
+                f"Telegram lehnt den Video-Versand dauerhaft ab: {exc}"
+            ) from exc
 
 
 async def maintenance_loop(app: Application):
