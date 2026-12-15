@@ -12,6 +12,7 @@ import uuid
 from fractions import Fraction
 from pathlib import Path
 from engines.atomic_files import durable_replace
+from engines.file_cleanup import cleanup_stale_render_artifacts
 from typing import Any
 
 
@@ -643,6 +644,9 @@ async def render_video(
         raise ValueError("Nicht erlaubter Audioeffekt")
 
     output.parent.mkdir(parents=True, exist_ok=True)
+    # Remove UUID temp files left by abrupt process/device termination.
+    # The cleanup's conservative age window exceeds bounded FFmpeg stages.
+    cleanup_stale_render_artifacts(output.parent)
 
     # The leaf was checked above; do not re-stat it here. Publication uses
     # os.replace on the directory entry, so a post-check symlink swap is replaced

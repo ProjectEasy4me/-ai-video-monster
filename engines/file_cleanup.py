@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import stat
 import time
 from pathlib import Path
@@ -105,4 +106,46 @@ def cleanup_delivered_outputs(
             continue
         except OSError:
             logger.warning("Zugestelltes Video konnte nicht gelöscht werden: %s", candidate)
+    return removed
+
+
+def cleanup_stale_render_artifacts(
+    directory: str | Path,
+    max_age_seconds: int = 12 * 60 * 60,
+    now: float | None = None,
+) -> int:
+    """Recover disk space from renderer-owned temp MP4s left by process death."""
+    if type(max_age_seconds) is not int or max_age_seconds <= 0:
+        raise ValueError("max_age_seconds muss eine positive ganze Zahl sein")
+    if now is not None:
+        if isinstance(now, bool) or not isinstance(now, (int, float)):
+            raise ValueError("now muss ein endlicher Zeitstempel sein")
+        try:
+            if not math.isfinite(now):
+                raise ValueError("now muss ein endlicher Zeitstempel sein")
+        except OverflowError as exc:
+            raise ValueError("now muss ein endlicher Zeitstempel sein") from exc
+
+    root = Path(directory)
+    if root.is_symlink() or not root.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else float(now)) - max_age_seconds
+    removed = 0
+    for candidate in root.glob("*.processing.mp4"):
+        if not re.fullmatch(r".+\.[0-9a-f]{32}\.processing\.mp4", candidate.name):
+            continue
+        try:
+            info = candidate.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_mtime >= cutoff:
+                continue
+            candidate.unlink()
+            removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning(
+                "Verwaistes Render-Temporärartefakt konnte nicht entfernt werden: %s",
+                candidate,
+                exc_info=True,
+            )
     return removed
