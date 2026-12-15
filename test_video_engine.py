@@ -122,6 +122,19 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "FFprobe-(Videodauer|Dateigröße)"):
                     await probe_video(self.source)
 
+    async def test_probe_rejects_malformed_attached_picture_disposition(self):
+        cases = (
+            '{"streams":[{"codec_type":"video","disposition":null}]}',
+            '{"streams":[{"codec_type":"video","disposition":{"attached_pic":true}}]}',
+            '{"streams":[{"codec_type":"video","disposition":{"attached_pic":2}}]}',
+        )
+        for payload in cases:
+            async def fake_run(_command, timeout=1800):
+                return payload
+            with self.subTest(payload=payload), patch("engines.video_engine._run", side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, "Disposition"):
+                    await probe_video(self.source)
+
     async def test_probe_rejects_invalid_audio_sample_rate(self):
         async def fake_run(_command, timeout=1800):
             return '{"streams":[{"codec_type":"audio","sample_rate":"0","channels":2}]}'
@@ -2092,3 +2105,31 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             video = next(stream for stream in rendered["streams"] if stream.get("codec_type") == "video")
             self.assertEqual((video["width"], video["height"]), (360, 640))
             self.assertTrue(output.is_file())
+
+
+
+class VideoEncoderResourceBoundTests(unittest.TestCase):
+    def _command(self, encoder):
+        from pathlib import Path
+        return _build_command(
+            source=Path("input.mp4"), temporary=Path("output.mp4"),
+            filters=["scale=1080:1920"], audio_filters=[],
+            width=1080, height=1920, fps=30, speed=1.0,
+            remove_audio=True, encoder=encoder, crf=19,
+            trim_start_seconds=0.0, trim_duration_seconds=None,
+        )
+
+    def test_filter_thread_count_is_bounded_for_all_encoders(self):
+        for encoder in ("libx264", "h264_mediacodec"):
+            command = self._command(encoder)
+            index = command.index("-filter_threads")
+            self.assertEqual(command[index + 1], "2")
+
+    def test_software_encoder_thread_count_is_bounded(self):
+        command = self._command("libx264")
+        index = command.index("-threads")
+        self.assertEqual(command[index + 1], "2")
+
+    def test_hardware_encoder_does_not_receive_software_thread_option(self):
+        command = self._command("h264_mediacodec")
+        self.assertNotIn("-threads", command)

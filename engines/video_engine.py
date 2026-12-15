@@ -308,6 +308,13 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         raise RuntimeError("FFprobe-Formatmetadaten sind ungültig")
     if any(not isinstance(stream, dict) for stream in metadata["streams"]):
         raise RuntimeError("FFprobe-Streammetadaten sind ungültig")
+    for stream in metadata["streams"]:
+        disposition = stream.get("disposition", {})
+        if not isinstance(disposition, dict):
+            raise RuntimeError("FFprobe-Streamdisposition ist ungültig")
+        attached_pic = disposition.get("attached_pic", 0)
+        if type(attached_pic) is not int or attached_pic not in (0, 1):
+            raise RuntimeError("FFprobe-Cover-Art-Disposition ist ungültig")
     if any(
         "codec_type" in stream and not isinstance(stream["codec_type"], str)
         for stream in metadata["streams"]
@@ -424,6 +431,8 @@ def _build_command(
         FFMPEG,
         "-hide_banner",
         "-loglevel", "error",
+        # Bound libavfilter worker fan-out on memory-constrained Android devices.
+        "-filter_threads", "2",
         "-y",
     ]
 
@@ -459,6 +468,7 @@ def _build_command(
     else:
         command.extend([
             "-c:v", "libx264",
+            "-threads", "2",
             "-preset", "fast",
             "-crf", str(crf),
             "-profile:v", "high",
@@ -822,6 +832,7 @@ async def render_video(
                     stream
                     for stream in metadata.get("streams", [])
                     if stream.get("codec_type") == "video"
+                    and not stream.get("disposition", {}).get("attached_pic", 0)
                 ]
 
                 if not video_streams:

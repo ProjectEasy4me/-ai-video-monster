@@ -52,7 +52,7 @@ from engines.delivery_worker import (
 )
 from engines.file_cleanup import (
     cleanup_delivered_outputs, cleanup_stale_uploads,
-    cleanup_stale_delivery_artifacts,
+    cleanup_stale_delivery_artifacts, cleanup_stale_render_artifacts,
 )
 from engines.runtime_health import format_runtime_health
 from engines.user_messages import format_text_to_video_availability
@@ -1009,10 +1009,12 @@ async def post_init(app: Application):
     removed_delivery_copies = cleanup_stale_delivery_artifacts(
         output_dir, protected_paths=database.active_delivery_output_paths()
     )
-    if removed_outputs or removed_delivery_copies:
+    removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+    if removed_outputs or removed_delivery_copies or removed_render_artifacts:
         logger.info(
-            "%s zugestellte Videos und %s verwaiste Versandkopien bereinigt",
-            removed_outputs, removed_delivery_copies,
+            "%s zugestellte Videos, %s verwaiste Versandkopien und "
+            "%s verwaiste Renderdateien bereinigt",
+            removed_outputs, removed_delivery_copies, removed_render_artifacts,
         )
 
     worker = create_worker(

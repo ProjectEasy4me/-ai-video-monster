@@ -354,3 +354,33 @@ class StaleDeliveryArtifactCleanupTests(unittest.TestCase):
             for age in (0, -1, True, 1.5, "10"):
                 with self.subTest(age=age), self.assertRaises(ValueError):
                     cleanup_stale_delivery_artifacts(directory, max_age_seconds=age)
+
+
+
+class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_post_init_cleans_old_render_temporaries_immediately(self):
+        import os
+        from unittest.mock import AsyncMock, patch
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = root / ("render." + "e" * 32 + ".processing.mp4")
+            old.write_bytes(b"stale")
+            os.utime(old, (1, 1))
+            output = root / "output"
+            output.mkdir()
+            with (
+                patch.object(bot, "VIDEO_DIR", root),
+                patch.object(bot.database, "initialize"),
+                patch.object(bot.database, "active_input_paths", return_value=set()),
+                patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
+                patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
+                patch.object(bot, "create_worker", return_value=type("W", (), {"start": AsyncMock()})()),
+                patch.object(bot, "DeliveryWorker", return_value=type("D", (), {"start": AsyncMock()})()),
+                patch.object(bot.asyncio, "create_task", side_effect=lambda coro: coro.close()),
+            ):
+                app = type("App", (), {"bot_data": {}})()
+                await bot.post_init(app)
+            self.assertFalse(old.exists())
