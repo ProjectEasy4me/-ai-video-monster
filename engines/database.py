@@ -389,7 +389,7 @@ def heartbeat_job(job_id: str, worker_id: str, claim_id: str | None = None) -> N
                 updated_at = ?
             WHERE id = ?
             AND worker_id = ?
-            AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
+            AND (? IS NULL OR worker_claim_id = ?)
             AND status = 'processing'
         """, (now, now, job_id, worker_id, claim_id, claim_id))
 
@@ -444,7 +444,7 @@ def update_job(
                     delivery_heartbeat_at = NULL
                 WHERE id = ?
                 AND worker_id = ?
-                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 str(output_file),
@@ -469,7 +469,7 @@ def update_job(
                 FROM jobs
                 WHERE id = ?
                 AND worker_id = ?
-                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (job_id, worker_id, claim_id, claim_id)).fetchone()
 
@@ -491,7 +491,7 @@ def update_job(
                     finished_at = ?
                 WHERE id = ?
                 AND worker_id = ?
-                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 "queued" if retry else "failed",
@@ -543,7 +543,7 @@ def complete_job_and_queue_delivery(
                 delivery_heartbeat_at = NULL
             WHERE id = ?
               AND worker_id = ?
-              AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
+              AND (? IS NULL OR worker_claim_id = ?)
               AND status = 'processing'
         """, (
             str(output_file),
