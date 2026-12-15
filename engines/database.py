@@ -112,6 +112,7 @@ def initialize() -> None:
                 input_path TEXT NOT NULL,
                 output_path TEXT,
                 worker_id TEXT,
+                worker_claim_id TEXT,
                 heartbeat_at REAL,
                 priority INTEGER NOT NULL DEFAULT 0,
                 attempts INTEGER NOT NULL DEFAULT 0,
@@ -168,7 +169,7 @@ def initialize() -> None:
             raise DatabaseError("Ungültige schema_version: genau ein Eintrag erforderlich")
 
         current = versions[0]["version"]
-        if type(current) is not int or current not in (1, 2, 3):
+        if type(current) is not int or current not in (1, 2, 3, 4):
             raise DatabaseError("Unbekannte oder ungültige Datenbankversion")
 
         if current < 2:
@@ -215,6 +216,13 @@ def initialize() -> None:
                   )
             """)
             db.execute("UPDATE schema_version SET version = 3")
+
+        if current < 4:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)").fetchall()}
+            if "worker_claim_id" not in columns:
+                db.execute("ALTER TABLE jobs ADD COLUMN worker_claim_id TEXT")
+            db.execute("UPDATE jobs SET worker_claim_id = NULL WHERE status != 'processing'")
+            db.execute("UPDATE schema_version SET version = 4")
 
 
 
@@ -310,6 +318,7 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
             UPDATE jobs
             SET status = 'failed',
                 worker_id = NULL,
+                worker_claim_id = NULL,
                 heartbeat_at = NULL,
                 updated_at = ?,
                 finished_at = ?,
@@ -331,11 +340,13 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
             return None
 
         job_id = row["id"]
+        claim_id = uuid.uuid4().hex
 
         result = db.execute("""
             UPDATE jobs
             SET status = 'processing',
                 worker_id = ?,
+                worker_claim_id = ?,
                 heartbeat_at = ?,
                 started_at = ?,
                 updated_at = ?,
@@ -345,6 +356,7 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
             AND status = 'queued'
         """, (
             worker_id,
+            claim_id,
             now,
             now,
             now,
@@ -362,9 +374,11 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
         return dict(claimed)
 
 
-def heartbeat_job(job_id: str, worker_id: str) -> None:
+def heartbeat_job(job_id: str, worker_id: str, claim_id: str | None = None) -> None:
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
+    if claim_id is not None and (not isinstance(claim_id, str) or not claim_id.strip()):
+        raise ValueError("claim_id muss eine nichtleere Zeichenkette sein")
 
     with transaction() as db:
         # Timestamp after lock acquisition so a delayed heartbeat is fresh.
@@ -375,8 +389,9 @@ def heartbeat_job(job_id: str, worker_id: str) -> None:
                 updated_at = ?
             WHERE id = ?
             AND worker_id = ?
+            AND (? IS NULL OR worker_claim_id = ?)
             AND status = 'processing'
-        """, (now, now, job_id, worker_id))
+        """, (now, now, job_id, worker_id, claim_id, claim_id))
 
         if result.rowcount != 1:
             raise WorkerOwnershipError(
@@ -390,9 +405,12 @@ def update_job(
     output_path: Optional[str] = None,
     error: Optional[str] = None,
     retry_on_error: bool = True,
+    claim_id: str | None = None,
 ) -> None:
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
+    if claim_id is not None and (not isinstance(claim_id, str) or not claim_id.strip()):
+        raise ValueError("claim_id muss eine nichtleere Zeichenkette sein")
     if type(retry_on_error) is not bool:
         raise ValueError("retry_on_error muss boolesch sein")
     if error is not None and not isinstance(error, str):
@@ -413,6 +431,7 @@ def update_job(
                 SET status = 'completed',
                     output_path = ?,
                     worker_id = NULL,
+                    worker_claim_id = NULL,
                     heartbeat_at = NULL,
                     updated_at = ?,
                     finished_at = ?,
@@ -425,6 +444,7 @@ def update_job(
                     delivery_heartbeat_at = NULL
                 WHERE id = ?
                 AND worker_id = ?
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 str(output_file),
@@ -433,6 +453,8 @@ def update_job(
                 now,
                 job_id,
                 worker_id,
+                claim_id,
+                claim_id,
             ))
 
             if result.rowcount != 1:
@@ -447,8 +469,9 @@ def update_job(
                 FROM jobs
                 WHERE id = ?
                 AND worker_id = ?
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
-            """, (job_id, worker_id)).fetchone()
+            """, (job_id, worker_id, claim_id, claim_id)).fetchone()
 
             if row is None:
                 raise WorkerOwnershipError(
@@ -462,11 +485,13 @@ def update_job(
                 SET status = ?,
                     error = ?,
                     worker_id = NULL,
+                    worker_claim_id = NULL,
                     heartbeat_at = NULL,
                     updated_at = ?,
                     finished_at = ?
                 WHERE id = ?
                 AND worker_id = ?
+                AND (? IS NULL OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 "queued" if retry else "failed",
@@ -475,6 +500,8 @@ def update_job(
                 None if retry else now,
                 job_id,
                 worker_id,
+                claim_id,
+                claim_id,
             ))
     else:
         raise ValueError("output_path oder error erforderlich")
@@ -485,11 +512,14 @@ def complete_job_and_queue_delivery(
     job_id: str,
     worker_id: str,
     output_path: str,
+    claim_id: str | None = None,
 ) -> None:
     """Schliesst einen Job ab und reiht den Versand atomar ein."""
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
-    if not isinstance(output_path, (str, os.PathLike)):
+    if claim_id is not None and (not isinstance(claim_id, str) or not claim_id.strip()):
+        raise ValueError("claim_id muss eine nichtleere Zeichenkette sein")
+    if not isinstance(output_path, (str, os.PathLike)): 
         raise ValueError("output_path muss ein gültiger Dateipfad sein")
     output_file = _resolve_regular_file(output_path, "output_path")
 
@@ -512,6 +542,7 @@ def complete_job_and_queue_delivery(
                 delivery_heartbeat_at = NULL
             WHERE id = ?
               AND worker_id = ?
+              AND (? IS NULL OR worker_claim_id = ?)
               AND status = 'processing'
         """, (
             str(output_file),
@@ -520,6 +551,8 @@ def complete_job_and_queue_delivery(
             now,
             job_id,
             worker_id,
+            claim_id,
+            claim_id,
         ))
         if result.rowcount != 1:
             raise WorkerOwnershipError(
@@ -639,6 +672,7 @@ def recover_stale_jobs(timeout_seconds: int = 120) -> int:
                     ELSE 'failed'
                 END,
                 worker_id = NULL,
+                worker_claim_id = NULL,
                 heartbeat_at = NULL,
                 updated_at = ?,
                 finished_at = CASE
