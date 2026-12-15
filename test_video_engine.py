@@ -2166,12 +2166,10 @@ class VideoPixelFormatCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(output.exists())
 
     async def test_probe_rejects_non_string_pixel_format_metadata(self):
-        source = Path(tempfile.gettempdir()) / "probe-pixfmt-fixture.mp4"
-        source.write_bytes(b"fixture")
-        try:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "probe-pixfmt-fixture.mp4"
+            source.write_bytes(b"fixture")
             payload = '{"streams":[{"codec_type":"video","pix_fmt":false}]}'
             with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
                 with self.assertRaisesRegex(RuntimeError, "Pixelformat"):
                     await probe_video(source)
-        finally:
-            source.unlink(missing_ok=True)
