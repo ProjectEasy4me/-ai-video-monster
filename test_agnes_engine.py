@@ -837,7 +837,6 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
 
         with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock) as sleep:
-                from engines.errors import PermanentJobError
                 with self.assertRaises(PermanentJobError):
                     await generate_video("A cinematic sports car", "unused.mp4")
         sleep.assert_awaited_once()
@@ -881,7 +880,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     agnes_engine, "time",
                     SimpleNamespace(monotonic=Mock(side_effect=[0.0, 2.0]), time=time_module.time),
                 ):
-                    with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                    with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                         await generate_video(
                             "Test prompt",
                             Path(directory) / "video.mp4",
@@ -908,7 +907,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                         agnes_engine, "time",
                         SimpleNamespace(monotonic=Mock(side_effect=[0.0, 0.0, 3.0]), time=time_module.time),
                     ):
-                        with self.assertRaisesRegex(RuntimeError, "Status: failed"):
+                        with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                             await generate_video(
                                 "Test prompt",
                                 Path(directory) / "video.mp4",
