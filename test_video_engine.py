@@ -2020,3 +2020,65 @@ class VideoReaderFailurePrecedenceTests(unittest.IsolatedAsyncioTestCase):
         with patch("engines.video_engine.asyncio.create_subprocess_exec", new=AsyncMock(return_value=child)):
             with self.assertRaisesRegex(RuntimeError, "stdout überschreitet"):
                 await _run(["ffmpeg", "-version"], timeout=2)
+
+
+class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_phone_rotation_metadata_and_two_audio_tracks_render_without_loss(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "rotated-multitrack.mp4"
+            output = root / "rendered.mp4"
+
+            create = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2",
+                "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=44100:duration=2",
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
+                "-metadata:s:v:0", "rotate=90",
+                "-disposition:a:0", "default", "-disposition:a:1", "0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-shortest", str(source),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            _, create_error = await asyncio.wait_for(create.communicate(), timeout=90)
+            self.assertEqual(create.returncode, 0, create_error.decode(errors="replace")[-2000:])
+
+            probe = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error", "-show_entries",
+                "stream=codec_type:stream_side_data=rotation",
+                "-of", "json", str(source),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            probe_out, probe_err = await asyncio.wait_for(probe.communicate(), timeout=30)
+            self.assertEqual(probe.returncode, 0, probe_err.decode(errors="replace"))
+            source_info = json.loads(probe_out.decode())
+            self.assertTrue(
+                any("rotation" in side for stream in source_info.get("streams", [])
+                    for side in stream.get("side_data_list", [])),
+                "fixture must contain display-matrix rotation metadata",
+            )
+            self.assertEqual(
+                sum(stream.get("codec_type") == "audio" for stream in source_info["streams"]),
+                2,
+            )
+
+            result = await render_video(
+                source, output, width=360, height=640, fps=25, crf=23,
+            )
+            self.assertTrue(result["success"])
+            rendered = await probe_video(output)
+            self.assertEqual(
+                sum(stream.get("codec_type") == "video" for stream in rendered["streams"]),
+                1,
+            )
+            self.assertEqual(
+                sum(stream.get("codec_type") == "audio" for stream in rendered["streams"]),
+                2,
+                "all source audio tracks should remain mapped through the render",
+            )
+            video = next(stream for stream in rendered["streams"] if stream.get("codec_type") == "video")
+            self.assertEqual((video["width"], video["height"]), (360, 640))
+            self.assertTrue(output.is_file())

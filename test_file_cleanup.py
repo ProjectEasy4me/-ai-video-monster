@@ -286,6 +286,7 @@ class StaleRenderArtifactCleanupTests(unittest.TestCase):
                 self.skipTest("FIFO files are not supported")
             fifo = root / ("pipe." + "d" * 32 + ".processing.mp4")
             os.mkfifo(fifo)
+            os.utime(fifo, (100, 100))
             self.assertEqual(
                 cleanup_stale_render_artifacts(root, max_age_seconds=1, now=1000),
                 0,
