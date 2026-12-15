@@ -33,6 +33,7 @@ class RetryableDeliveryError(RuntimeError):
 
 
 HEARTBEAT_INTERVAL = 20
+HEARTBEAT_MAX_CONSECUTIVE_FAILURES = 3
 IDLE_INTERVAL = 3
 SENDER_CANCEL_GRACE_SECONDS = 1.0
 
@@ -375,6 +376,7 @@ class DeliveryWorker:
     async def _heartbeat_loop(
         self, job_id: str, lease_owner: str, lease_lost: asyncio.Event | None = None
     ):
+        consecutive_failures = 0
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
             try:
@@ -382,6 +384,7 @@ class DeliveryWorker:
                     job_id,
                     lease_owner,
                 )
+                consecutive_failures = 0
             except database.WorkerOwnershipError:
                 logger.warning(
                     "Versand-Worker verlor Zuständigkeit: %s",
@@ -391,13 +394,24 @@ class DeliveryWorker:
                     lease_lost.set()
                 return
             except Exception:
-                # A transient SQLite/busy error must not silently kill the
-                # heartbeat while a potentially long Telegram upload is active.
-                # Keep retrying; the next tick can renew the lease.
+                consecutive_failures += 1
                 logger.exception(
-                    "Versand-Heartbeat vorübergehend fehlgeschlagen: %s",
+                    "Versand-Heartbeat fehlgeschlagen (%s/%s): %s",
+                    consecutive_failures,
+                    HEARTBEAT_MAX_CONSECUTIVE_FAILURES,
                     job_id,
                 )
+                # Do not keep a potentially long Telegram upload alive when
+                # SQLite cannot confirm ownership. Stop before stale recovery
+                # can hand the same delivery to another worker.
+                if consecutive_failures >= HEARTBEAT_MAX_CONSECUTIVE_FAILURES:
+                    logger.error(
+                        "Mehrere Versand-Heartbeats fehlgeschlagen; Upload wird gestoppt: %s",
+                        job_id,
+                    )
+                    if lease_lost is not None:
+                        lease_lost.set()
+                    return
 
     def stop(self):
         self._stop_event.set()

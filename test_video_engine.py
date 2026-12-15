@@ -1809,7 +1809,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
             None,
         )
         self.assertIn("reverse", command)
-        self.assertIn("areverse", command)
+        self.assertIn("areverse", command[command.index("-af") + 1])
 
     async def test_reverse_filter_injection_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):

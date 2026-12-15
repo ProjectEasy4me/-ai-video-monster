@@ -368,6 +368,58 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(heartbeat.call_count, 2)
 
+    async def test_three_consecutive_heartbeat_failures_signal_lease_loss(self):
+        worker = DeliveryWorker(sender=AsyncMock())
+        lease_lost = asyncio.Event()
+        with (
+            patch(
+                "engines.delivery_worker.database.heartbeat_delivery",
+                side_effect=[
+                    RuntimeError("sqlite busy 1"),
+                    RuntimeError("sqlite busy 2"),
+                    RuntimeError("sqlite unavailable 3"),
+                ],
+            ) as heartbeat,
+            patch(
+                "engines.delivery_worker.asyncio.sleep",
+                new=AsyncMock(side_effect=[None, None, None]),
+            ),
+        ):
+            await asyncio.wait_for(
+                worker._heartbeat_loop("job-123", "lease-token", lease_lost),
+                timeout=1,
+            )
+
+        self.assertEqual(heartbeat.call_count, 3)
+        self.assertTrue(lease_lost.is_set())
+
+    async def test_successful_heartbeat_resets_consecutive_failure_count(self):
+        worker = DeliveryWorker(sender=AsyncMock())
+        lease_lost = asyncio.Event()
+        with (
+            patch(
+                "engines.delivery_worker.database.heartbeat_delivery",
+                side_effect=[
+                    RuntimeError("temporary sqlite busy"),
+                    None,
+                    RuntimeError("sqlite busy 1"),
+                    RuntimeError("sqlite busy 2"),
+                    RuntimeError("sqlite unavailable 3"),
+                ],
+            ) as heartbeat,
+            patch(
+                "engines.delivery_worker.asyncio.sleep",
+                new=AsyncMock(side_effect=[None, None, None, None, None]),
+            ),
+        ):
+            await asyncio.wait_for(
+                worker._heartbeat_loop("job-123", "lease-token", lease_lost),
+                timeout=1,
+            )
+
+        self.assertEqual(heartbeat.call_count, 5)
+        self.assertTrue(lease_lost.is_set())
+
     async def test_transient_recovery_failure_is_retried(self):
         worker = DeliveryWorker(sender=AsyncMock())
         recovery_calls = 0
