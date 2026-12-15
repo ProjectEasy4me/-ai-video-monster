@@ -9,6 +9,17 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+_UNSUPPORTED_DIRECTORY_FSYNC_ERRNOS = frozenset(
+    value
+    for value in (
+        errno.EINVAL,
+        errno.EROFS,
+        getattr(errno, "EOPNOTSUPP", None),
+        getattr(errno, "ENOTSUP", None),
+    )
+    if value is not None
+)
+
 
 def _fsync_fd(descriptor: int) -> None:
     """Retry fsync when a signal interrupts the syscall (including on Bionic)."""
@@ -41,10 +52,11 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
         try:
             _fsync_fd(descriptor)
         except OSError as exc:
-            # Android's vold treats EINVAL/EROFS as unsupported directory
-            # synchronization on some filesystems. The rename has already
-            # happened, so report degraded durability rather than publication failure.
-            if exc.errno in (errno.EINVAL, errno.EROFS):
+            # Android's vold and some FUSE/filesystem implementations report
+            # unsupported directory synchronization with EINVAL, EROFS,
+            # EOPNOTSUPP or ENOTSUP. The rename has already happened, so report
+            # degraded durability rather than misreporting publication failure.
+            if exc.errno in _UNSUPPORTED_DIRECTORY_FSYNC_ERRNOS:
                 logger.warning(
                     "Directory fsync unsupported for %s; publication is atomic but not fully crash-durable",
                     path,
