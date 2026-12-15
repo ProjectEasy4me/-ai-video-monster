@@ -890,6 +890,6 @@ class DeliveryCompressionMetadataAndResourceTests(unittest.TestCase):
 
         source = inspect.getsource(compress_for_delivery)
         self.assertIn('"-filter_threads", "2"', source)
-        self.assertIn('" -threads", "2"'.strip(), source)
-        self.assertIn('" -nostdin"'.strip(), source)
-        self.assertIn('" -loglevel", "error"'.strip(), source)
+        self.assertIn('"-threads", "2"', source)
+        self.assertIn('"-nostdin"', source)
+        self.assertIn('"-loglevel", "error"', source)
