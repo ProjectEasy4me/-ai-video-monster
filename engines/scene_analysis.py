@@ -131,9 +131,17 @@ def _parse_visual_samples(log: str, duration: float, limit: int = 600) -> list[d
     current: dict[str, float] = {}
 
     def append_current() -> None:
-        if current_time is not None and {"YAVG", "SATAVG", "YDIF"}.issubset(current) and len(samples) < limit:
-            samples.append({"timestamp_seconds": round(current_time, 3), "brightness": current["YAVG"],
-                            "saturation": current["SATAVG"], "motion": current["YDIF"]})
+        if current_time is None or not {"YAVG", "SATAVG", "YDIF"}.issubset(current) or len(samples) >= limit:
+            return
+        reported_time = round(current_time, 3)
+        # FFmpeg metadata can contain repeated/non-monotonic PTS (notably with
+        # malformed or variable-rate sources). A duplicate rounded timestamp
+        # must not overweight a scene's visual score, and out-of-order frames
+        # must not make the sampling timeline appear valid.
+        if reported_time < 0 or (samples and reported_time <= samples[-1]["timestamp_seconds"]):
+            return
+        samples.append({"timestamp_seconds": reported_time, "brightness": current["YAVG"],
+                       "saturation": current["SATAVG"], "motion": current["YDIF"]})
 
     for line in log.splitlines():
         frame = _VISUAL_FRAME.search(line)
