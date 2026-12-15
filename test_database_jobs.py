@@ -1307,3 +1307,62 @@ class MigrationInterruptedTransactionTests(unittest.TestCase):
                 self.assertEqual(row["prompt"], "keep")
             finally:
                 database.DB_PATH = original_path
+
+
+class LeaseTimestampLockContentionTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.old_db_path = database.DB_PATH
+        self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
+        database.DB_PATH = Path(self.temp_dir.name) / "lease-time.sqlite3"
+        database.initialize()
+
+    def _run_after_delayed_writer_lock(self, operation):
+        import contextlib
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        entered = threading.Event()
+        release = threading.Event()
+        original_transaction = database.transaction
+
+        @contextlib.contextmanager
+        def delayed_transaction():
+            entered.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test lock release timed out")
+            with original_transaction() as connection:
+                yield connection
+
+        base_time = 1000.0
+        clock = {"now": base_time}
+        with patch("engines.database.transaction", delayed_transaction), patch(
+            "engines.database.time.time", side_effect=lambda: clock["now"]
+        ):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(operation)
+                self.assertTrue(entered.wait(timeout=5))
+                clock["now"] = base_time + 200.0
+                release.set()
+                result = future.result(timeout=5)
+        return result, base_time + 200.0
+
+    def test_job_claim_lease_starts_after_writer_lock_is_acquired(self):
+        job_id = database.create_job(901, "Delayed job claim")
+        claimed, expected_time = self._run_after_delayed_writer_lock(
+            lambda: database.claim_next_job("delayed-worker")
+        )
+        self.assertEqual(claimed["id"], job_id)
+        self.assertEqual(claimed["heartbeat_at"], expected_time)
+        self.assertEqual(claimed["started_at"], expected_time)
+        self.assertEqual(claimed["updated_at"], expected_time)
+
+    def test_job_heartbeat_timestamp_is_fresh_after_writer_lock_wait(self):
+        job_id = database.create_job(901, "Delayed heartbeat")
+        database.claim_next_job("heartbeat-worker")
+        _, expected_time = self._run_after_delayed_writer_lock(
+            lambda: database.heartbeat_job(job_id, "heartbeat-worker")
+        )
+        self.assertEqual(database.get_job(job_id)["heartbeat_at"], expected_time)

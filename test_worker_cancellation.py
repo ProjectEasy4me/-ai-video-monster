@@ -194,3 +194,43 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkerHeartbeatDatabaseOutageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_three_consecutive_heartbeat_failures_cancel_active_processor(self):
+        job_id = database.create_job(123, "Heartbeat database outage")
+        claimed = database.claim_next_job("heartbeat-outage-worker")
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def processor(_job):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        worker = Worker(processor, "heartbeat-outage-worker")
+        with patch("engines.worker.HEARTBEAT_INTERVAL", 0.001), patch(
+            "engines.worker.HEARTBEAT_MAX_CONSECUTIVE_FAILURES", 3
+        ), patch(
+            "engines.worker.database.heartbeat_job",
+            side_effect=RuntimeError("SQLite temporarily unavailable"),
+        ):
+            task = asyncio.create_task(worker._process_job(claimed))
+            await asyncio.wait_for(started.wait(), timeout=1)
+            await asyncio.wait_for(task, timeout=1)
+
+        self.assertTrue(cancelled.is_set())
+        current = database.get_job(job_id)
+        # Fail closed: leave the lease for normal stale recovery rather than
+        # guessing that a transient DB outage means the owner may safely retry.
+        self.assertEqual(current["status"], "processing")
+        self.assertEqual(current["worker_id"], "heartbeat-outage-worker")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET heartbeat_at=0 WHERE id=?", (job_id,)
+            )
+        self.assertEqual(database.recover_stale_jobs(90), 1)
+        self.assertEqual(database.get_job(job_id)["status"], "queued")

@@ -300,9 +300,10 @@ def get_job(job_id: str) -> Optional[dict]:
 def claim_next_job(worker_id: str) -> Optional[dict]:
     _validate_worker_id(worker_id)
 
-    now = time.time()
-
     with transaction() as db:
+        # Capture lease timestamps only after BEGIN IMMEDIATE succeeds. A
+        # queued SQLite writer must not make a freshly claimed job look stale.
+        now = time.time()
         # Defensive repair for legacy/manual rows that were left queued after
         # their retry budget had already been consumed.
         db.execute("""
@@ -364,9 +365,10 @@ def claim_next_job(worker_id: str) -> Optional[dict]:
 def heartbeat_job(job_id: str, worker_id: str) -> None:
     _validate_job_id(job_id)
     _validate_worker_id(worker_id)
-    now = time.time()
 
     with transaction() as db:
+        # Timestamp after lock acquisition so a delayed heartbeat is fresh.
+        now = time.time()
         result = db.execute("""
             UPDATE jobs
             SET heartbeat_at = ?,
@@ -746,9 +748,10 @@ def queue_delivery(job_id: str) -> None:
 def claim_next_delivery(worker_id: str):
     """Uebernimmt den naechsten faelligen Versandauftrag."""
     _validate_worker_id(worker_id)
-    now = time.time()
 
     with transaction() as db:
+        # A writer-lock wait must not consume the newly claimed delivery lease.
+        now = time.time()
         # Repair legacy or manually altered pending rows whose retry budget
         # is already exhausted; otherwise they remain pending forever.
         db.execute("""

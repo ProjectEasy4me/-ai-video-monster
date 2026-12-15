@@ -682,3 +682,54 @@ class TelegramDeliverySenderClassificationTests(unittest.IsolatedAsyncioTestCase
             with self.assertRaisesRegex(PermanentDeliveryError, "Versandlimit"):
                 await self.bot_module.send_delivery(app, {"output_path": str(oversized), "user_id": 123})
             app.bot.send_video.assert_not_awaited()
+
+
+class BoundedSubprocessOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_reader_caps_retained_bytes_and_preserves_diagnostic_tail(self):
+        from engines.delivery_worker import _read_stream_bounded
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"a" * 64)
+        reader.feed_data(b"b" * 64)
+        reader.feed_eof()
+
+        retained, overflow = await _read_stream_bounded(
+            reader, 80, keep_tail=True
+        )
+        self.assertTrue(overflow)
+        self.assertEqual(len(retained), 80)
+        self.assertEqual(retained, b"a" * 16 + b"b" * 64)
+
+    async def test_stream_reader_caps_probe_json_prefix_and_flags_overflow(self):
+        from engines.delivery_worker import _read_stream_bounded
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"x" * 100)
+        reader.feed_eof()
+
+        retained, overflow = await _read_stream_bounded(reader, 32)
+        self.assertTrue(overflow)
+        self.assertEqual(retained, b"x" * 32)
+
+    async def test_communicate_bounded_drains_stdout_and_stderr_concurrently(self):
+        from engines.delivery_worker import _communicate_bounded
+
+        def stream(data):
+            reader = asyncio.StreamReader()
+            reader.feed_data(data)
+            reader.feed_eof()
+            return reader
+
+        class Child:
+            stdout = stream(b"o" * 128)
+            stderr = stream(b"e" * 128)
+            async def wait(self):
+                return 0
+
+        stdout, stderr, out_overflow, err_overflow = await _communicate_bounded(
+            Child(), stdout_limit=64, stderr_limit=64
+        )
+        self.assertEqual(stdout, b"o" * 64)
+        self.assertEqual(stderr, b"e" * 64)
+        self.assertTrue(out_overflow)
+        self.assertTrue(err_overflow)

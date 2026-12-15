@@ -655,3 +655,53 @@ class TelegramRetryAfterPersistenceTests(unittest.TestCase):
         job = database.get_job(job_id)
         self.assertEqual(job["delivery_status"], "pending")
         self.assertGreaterEqual(job["next_delivery_at"], time.time() + 74)
+
+
+class DeliveryClaimTimestampLockContentionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.old_db_path = database.DB_PATH
+        database.DB_PATH = Path(self.temp_dir.name) / "delivery-claim-time.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.old_db_path
+        self.temp_dir.cleanup()
+
+    def test_delivery_lease_starts_after_writer_lock_is_acquired(self):
+        import contextlib
+        import threading
+
+        job_id = database.create_job(77, "Delayed delivery claim")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "delivery.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+
+        entered = threading.Event()
+        release = threading.Event()
+        original_transaction = database.transaction
+
+        @contextmanager
+        def delayed_transaction():
+            entered.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("test lock release timed out")
+            with original_transaction() as connection:
+                yield connection
+
+        base_time = 1000.0
+        clock = {"now": base_time}
+        with patch("engines.database.transaction", delayed_transaction), patch(
+            "engines.database.time.time", side_effect=lambda: clock["now"]
+        ):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(database.claim_next_delivery, "delayed-delivery")
+                self.assertTrue(entered.wait(timeout=5))
+                clock["now"] = base_time + 200.0
+                release.set()
+                claimed = future.result(timeout=5)
+
+        self.assertEqual(claimed["id"], job_id)
+        self.assertEqual(claimed["delivery_heartbeat_at"], base_time + 200.0)
+        self.assertEqual(claimed["updated_at"], base_time + 200.0)

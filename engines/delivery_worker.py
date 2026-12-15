@@ -114,6 +114,67 @@ async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
         raise asyncio.CancelledError
 
 
+async def _read_stream_bounded(
+    stream, max_bytes: int, *, keep_tail: bool = False
+) -> tuple[bytes, bool]:
+    """Drain a subprocess pipe while retaining at most max_bytes in memory."""
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise ValueError("max_bytes muss eine positive ganze Zahl sein")
+    retained = bytearray()
+    overflow = False
+    while True:
+        chunk = await stream.read(64 * 1024)
+        if not chunk:
+            break
+        if keep_tail:
+            retained.extend(chunk)
+            if len(retained) > max_bytes:
+                overflow = True
+                del retained[:len(retained) - max_bytes]
+        else:
+            remaining = max_bytes - len(retained)
+            if len(chunk) > remaining:
+                overflow = True
+            if remaining > 0:
+                retained.extend(chunk[:remaining])
+    return bytes(retained), overflow
+
+
+async def _communicate_bounded(
+    process, *, stdout_limit: int = 1024 * 1024,
+    stderr_limit: int = 1024 * 1024,
+) -> tuple[bytes, bytes, bool, bool]:
+    """Read child output concurrently with fixed memory bounds per pipe."""
+    # Lightweight process doubles in unit tests implement communicate() only.
+    if not hasattr(process, "stdout") or not hasattr(process, "stderr"):
+        stdout, stderr = await process.communicate()
+        return stdout or b"", stderr or b"", False, False
+
+    async def read_optional(stream, limit, keep_tail=False):
+        if stream is None:
+            return b"", False
+        return await _read_stream_bounded(stream, limit, keep_tail=keep_tail)
+
+    stdout_task = asyncio.create_task(
+        read_optional(process.stdout, stdout_limit)
+    )
+    stderr_task = asyncio.create_task(
+        read_optional(process.stderr, stderr_limit, keep_tail=True)
+    )
+    wait_task = asyncio.create_task(process.wait())
+    try:
+        (stdout, stdout_overflow), (stderr, stderr_overflow), _ = await asyncio.gather(
+            stdout_task, stderr_task, wait_task
+        )
+        return stdout, stderr, stdout_overflow, stderr_overflow
+    except BaseException:
+        for task in (stdout_task, stderr_task, wait_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(stdout_task, stderr_task, wait_task, return_exceptions=True)
+        raise
+
+
 def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
     try:
         path.unlink(missing_ok=True)
@@ -411,10 +472,15 @@ async def compress_for_delivery(output: Path) -> Path | None:
             )
 
             try:
-                _, error = await asyncio.wait_for(
-                    process.communicate(),
+                _, error, _, error_truncated = await asyncio.wait_for(
+                    _communicate_bounded(
+                        process, stdout_limit=64 * 1024,
+                        stderr_limit=1024 * 1024,
+                    ),
                     timeout=600,
                 )
+                if error_truncated:
+                    logger.warning("FFmpeg-Fehlerausgabe wurde auf 1 MiB begrenzt")
             except asyncio.TimeoutError:
                 # The timeout path must reap the process even if another
                 # cancellation arrives while shutdown is in progress.
@@ -484,8 +550,11 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
                 ) from exc
             try:
-                probe_stdout, _ = await asyncio.wait_for(
-                    probe.communicate(),
+                probe_stdout, _, probe_truncated, _ = await asyncio.wait_for(
+                    _communicate_bounded(
+                        probe, stdout_limit=1024 * 1024,
+                        stderr_limit=256 * 1024,
+                    ),
                     timeout=30,
                 )
             except asyncio.CancelledError:
@@ -509,6 +578,8 @@ async def compress_for_delivery(output: Path) -> Path | None:
                 raise
 
             try:
+                if probe_truncated:
+                    raise json.JSONDecodeError("ffprobe output exceeds 1 MiB", "", 0)
                 probe_data = json.loads(probe_stdout.decode(errors="replace"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 probe_data = None

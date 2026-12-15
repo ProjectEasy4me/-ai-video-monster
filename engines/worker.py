@@ -18,6 +18,7 @@ from engines.errors import PermanentJobError
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_INTERVAL = 20
+HEARTBEAT_MAX_CONSECUTIVE_FAILURES = 3
 STALE_TIMEOUT = 90
 IDLE_INTERVAL = 3
 
@@ -229,6 +230,7 @@ class Worker:
     async def _heartbeat_loop(
         self, job_id: str, lease_lost: asyncio.Event | None = None
     ) -> None:
+        consecutive_failures = 0
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
 
@@ -237,6 +239,7 @@ class Worker:
                     job_id,
                     self.worker_id,
                 )
+                consecutive_failures = 0
             except database.WorkerOwnershipError:
                 logger.error(
                     "Heartbeat abgelehnt, Job gehört nicht mehr "
@@ -247,10 +250,24 @@ class Worker:
                     lease_lost.set()
                 return
             except Exception:
+                consecutive_failures += 1
                 logger.exception(
-                    "Heartbeat fehlgeschlagen: %s",
+                    "Heartbeat fehlgeschlagen (%s/%s): %s",
+                    consecutive_failures,
+                    HEARTBEAT_MAX_CONSECUTIVE_FAILURES,
                     job_id,
                 )
+                # Fail closed before the stale-lease cutoff: continuing a long
+                # render without durable ownership risks two workers rendering
+                # the same job after a recovery pass.
+                if consecutive_failures >= HEARTBEAT_MAX_CONSECUTIVE_FAILURES:
+                    logger.error(
+                        "Mehrere Heartbeats in Folge fehlgeschlagen; Job wird gestoppt: %s",
+                        job_id,
+                    )
+                    if lease_lost is not None:
+                        lease_lost.set()
+                    return
 
     async def _sleep(self, seconds: int) -> None:
         try:
