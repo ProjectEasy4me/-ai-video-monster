@@ -195,23 +195,74 @@ async def _run_visual_metrics(input_path: Path, duration: float, timeout: float)
     return _parse_visual_samples(log, duration)
 
 
+# FFmpeg info/showinfo logs are parsed in memory. Keep a strict ceiling so
+# long or pathological inputs cannot grow the analysis worker without bound.
+MAX_SCENE_ANALYSIS_LOG_BYTES = 8 * 1024 * 1024
+
+
+async def _read_scene_stderr_bounded(stream, limit: int) -> tuple[bytes, bool]:
+    """Drain FFmpeg stderr while retaining at most limit bytes."""
+    retained = bytearray()
+    overflow = False
+    while True:
+        chunk = await stream.read(64 * 1024)
+        if not chunk:
+            break
+        remaining = limit - len(retained)
+        if remaining > 0:
+            retained.extend(chunk[:remaining])
+        if len(chunk) > remaining:
+            overflow = True
+    return bytes(retained), overflow
+
+
 async def _run_scene_detection(command: list[str], timeout: float) -> str:
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("Zeitlimit für die Szenen-Analyse muss endlich und positiv sein.")
     process = await asyncio.create_subprocess_exec(
         *command,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
     )
+    reader_task = asyncio.create_task(
+        _read_scene_stderr_bounded(process.stderr, MAX_SCENE_ANALYSIS_LOG_BYTES)
+    )
+    wait_task = asyncio.create_task(process.wait())
     try:
-        _stdout, stderr = await asyncio.wait_for(
-            process.communicate(), timeout=timeout
+        (stderr, overflow), _returncode = await asyncio.wait_for(
+            asyncio.gather(reader_task, wait_task), timeout=float(timeout)
         )
     except asyncio.TimeoutError:
         await _terminate_subprocess(process)
+        for task in (reader_task, wait_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(reader_task, wait_task, return_exceptions=True)
         raise RuntimeError("Zeitlimit für die Szenen-Analyse überschritten")
     except asyncio.CancelledError:
         await _terminate_subprocess(process)
+        for task in (reader_task, wait_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(reader_task, wait_task, return_exceptions=True)
+        raise
+    except BaseException:
+        # Pipe/transport errors are just as capable of orphaning FFmpeg as
+        # cancellation. Reap the child before propagating the original error.
+        await _terminate_subprocess(process)
+        for task in (reader_task, wait_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(reader_task, wait_task, return_exceptions=True)
         raise
 
+    if overflow:
+        raise RuntimeError(
+            f"FFmpeg-Szenenanalyse überschreitet das "
+            f"{MAX_SCENE_ANALYSIS_LOG_BYTES // (1024 * 1024)}-MiB-Ausgabelimit; "
+            "Ergebnis wird nicht unvollständig verwendet."
+        )
     output = stderr.decode("utf-8", errors="replace") if stderr else ""
     if process.returncode != 0:
         raise RuntimeError(output[-4000:] or "FFmpeg-Szenen-Analyse fehlgeschlagen")

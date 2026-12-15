@@ -501,8 +501,10 @@ def _build_command(
                 tempo_filters.append(f"atempo={remaining:.6f}".rstrip("0").rstrip("."))
             effective_audio_filters[0:0] = tempo_filters
 
-        if effective_audio_filters:
-            command.extend(["-af", ",".join(effective_audio_filters)])
+        # Compensate timestamp drift after tempo/effect processing instead of
+        # allowing long renders to accumulate audible A/V desynchronization.
+        effective_audio_filters.append("aresample=async=1")
+        command.extend(["-af", ",".join(effective_audio_filters)])
 
         command.extend([
             "-c:a", "aac",
