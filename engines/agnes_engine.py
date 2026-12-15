@@ -15,7 +15,6 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
-import errno
 import socket
 
 from engines.errors import PermanentJobError
@@ -513,11 +512,17 @@ async def generate_video(
         ) from exc
 
     if not isinstance(created, dict):
-        raise RuntimeError("Agnes lieferte eine ungültige Antwort beim Erstellen des Videoauftrags.")
+        raise PermanentJobError(
+            "Agnes hat die Auftragserstellung nicht eindeutig bestätigt; "
+            "aus Kostenschutz erfolgt kein automatischer Neuversuch."
+        )
 
     video_id = created.get("video_id")
     if not isinstance(video_id, str) or not video_id.strip():
-        raise RuntimeError("Agnes lieferte keine gültige video_id.")
+        raise PermanentJobError(
+            "Agnes hat keine Auftrags-ID zurückgegeben; "
+            "ein sicherer automatischer Neuversuch ist nicht möglich."
+        )
     video_id = video_id.strip()
 
     poll_url = (

@@ -4,7 +4,7 @@ import threading
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import engines.agnes_engine as agnes_engine
 from engines.agnes_engine import generate_video
@@ -117,7 +117,7 @@ class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
         from urllib.error import URLError
         from engines.errors import PermanentJobError
 
-        request = AsyncMock(side_effect=[
+        request = Mock(side_effect=[
             {"video_id": "job-123"},
             URLError(TimeoutError("temporary timeout")),
             {"status": "failed"},
@@ -129,7 +129,6 @@ class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PermanentJobError):
                 await generate_video("test prompt", destination, timeout=30)
 
-        self.assertEqual(request.await_count, 0)
         self.assertEqual(request.call_count, 3)
         calls = request.call_args_list
         self.assertEqual([call.args[0] for call in calls], ["POST", "GET", "GET"])
@@ -140,7 +139,7 @@ class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
         from urllib.error import URLError
         from engines.errors import PermanentJobError
 
-        request = AsyncMock(side_effect=URLError(TimeoutError("response lost")))
+        request = Mock(side_effect=URLError(TimeoutError("response lost")))
         destination = Path(self.temp.name) / "generated.mp4"
         with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
              patch.object(agnes_engine, "_request", request):
@@ -149,10 +148,22 @@ class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.call_count, 1)
         self.assertEqual(request.call_args.args[0], "POST")
 
+    async def test_missing_provider_job_id_is_not_retryable(self):
+        from engines.errors import PermanentJobError
+
+        request = Mock(return_value={"status": "queued"})
+        destination = Path(self.temp.name) / "generated.mp4"
+        with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
+             patch.object(agnes_engine, "_request", request):
+            with self.assertRaisesRegex(PermanentJobError, "keinen automatischen Neuversuch"):
+                await generate_video("test prompt", destination, timeout=30)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.args[0], "POST")
+
     async def test_download_failure_after_provider_acceptance_is_not_retryable(self):
         from engines.errors import PermanentJobError
 
-        request = AsyncMock(side_effect=[
+        request = Mock(side_effect=[
             {"video_id": "job-456"},
             {"status": "completed", "url": "https://cdn.example/video.mp4"},
         ])
