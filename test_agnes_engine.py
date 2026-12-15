@@ -155,7 +155,7 @@ class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
         destination = Path(self.temp.name) / "generated.mp4"
         with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
              patch.object(agnes_engine, "_request", request):
-            with self.assertRaisesRegex(PermanentJobError, "keinen automatischen Neuversuch"):
+            with self.assertRaisesRegex(PermanentJobError, "sicherer automatischer Neuversuch ist nicht möglich"):
                 await generate_video("test prompt", destination, timeout=30)
         self.assertEqual(request.call_count, 1)
         self.assertEqual(request.call_args.args[0], "POST")
@@ -725,7 +725,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             side_effect=fake_to_thread,
         ):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                with self.assertRaisesRegex(RuntimeError, "Status: failed"):
+                with self.assertRaisesRegex(__import__("engines.errors", fromlist=["PermanentJobError"]).PermanentJobError, "automatischer Neuversuch gesperrt"):
                     await generate_video("Test prompt", "unused.mp4")
 
     async def test_transient_poll_errors_retry_existing_generation_without_resubmitting(self):
@@ -834,7 +834,8 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
 
         with patch("engines.agnes_engine.asyncio.to_thread", side_effect=fake_to_thread):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock) as sleep:
-                with self.assertRaises(HTTPError):
+                from engines.errors import PermanentJobError
+                with self.assertRaises(PermanentJobError):
                     await generate_video("A cinematic sports car", "unused.mp4")
         sleep.assert_awaited_once()
 
@@ -855,7 +856,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     "engines.agnes_engine.time.monotonic",
                     side_effect=[10.0, 23.0],
                 ):
-                    with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
+                    with self.assertRaisesRegex(__import__("engines.errors", fromlist=["PermanentJobError"]).PermanentJobError, "kein automatischer Neuversuch|automatischer Neuversuch gesperrt"):
                         await generate_video(
                             "Test prompt", "unused.mp4", timeout=12
                         )
