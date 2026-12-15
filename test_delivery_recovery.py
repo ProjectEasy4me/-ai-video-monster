@@ -690,7 +690,9 @@ class DeliveryClaimTimestampLockContentionTests(unittest.TestCase):
             with original_transaction() as connection:
                 yield connection
 
-        base_time = 1000.0
+        # The delivery was queued with the real clock above; start the
+        # simulated clock at that same epoch so it is due after the lock wait.
+        base_time = time.time()
         clock = {"now": base_time}
         with patch("engines.database.transaction", delayed_transaction), patch(
             "engines.database.time.time", side_effect=lambda: clock["now"]
