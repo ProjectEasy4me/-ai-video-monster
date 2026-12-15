@@ -481,3 +481,48 @@ class DeliveryLeaseLostDuringUploadTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sender_cancelled.is_set())
         finish.assert_not_called()
         fail.assert_not_called()
+
+
+class DeliveryMotionVideoStreamMappingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compression_maps_motion_video_not_attached_cover_art(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "oversized.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            commands = []
+
+            class FakeProcess:
+                returncode = 0
+                async def communicate(self):
+                    return b"", b""
+
+            class FakeProbe:
+                returncode = 0
+                async def communicate(self):
+                    # ffprobe can report attached cover art as a video stream;
+                    # renderer must choose the non-attached motion stream.
+                    return b'{"streams":[{"codec_type":"video","disposition":{"attached_pic":0}}]}', b""
+
+            async def spawn(*args, **kwargs):
+                commands.append(args)
+                if args[0] == "ffprobe":
+                    return FakeProbe()
+                Path(args[-1]).write_bytes(b"v" * 2048)
+                return FakeProcess()
+
+            with (
+                patch("engines.delivery_worker.asyncio.create_subprocess_exec", side_effect=spawn),
+                patch("engines.delivery_worker._verify_render_decode", new=AsyncMock()),
+            ):
+                compressed = await compress_for_delivery(source)
+            try:
+                ffmpeg = commands[0]
+                self.assertIn("0:V:0", ffmpeg)
+                self.assertNotIn("0:v:0", ffmpeg)
+                self.assertIn("0:a?", ffmpeg)
+            finally:
+                compressed.unlink(missing_ok=True)

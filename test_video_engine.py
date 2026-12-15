@@ -2031,20 +2031,30 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             source = root / "rotated-multitrack.mp4"
             output = root / "rendered.mp4"
 
+            base = root / "base-multitrack.mp4"
             create = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=2",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2",
                 "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=44100:duration=2",
                 "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
-                "-metadata:s:v:0", "rotate=90",
                 "-disposition:a:0", "default", "-disposition:a:1", "0",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-shortest", str(source),
+                "-c:a", "aac", "-shortest", str(base),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
             _, create_error = await asyncio.wait_for(create.communicate(), timeout=90)
             self.assertEqual(create.returncode, 0, create_error.decode(errors="replace")[-2000:])
+            # MP4 muxer writes display-matrix rotation on stream-copy/remux;
+            # setting rotate metadata while encoding is not reliable.
+            remux = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(base), "-map", "0", "-c", "copy",
+                "-metadata:s:v:0", "rotate=90", str(source),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            _, remux_error = await asyncio.wait_for(remux.communicate(), timeout=60)
+            self.assertEqual(remux.returncode, 0, remux_error.decode(errors="replace")[-2000:])
 
             probe = await asyncio.create_subprocess_exec(
                 "ffprobe", "-v", "error", "-show_entries",

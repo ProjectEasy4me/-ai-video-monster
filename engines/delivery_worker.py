@@ -351,7 +351,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
             process = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-y",
                 "-i", str(output),
-                "-map", "0:v:0",
+                "-map", "0:V:0",
                 "-map", "0:a?",
                 "-c:v", "libx264",
                 "-preset", "veryfast",
