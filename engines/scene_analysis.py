@@ -474,7 +474,7 @@ def build_tiktok_cut_plan(
             raise ValueError("Ein Szenen-Segment enthält ungültige oder doppelte Metadaten.")
         start, end = finite_number(raw_start), finite_number(raw_end)
         if start is None or end is None:
-            raise ValueError("Ein Szenen-Segment enthält nicht endliche Zeitwerte.")
+            raise ValueError("Ein Szenen-Segment enthält ungültige oder nicht endliche Zeitwerte.")
         available = end - start
         if start < 0 or not math.isfinite(available) or available <= 0:
             raise ValueError("Ein Szenen-Segment ist ungültig.")
