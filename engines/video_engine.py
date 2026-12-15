@@ -612,6 +612,7 @@ async def render_video(
     trim_end_seconds: float | None = None,
     fit_mode: str = "crop",
     pad_color: str = "black",
+    encoder_preference: str = "auto",
 ) -> dict[str, Any]:
 
     raw_source = Path(input_path)
@@ -669,6 +670,8 @@ async def render_video(
         raise ValueError("fit_mode muss crop oder fit sein")
     if pad_color not in ("black", "white", "gray"):
         raise ValueError("pad_color ist nicht erlaubt")
+    if encoder_preference not in ("auto", "hardware", "software"):
+        raise ValueError("encoder_preference muss auto, hardware oder software sein")
 
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
@@ -851,8 +854,14 @@ async def render_video(
     filters.extend(video_fade_filters)
     filters.extend([f"fps={fps}", "format=yuv420p"])
 
-    # Hardware zuerst versuchen, danach Software-Fallback.
-    encoders = ["h264_mediacodec", "libx264"]
+    # Auto keeps the safe hardware-first fallback. Explicit preferences are
+    # useful for controlled device benchmarks and never silently switch modes.
+    if encoder_preference == "hardware":
+        encoders = ["h264_mediacodec"]
+    elif encoder_preference == "software":
+        encoders = ["libx264"]
+    else:
+        encoders = ["h264_mediacodec", "libx264"]
     errors: list[str] = []
 
     try:
