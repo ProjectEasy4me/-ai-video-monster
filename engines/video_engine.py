@@ -406,6 +406,12 @@ def _validate_audio_video_start_sync(
     tolerance: float,
 ) -> None:
     """Reject output tracks whose first presentation timestamps are visibly misaligned."""
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
+        raise ValueError("A/V-Synchronisationstoleranz ist ungültig")
+    try:
+        tolerance = float(tolerance)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("A/V-Synchronisationstoleranz ist ungültig") from exc
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("A/V-Synchronisationstoleranz ist ungültig")
     if not video_streams:
