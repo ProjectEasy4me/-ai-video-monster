@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 from engines.video_engine import (
     render_video, probe_video, _run, _build_command,
     _validate_audio_video_start_sync,
+    _hardware_video_bitrate_mbps,
 )
 
 
@@ -1317,6 +1318,12 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                 )
                 bitrate_index = command.index("-b:v") + 1
                 self.assertEqual(command[bitrate_index], expected_bitrate)
+
+    async def test_hardware_encoder_bitrate_scales_with_frame_rate(self):
+        self.assertEqual(_hardware_video_bitrate_mbps(1080, 1920, 15, 19), 5)
+        self.assertEqual(_hardware_video_bitrate_mbps(1080, 1920, 30, 19), 10)
+        self.assertEqual(_hardware_video_bitrate_mbps(1080, 1920, 60, 19), 20)
+        self.assertEqual(_hardware_video_bitrate_mbps(1080, 1920, 60, 25), 10)
 
     async def test_hardware_encoder_bitrate_scales_with_output_resolution(self):
         command = _build_command(
