@@ -389,7 +389,7 @@ def heartbeat_job(job_id: str, worker_id: str, claim_id: str | None = None) -> N
                 updated_at = ?
             WHERE id = ?
             AND worker_id = ?
-            AND (? IS NULL OR worker_claim_id = ?)
+            AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
             AND status = 'processing'
         """, (now, now, job_id, worker_id, claim_id, claim_id))
 
@@ -444,7 +444,7 @@ def update_job(
                     delivery_heartbeat_at = NULL
                 WHERE id = ?
                 AND worker_id = ?
-                AND (? IS NULL OR worker_claim_id = ?)
+                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 str(output_file),
@@ -469,7 +469,7 @@ def update_job(
                 FROM jobs
                 WHERE id = ?
                 AND worker_id = ?
-                AND (? IS NULL OR worker_claim_id = ?)
+                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (job_id, worker_id, claim_id, claim_id)).fetchone()
 
@@ -491,7 +491,7 @@ def update_job(
                     finished_at = ?
                 WHERE id = ?
                 AND worker_id = ?
-                AND (? IS NULL OR worker_claim_id = ?)
+                AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
                 AND status = 'processing'
             """, (
                 "queued" if retry else "failed",
@@ -519,7 +519,7 @@ def complete_job_and_queue_delivery(
     _validate_worker_id(worker_id)
     if claim_id is not None and (not isinstance(claim_id, str) or not claim_id.strip()):
         raise ValueError("claim_id muss eine nichtleere Zeichenkette sein")
-    if not isinstance(output_path, (str, os.PathLike)): 
+    if not isinstance(output_path, (str, os.PathLike)):
         raise ValueError("output_path muss ein gültiger Dateipfad sein")
     output_file = _resolve_regular_file(output_path, "output_path")
 
@@ -530,6 +530,7 @@ def complete_job_and_queue_delivery(
             SET status = 'completed',
                 output_path = ?,
                 worker_id = NULL,
+                worker_claim_id = NULL,
                 heartbeat_at = NULL,
                 updated_at = ?,
                 finished_at = ?,
@@ -542,7 +543,7 @@ def complete_job_and_queue_delivery(
                 delivery_heartbeat_at = NULL
             WHERE id = ?
               AND worker_id = ?
-              AND (? IS NULL OR worker_claim_id = ?)
+              AND ((? IS NULL AND worker_claim_id IS NULL) OR worker_claim_id = ?)
               AND status = 'processing'
         """, (
             str(output_file),
