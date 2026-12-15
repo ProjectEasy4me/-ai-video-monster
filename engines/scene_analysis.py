@@ -382,8 +382,13 @@ def build_scene_segments(
     """Convert detected cut timestamps into chronological scene intervals."""
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Die Videodauer für die Segmentierung ist ungültig.")
-    if not math.isfinite(duration) or duration <= 0:
+    try:
+        duration_value = float(duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die Videodauer für die Segmentierung ist ungültig.") from exc
+    if not math.isfinite(duration_value) or duration_value <= 0:
         raise ValueError("Die Videodauer für die Segmentierung ist ungültig.")
+    duration = duration_value
     if not isinstance(scene_changes, list) or len(scene_changes) > MAX_SCENES:
         raise ValueError("Die Schnittpunktliste ist ungültig.")
 
@@ -392,7 +397,10 @@ def build_scene_segments(
     for raw_value in scene_changes:
         if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
             raise ValueError("Ein erkannter Schnittzeitpunkt ist ungültig.")
-        value = float(raw_value)
+        try:
+            value = float(raw_value)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Ein erkannter Schnittzeitpunkt ist ungültig.") from exc
         if not math.isfinite(value) or not 0 < value < duration:
             raise ValueError("Ein erkannter Schnittzeitpunkt liegt außerhalb des Videos.")
         if value <= previous + 0.05:
