@@ -291,7 +291,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         FFPROBE, "-v", "error",
         "-show_entries",
         "format=duration,size,format_name:"
-        "stream=codec_type,codec_name,width,height,"
+        "stream=codec_type,codec_name,width,height,pix_fmt,"
         "avg_frame_rate,bit_rate,duration,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
         "-of", "json", str(source),
     ], timeout=60)
@@ -346,6 +346,9 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         if size < 0:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig")
     for stream in metadata["streams"]:
+        if stream.get("codec_type") == "video" and "pix_fmt" in stream:
+            if not isinstance(stream["pix_fmt"], str) or not stream["pix_fmt"]:
+                raise RuntimeError("FFprobe-Video-Pixelformat ist ungültig")
         if stream.get("codec_type") == "video" and "avg_frame_rate" in stream:
             raw_rate = stream["avg_frame_rate"]
             # FFprobe uses 0/0 to mean that the source rate is unavailable.
@@ -928,6 +931,11 @@ async def render_video(
                         raise RuntimeError("Video-/Container-Dauer der Ausgabe weicht zu stark ab")
 
                 stream = video_streams[0]
+
+                # yuv420p is the broadly compatible delivery format used by
+                # both software and hardware encoder profiles.
+                if "pix_fmt" in stream and stream["pix_fmt"] != "yuv420p":
+                    raise RuntimeError("Nicht kompatibles Ausgabe-Pixelformat")
 
                 if (
                     stream.get("width") != width

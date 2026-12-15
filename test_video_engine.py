@@ -2133,3 +2133,45 @@ class VideoEncoderResourceBoundTests(unittest.TestCase):
     def test_hardware_encoder_does_not_receive_software_thread_option(self):
         command = self._command("h264_mediacodec")
         self.assertNotIn("-threads", command)
+
+
+class VideoPixelFormatCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_render_rejects_non_yuv420p_output_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.mp4"
+            output = Path(directory) / "output.mp4"
+            source.write_bytes(b"source")
+
+            async def fake_run(command, timeout=1800):
+                Path(command[-1]).write_bytes(b"x" * 2048)
+                return ""
+
+            async def fake_probe(_path):
+                return {
+                    "format": {"duration": "4"},
+                    "streams": [{
+                        "codec_type": "video",
+                        "width": 1080,
+                        "height": 1920,
+                        "avg_frame_rate": "30/1",
+                        "pix_fmt": "yuv444p",
+                    }],
+                }
+
+            with patch("engines.video_engine._run", side_effect=fake_run), patch(
+                "engines.video_engine.probe_video", side_effect=fake_probe
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Pixelformat"):
+                    await render_video(source, output, width=1080, height=1920, fps=30)
+            self.assertFalse(output.exists())
+
+    async def test_probe_rejects_non_string_pixel_format_metadata(self):
+        source = Path(tempfile.gettempdir()) / "probe-pixfmt-fixture.mp4"
+        source.write_bytes(b"fixture")
+        try:
+            payload = '{"streams":[{"codec_type":"video","pix_fmt":false}]}'
+            with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
+                with self.assertRaisesRegex(RuntimeError, "Pixelformat"):
+                    await probe_video(source)
+        finally:
+            source.unlink(missing_ok=True)
