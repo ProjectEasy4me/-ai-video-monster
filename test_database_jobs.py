@@ -874,7 +874,7 @@ class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         blocker = database._connect()
         blocker.execute("BEGIN IMMEDIATE")
-        self.assertEqual(blocker.execute("PRAGMA busy_timeout").fetchone()[0], 30000)
+        self.assertEqual(blocker.execute("PRAGMA busy_timeout").fetchone()[0], 5000)
         attempted = threading.Event()
         def competing_writer():
             attempted.set()

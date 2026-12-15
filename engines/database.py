@@ -73,7 +73,7 @@ class WorkerOwnershipError(DatabaseError):
 def _connect() -> sqlite3.Connection:
     connection = sqlite3.connect(
         DB_PATH,
-        timeout=30,
+        timeout=5,
         isolation_level=None,
     )
     connection.row_factory = sqlite3.Row
@@ -81,7 +81,7 @@ def _connect() -> sqlite3.Connection:
     # every short-lived connection instead of depending on build defaults.
     connection.execute("PRAGMA synchronous = FULL")
     connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 30000")
+    connection.execute("PRAGMA busy_timeout = 5000")
     return connection
 
 

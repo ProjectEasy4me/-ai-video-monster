@@ -131,6 +131,46 @@ class VisionDecoderTests(unittest.TestCase):
 
 
 class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_frame_extraction_uses_one_deadline_for_pipe_drain_and_reap(self):
+        import time
+
+        class DelayedEOFReader:
+            async def read(self, _size):
+                await asyncio.sleep(0.07)
+                return b""
+
+        class HangingChild:
+            def __init__(self):
+                self.stdout = DelayedEOFReader()
+                self.stderr = DelayedEOFReader()
+                self.returncode = None
+                self.stopped = asyncio.Event()
+
+            async def wait(self):
+                await self.stopped.wait()
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = -15
+                self.stopped.set()
+
+            def kill(self):
+                self.returncode = -9
+                self.stopped.set()
+
+        child = HangingChild()
+        with patch(
+            "engines.vision_analysis.asyncio.create_subprocess_exec",
+            new=AsyncMock(return_value=child),
+        ):
+            started = time.monotonic()
+            with self.assertRaisesRegex(RuntimeError, "Zeitlimit"):
+                await vision_analysis._extract_frames(Path("unused.mp4"), 10, 0.08)
+            elapsed = time.monotonic() - started
+
+        self.assertLess(elapsed, 0.14, "pipe drain and process reap must not each consume a full timeout")
+        self.assertIsNotNone(child.returncode)
+
     async def test_frame_extractor_rejects_bad_limits_before_child_spawn(self):
         for duration, timeout in ((10, 0), (10, float("nan")), (10, 181),
                                   (10 ** 1000, 10), (10, True), (0, 10)):

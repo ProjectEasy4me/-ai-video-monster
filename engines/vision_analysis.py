@@ -1144,11 +1144,18 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
             asyncio.create_task(read_bounded(stdout_reader, FRAME_BYTES * MAX_FRAMES, "stdout")),
             asyncio.create_task(read_bounded(stderr_reader, 1024 * 1024, "stderr")),
         ]
+        deadline = asyncio.get_running_loop().time() + timeout
         try:
             stdout, stderr = await asyncio.wait_for(
                 asyncio.gather(*readers), timeout=timeout
             )
-            await asyncio.wait_for(process.wait(), timeout=timeout)
+            # Frame draining and child reaping share one deadline. Giving
+            # process.wait() a fresh full timeout could double the advertised
+            # Vision extraction budget when FFmpeg closes its pipes but hangs.
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            await asyncio.wait_for(process.wait(), timeout=remaining)
         except asyncio.TimeoutError:
             await _terminate_subprocess(process)
             for task in readers:
