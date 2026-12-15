@@ -2049,8 +2049,8 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             # setting rotate metadata while encoding is not reliable.
             remux = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                "-i", str(base), "-map", "0", "-c", "copy",
-                "-metadata:s:v:0", "rotate=90", str(source),
+                "-display_rotation:v:0", "90",
+                "-i", str(base), "-map", "0", "-c", "copy", str(source),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
             _, remux_error = await asyncio.wait_for(remux.communicate(), timeout=60)
