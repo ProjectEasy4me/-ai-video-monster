@@ -3,11 +3,14 @@ import os
 import threading
 import tempfile
 import unittest
+import time as time_module
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import engines.agnes_engine as agnes_engine
 from engines.agnes_engine import generate_video
+from engines.errors import PermanentJobError
 
 
 class AgnesApiResponseTests(unittest.TestCase):
@@ -725,7 +728,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             side_effect=fake_to_thread,
         ):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                with self.assertRaisesRegex(__import__("engines.errors", fromlist=["PermanentJobError"]).PermanentJobError, "automatischer Neuversuch gesperrt"):
+                with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                     await generate_video("Test prompt", "unused.mp4")
 
     async def test_transient_poll_errors_retry_existing_generation_without_resubmitting(self):
@@ -852,11 +855,11 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             side_effect=fake_to_thread,
         ):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                with patch(
-                    "engines.agnes_engine.time.monotonic",
-                    side_effect=[10.0, 23.0],
+                with patch.object(
+                    agnes_engine, "time",
+                    SimpleNamespace(monotonic=Mock(side_effect=[10.0, 23.0]), time=time_module.time),
                 ):
-                    with self.assertRaisesRegex(__import__("engines.errors", fromlist=["PermanentJobError"]).PermanentJobError, "kein automatischer Neuversuch|automatischer Neuversuch gesperrt"):
+                    with self.assertRaisesRegex(PermanentJobError, "kein automatischer Neuversuch|automatischer Neuversuch gesperrt"):
                         await generate_video(
                             "Test prompt", "unused.mp4", timeout=12
                         )
@@ -874,9 +877,9 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 "engines.agnes_engine.asyncio.to_thread",
                 side_effect=fake_to_thread,
             ) as to_thread:
-                with patch(
-                    "engines.agnes_engine.time.monotonic",
-                    side_effect=[0.0, 2.0],
+                with patch.object(
+                    agnes_engine, "time",
+                    SimpleNamespace(monotonic=Mock(side_effect=[0.0, 2.0]), time=time_module.time),
                 ):
                     with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
                         await generate_video(
@@ -901,9 +904,9 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=fake_to_thread,
             ):
                 with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                    with patch(
-                        "engines.agnes_engine.time.monotonic",
-                        side_effect=[0.0, 0.0, 3.0],
+                    with patch.object(
+                        agnes_engine, "time",
+                        SimpleNamespace(monotonic=Mock(side_effect=[0.0, 0.0, 3.0]), time=time_module.time),
                     ):
                         with self.assertRaisesRegex(RuntimeError, "Status: failed"):
                             await generate_video(
@@ -927,9 +930,9 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     "engines.agnes_engine.asyncio.sleep",
                     new_callable=AsyncMock,
                 ) as sleep:
-                    with patch(
-                        "engines.agnes_engine.time.monotonic",
-                        side_effect=[0.0, 0.0, 1.0],
+                    with patch.object(
+                        agnes_engine, "time",
+                        SimpleNamespace(monotonic=Mock(side_effect=[0.0, 0.0, 1.0]), time=time_module.time),
                     ):
                         with self.assertRaisesRegex(TimeoutError, "Zeitlimit"):
                             await generate_video(
