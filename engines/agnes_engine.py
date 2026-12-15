@@ -612,8 +612,9 @@ async def generate_video(
                 # Provider error bodies are untrusted and may contain credentials,
                 # URLs, prompt fragments or internal infrastructure details. Keep
                 # them out of persisted job errors and worker logs.
-                raise RuntimeError(
-                    f"Agnes-Videogenerierung fehlgeschlagen (Status: {status})."
+                raise PermanentJobError(
+                    f"Agnes-Videogenerierung fehlgeschlagen (Status: {status}); "
+                    "automatischer Neuversuch gesperrt."
                 )
     
         raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")

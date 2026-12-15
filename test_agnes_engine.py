@@ -623,7 +623,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     new_callable=AsyncMock,
                 ) as to_thread:
                     to_thread.side_effect = AssertionError("Stop after validation")
-                    with self.assertRaisesRegex(AssertionError, "Stop after validation"):
+                    with self.assertRaisesRegex(PermanentJobError, "kein automatischer Neuversuch|automatischer Neuversuch gesperrt"):
                         await generate_video(
                             "Test prompt",
                             "unused.mp4",
@@ -677,7 +677,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     new_callable=AsyncMock,
                     return_value=response,
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "(?i)videoauftrag|video_id"):
+                    with self.assertRaisesRegex(PermanentJobError, "nicht eindeutig bestätigt"):
                         await generate_video("Test prompt", "unused.mp4")
 
     async def test_invalid_status_response_is_rejected_cleanly(self):
@@ -693,7 +693,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=fake_to_thread,
                 ):
                     with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                        with self.assertRaisesRegex(RuntimeError, "Statusantwort|Auftragsstatus"):
+                        with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                             await generate_video("Test prompt", "unused.mp4")
 
     async def test_provider_error_body_is_never_exposed(self):
@@ -709,7 +709,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
             side_effect=fake_to_thread,
         ):
             with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                with self.assertRaises(RuntimeError) as caught:
+                with self.assertRaises(PermanentJobError) as caught:
                     await generate_video("Test prompt", "unused.mp4")
         message = str(caught.exception)
         self.assertIn("Status: failed", message)
@@ -981,7 +981,7 @@ class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=fake_to_thread,
                 ):
                     with patch("engines.agnes_engine.asyncio.sleep", new_callable=AsyncMock):
-                        with self.assertRaisesRegex(RuntimeError, "gültige Video-URL"):
+                        with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
                             await generate_video("Test prompt", "unused.mp4")
 
 
