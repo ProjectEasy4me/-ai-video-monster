@@ -22,6 +22,7 @@ async def main():
                 job_id=job_id,
                 worker_id="TEST_WORKER",
                 output_path=str(video),
+                claim_id=job["worker_claim_id"],
             )
 
             received = []
