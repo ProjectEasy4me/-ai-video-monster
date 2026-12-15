@@ -1087,6 +1087,33 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                     await render_video(self.source, self.output)
                 self.assertFalse(self.output.exists())
 
+    async def test_software_preference_skips_hardware_encoder_attempt(self):
+        calls = []
+
+        async def fake_run(command, timeout=1800):
+            encoder = command[command.index("-c:v") + 1]
+            calls.append(encoder)
+            Path(command[-1]).write_bytes(b"valid-output" * 200)
+            return ""
+
+        metadata = {
+            "format": {"duration": "8.0"},
+            "streams": [{
+                "codec_type": "video",
+                "width": 1080,
+                "height": 1920,
+            }],
+        }
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", new=AsyncMock(return_value=metadata)
+        ), patch("engines.video_engine._verify_render_decode", new=AsyncMock()):
+            result = await render_video(
+                self.source, self.output, encoder_preference="software"
+            )
+
+        self.assertEqual(calls, ["libx264"])
+        self.assertEqual(result["encoder"], "libx264")
+
     async def test_encoder_timeout_falls_back_and_cleans_partial_artifact(self):
         calls = []
 
@@ -1824,6 +1851,12 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def test_reverse_filter_injection_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Nicht erlaubter Videoeffekt"):
             await render_video(self.source, self.output, video_filters=["reverse=bad"])
+
+    async def test_invalid_encoder_preference_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "encoder_preference"):
+            await render_video(
+                self.source, self.output, encoder_preference="prefer-hardware-ish"
+            )
 
     async def test_invalid_pad_color_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "pad_color"):
