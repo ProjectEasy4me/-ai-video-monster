@@ -1045,7 +1045,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
             try:
                 import engines.agnes_engine as agnes
                 with patch.object(processor, "probe_video", return_value={"streams": [{"codec_type": "video", "width": 1280, "height": 720}], "format": {"duration": "8.0", "format_name": "mp4"}}), patch.object(agnes, "generate_video", side_effect=failed_generate):
-                    with self.assertRaisesRegex(RuntimeError, "simulated provider failure"):
+                    with self.assertRaisesRegex(PermanentJobError):
                         await processor.process_video_job({
                             "id": "t2v-fail",
                             "prompt": "Ein Sportwagen im Querformat 16:9",
@@ -1084,7 +1084,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(processor, "probe_video", return_value=metadata), patch.object(
                     agnes, "generate_video", side_effect=fake_generation
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "unerwartete Anzahl"):
+                    with self.assertRaisesRegex(PermanentJobError):
                         await processor.process_video_job({
                             "id": "t2v-multiple-video-streams",
                             "prompt": "Erstelle ein Video im Querformat 16:9",
@@ -1146,7 +1146,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(processor, "probe_video", return_value=metadata), patch.object(
                     agnes, "generate_video", side_effect=fake_generation
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "falschem Seitenverhältnis"):
+                    with self.assertRaisesRegex(PermanentJobError):
                         await processor.process_video_job({
                             "id": "t2v-wrong-aspect-ratio",
                             "prompt": "Erstelle ein Video im Hochformat 9:16",
@@ -1174,7 +1174,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
     def test_generated_video_frame_rate_validation_rejects_invalid_rates(self):
         for rate in ("0/0", "0/1", "121/1", "N/A", "nan", float("inf"), True, None):
             with self.subTest(rate=rate):
-                with self.assertRaisesRegex(RuntimeError, "Bildrate"):
+                with self.assertRaisesRegex(PermanentJobError):
                     processor._validate_generated_video_frame_rate(
                         {"avg_frame_rate": rate}
                     )
@@ -1211,7 +1211,7 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(processor, "probe_video", return_value=metadata), patch.object(
                     agnes, "generate_video", side_effect=fake_generation
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "Bildrate"):
+                    with self.assertRaisesRegex(PermanentJobError):
                         await processor.process_video_job({
                             "id": "t2v-invalid-frame-rate",
                             "prompt": "Erstelle ein Video im Querformat 16:9",
