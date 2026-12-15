@@ -197,6 +197,14 @@ if __name__ == "__main__":
 
 
 class WorkerHeartbeatDatabaseOutageTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.old_db_path = database.DB_PATH
+        self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
+        database.DB_PATH = Path(self.temp_dir.name) / "heartbeat-outage.sqlite3"
+        database.initialize()
+
     async def test_three_consecutive_heartbeat_failures_cancel_active_processor(self):
         job_id = database.create_job(123, "Heartbeat database outage")
         claimed = database.claim_next_job("heartbeat-outage-worker")
