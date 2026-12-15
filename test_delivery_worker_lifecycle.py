@@ -526,3 +526,93 @@ class DeliveryMotionVideoStreamMappingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("0:a?", ffmpeg)
             finally:
                 compressed.unlink(missing_ok=True)
+
+
+
+class DeliveryTelegramRejectionClassificationTests(unittest.IsolatedAsyncioTestCase):
+    async def _run_sender_error(self, error):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+        from engines.delivery_worker import DeliveryWorker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "ready.mp4"
+            output.write_bytes(b"video")
+            worker = DeliveryWorker(sender=AsyncMock(side_effect=error))
+            with (
+                patch("engines.delivery_worker.compress_for_delivery", new=AsyncMock(return_value=None)),
+                patch("engines.delivery_worker.database.finish_delivery") as finish,
+                patch("engines.delivery_worker.database.fail_delivery") as fail,
+                patch("engines.delivery_worker.database.quarantine_delivery") as quarantine,
+            ):
+                await worker._deliver({
+                    "id": "known-rejection-job", "output_path": str(output),
+                    "delivery_worker_id": "owner-token", "delivery_attempts": 2,
+                })
+            finish.assert_not_called()
+            return fail, quarantine
+
+    async def test_explicit_retry_after_rejection_is_retried_with_server_delay(self):
+        from engines.delivery_worker import RetryableDeliveryError
+        fail, quarantine = await self._run_sender_error(
+            RetryableDeliveryError("rate limited", retry_after_seconds=75)
+        )
+        fail.assert_called_once()
+        self.assertEqual(fail.call_args.args[3], 75)
+        self.assertTrue(fail.call_args.kwargs["retry_on_error"])
+        quarantine.assert_not_called()
+
+    async def test_explicit_permanent_telegram_rejection_is_not_quarantined_or_retried(self):
+        from engines.delivery_worker import PermanentDeliveryError
+        fail, quarantine = await self._run_sender_error(
+            PermanentDeliveryError("chat forbidden")
+        )
+        fail.assert_called_once()
+        self.assertFalse(fail.call_args.kwargs["retry_on_error"])
+        quarantine.assert_not_called()
+
+    async def test_network_failure_remains_quarantined_as_ambiguous(self):
+        fail, quarantine = await self._run_sender_error(ConnectionError("connection reset"))
+        fail.assert_not_called()
+        quarantine.assert_called_once()
+
+
+class DeliveryAttachedPictureProbeValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_attached_picture_only_probe_result_is_rejected_and_cleaned(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+        from engines.delivery_worker import compress_for_delivery, MAX_UPLOAD_BYTES, PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "large.mp4"
+            source.write_bytes(b"x" * (MAX_UPLOAD_BYTES + 1))
+            commands = []
+
+            class FakeProcess:
+                returncode = 0
+                async def communicate(self): return b"", b""
+
+            class AttachedPictureProbe:
+                returncode = 0
+                async def communicate(self):
+                    return b'{"streams":[{"codec_type":"video","disposition":{"attached_pic":1}}]}', b""
+
+            async def spawn(*args, **kwargs):
+                commands.append(args)
+                if args[0] == "ffprobe":
+                    return AttachedPictureProbe()
+                Path(args[-1]).write_bytes(b"not-a-real-video")
+                return FakeProcess()
+
+            with (
+                patch("engines.delivery_worker.asyncio.create_subprocess_exec", side_effect=spawn),
+                patch("engines.delivery_worker._verify_render_decode", new=AsyncMock()) as decode,
+            ):
+                with self.assertRaises(PermanentDeliveryError):
+                    await compress_for_delivery(source)
+            self.assertEqual(sum(args[0] == "ffmpeg" for args in commands), 6)
+            self.assertEqual(sum(args[0] == "ffprobe" for args in commands), 6)
+            decode.assert_not_awaited()
+            self.assertEqual(list(Path(tmp).glob("*.delivery.mp4")), [])
