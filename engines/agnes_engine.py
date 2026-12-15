@@ -14,7 +14,9 @@ from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+import errno
+import socket
 
 from engines.errors import PermanentJobError
 from engines.atomic_files import durable_replace, fsync_file, fsync_directory
@@ -137,6 +139,29 @@ def _safe_urlopen(request, timeout: int, *, allow_cross_host: bool = True):
         _SafeRedirectHandler(allow_cross_host=allow_cross_host)
     )
     return opener.open(request, timeout=timeout)
+
+
+def _is_transient_poll_network_error(error: BaseException) -> bool:
+    """Retry only transport failures that may recover while polling the same job."""
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return True
+    if not isinstance(error, URLError):
+        return False
+    reason = error.reason
+    if isinstance(reason, (TimeoutError, ConnectionError)):
+        return True
+    if isinstance(reason, OSError):
+        return reason.errno in {
+            errno.ECONNRESET,
+            errno.ETIMEDOUT,
+            errno.EHOSTUNREACH,
+            errno.ENETUNREACH,
+            errno.ENETDOWN,
+            errno.ECONNREFUSED,
+            errno.EPIPE,
+            getattr(socket, "EAI_AGAIN", -9999),
+        }
+    return False
 
 
 def _retry_after_seconds(error: HTTPError) -> float:
@@ -470,14 +495,22 @@ async def generate_video(
     # The caller's timeout covers submission as well as status polling. Bound
     # the potentially blocking creation request by the same overall deadline.
     started = time.monotonic()
-    created = await _to_thread_cancellation_safe(
-        _request,
-        "POST",
-        create_url,
-        key,
-        payload,
-        min(90.0, float(timeout)),
-    )
+    try:
+        created = await _to_thread_cancellation_safe(
+            _request,
+            "POST",
+            create_url,
+            key,
+            payload,
+            min(90.0, float(timeout)),
+        )
+    except Exception as exc:
+        # A transport error can happen after the provider accepted the POST.
+        # Without a returned video_id we cannot safely resume or deduplicate it.
+        raise PermanentJobError(
+            "Agnes-Auftrag konnte nicht eindeutig bestätigt werden; "
+            "aus Kostenschutz erfolgt kein automatischer Neuversuch."
+        ) from exc
 
     if not isinstance(created, dict):
         raise RuntimeError("Agnes lieferte eine ungültige Antwort beim Erstellen des Videoauftrags.")
@@ -497,74 +530,94 @@ async def generate_video(
 
     poll_delay = 8.0
 
-    while True:
-        remaining = timeout - (time.monotonic() - started)
-        if remaining <= 0:
-            break
-        await asyncio.sleep(min(poll_delay, remaining))
-        poll_delay = 8.0
-        remaining = timeout - (time.monotonic() - started)
-        if remaining <= 0:
-            break
-
-        # Keep each network poll bounded by the remaining overall generation time.
-        request_timeout = min(90.0, remaining)
-        try:
-            result = await _to_thread_cancellation_safe(
-                _request,
-                "GET",
-                poll_url,
-                key,
-                None,
-                request_timeout,
-            )
-        except HTTPError as exc:
-            # Temporary polling failures must not restart the whole generation
-            # job (which could submit a second billable video request).
-            if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
-                raise
-            poll_delay = _retry_after_seconds(exc)
-            logger.warning(
-                "Agnes-Statusabfrage vorübergehend fehlgeschlagen (HTTP %s); "
-                "der bestehende Auftrag wird in %.1f Sekunden erneut abgefragt.",
-                exc.code,
-                poll_delay,
-            )
-            continue
-
-        if not isinstance(result, dict):
-            raise RuntimeError("Agnes lieferte eine ungültige Statusantwort für den Videoauftrag.")
-
-        raw_status = result.get("status")
-        if not isinstance(raw_status, str) or not raw_status.strip():
-            raise RuntimeError("Agnes lieferte keinen gültigen Auftragsstatus.")
-        status = raw_status.strip().lower()
-        logger.info("Agnes-Video %s: %s", video_id, status)
-
-        if status == "completed":
-            video_url = result.get("url")
-            if not isinstance(video_url, str) or not video_url.strip():
-                video_url = result.get("video_url")
-
-            if not isinstance(video_url, str) or not video_url.strip():
-                raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
-            video_url = video_url.strip()
-
-            await _to_thread_cancellation_safe(
-                _download,
-                video_url,
-                destination,
-            )
-
-            logger.info("Agnes-Video gespeichert: %s", destination)
-            return str(destination)
-
-        if status in ("failed", "error", "cancelled"):
-            # Provider error bodies are untrusted and may contain credentials,
-            # URLs, prompt fragments or internal infrastructure details. Keep
-            # them out of persisted job errors and worker logs.
-            raise RuntimeError(
-                f"Agnes-Videogenerierung fehlgeschlagen (Status: {status})."
-            )
-
-    raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")
+    try:
+        while True:
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(poll_delay, remaining))
+            poll_delay = 8.0
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                break
+    
+            # Keep each network poll bounded by the remaining overall generation time.
+            request_timeout = min(90.0, remaining)
+            try:
+                result = await _to_thread_cancellation_safe(
+                    _request,
+                    "GET",
+                    poll_url,
+                    key,
+                    None,
+                    request_timeout,
+                )
+            except HTTPError as exc:
+                # Temporary polling failures must not restart the whole generation
+                # job (which could submit a second billable video request).
+                if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
+                    raise
+                poll_delay = _retry_after_seconds(exc)
+                logger.warning(
+                    "Agnes-Statusabfrage vorübergehend fehlgeschlagen (HTTP %s); "
+                    "der bestehende Auftrag wird in %.1f Sekunden erneut abgefragt.",
+                    exc.code,
+                    poll_delay,
+                )
+                continue
+            except (URLError, TimeoutError, ConnectionError) as exc:
+                if not _is_transient_poll_network_error(exc):
+                    raise
+                poll_delay = 8.0
+                logger.warning(
+                    "Agnes-Statusabfrage hatte einen vorübergehenden Netzwerkfehler; "
+                    "derselbe Auftrag wird erneut abgefragt (%s).",
+                    type(exc).__name__,
+                )
+                continue
+    
+            if not isinstance(result, dict):
+                raise RuntimeError("Agnes lieferte eine ungültige Statusantwort für den Videoauftrag.")
+    
+            raw_status = result.get("status")
+            if not isinstance(raw_status, str) or not raw_status.strip():
+                raise RuntimeError("Agnes lieferte keinen gültigen Auftragsstatus.")
+            status = raw_status.strip().lower()
+            logger.info("Agnes-Video %s: %s", video_id, status)
+    
+            if status == "completed":
+                video_url = result.get("url")
+                if not isinstance(video_url, str) or not video_url.strip():
+                    video_url = result.get("video_url")
+    
+                if not isinstance(video_url, str) or not video_url.strip():
+                    raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
+                video_url = video_url.strip()
+    
+                await _to_thread_cancellation_safe(
+                    _download,
+                    video_url,
+                    destination,
+                )
+    
+                logger.info("Agnes-Video gespeichert: %s", destination)
+                return str(destination)
+    
+            if status in ("failed", "error", "cancelled"):
+                # Provider error bodies are untrusted and may contain credentials,
+                # URLs, prompt fragments or internal infrastructure details. Keep
+                # them out of persisted job errors and worker logs.
+                raise RuntimeError(
+                    f"Agnes-Videogenerierung fehlgeschlagen (Status: {status})."
+                )
+    
+        raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")
+    except PermanentJobError:
+        raise
+    except Exception as exc:
+        # Once the provider has accepted a job, any terminal polling/download
+        # failure must not make Worker resubmit a second billable generation.
+        raise PermanentJobError(
+            "Agnes-Auftrag wurde angenommen, konnte aber nicht sicher "
+            "abgeschlossen werden; automatischer Neuversuch gesperrt."
+        ) from exc

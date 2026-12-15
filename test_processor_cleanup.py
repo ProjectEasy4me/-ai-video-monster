@@ -997,6 +997,41 @@ class ProcessorCleanupTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     os.environ["AGNES_API_KEY"] = old_key
 
+    async def test_invalid_generated_artifact_is_permanent_and_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            processor.OUTPUT_DIR = Path(directory)
+            old_key = os.environ.get("AGNES_API_KEY")
+            os.environ["AGNES_API_KEY"] = "mock-key"
+
+            async def invalid_generation(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.write_bytes(b"not-a-valid-video")
+                return str(output)
+
+            invalid_metadata = {
+                "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+                "format": {"duration": "8.0"},
+            }
+            try:
+                import engines.agnes_engine as agnes
+                with patch.object(processor, "probe_video", return_value=invalid_metadata), patch.object(
+                    agnes, "generate_video", side_effect=invalid_generation
+                ):
+                    with self.assertRaisesRegex(
+                        PermanentJobError, "nicht automatisch neu generiert"
+                    ):
+                        await processor.process_video_job({
+                            "id": "t2v-invalid-artifact-no-retry",
+                            "prompt": "Erstelle ein Video im Querformat 16:9",
+                            "input_path": "",
+                        })
+                self.assertEqual(list(Path(directory).glob("*.mp4")), [])
+            finally:
+                if old_key is None:
+                    os.environ.pop("AGNES_API_KEY", None)
+                else:
+                    os.environ["AGNES_API_KEY"] = old_key
+
     async def test_partial_t2v_output_is_removed_when_generation_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             processor.OUTPUT_DIR = Path(directory)

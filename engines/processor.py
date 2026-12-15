@@ -364,8 +364,19 @@ async def process_video_job(job: dict[str, Any]) -> str:
             )
             _validate_generated_video_frame_rate(generated_stream)
             return str(generated_file)
+        except PermanentJobError:
+            _remove_partial_output(output_path)
+            raise
+        except Exception as exc:
+            # Provider generation may already have incurred a charge. Invalid
+            # downloaded/probed artifacts must not trigger a fresh paid job.
+            _remove_partial_output(output_path)
+            raise PermanentJobError(
+                "Agnes-Ausgabe ist ungültig oder unvollständig; "
+                "aus Kostenschutz wird sie nicht automatisch neu generiert."
+            ) from exc
         except BaseException:
-            # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
+            # Cancellation and shutdown still clean partial output immediately.
             _remove_partial_output(output_path)
             raise
 

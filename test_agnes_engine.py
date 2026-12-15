@@ -105,6 +105,88 @@ class AgnesApiResponseTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, status)
 
 
+class AgnesRetrySafetyTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.environment = patch.dict(os.environ, {"AGNES_API_KEY": "test-key"})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    async def test_transient_poll_network_error_retries_same_provider_job(self):
+        from urllib.error import URLError
+        from engines.errors import PermanentJobError
+
+        request = AsyncMock(side_effect=[
+            {"video_id": "job-123"},
+            URLError(TimeoutError("temporary timeout")),
+            {"status": "failed"},
+        ])
+        destination = Path(self.temp.name) / "generated.mp4"
+        with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
+             patch.object(agnes_engine, "_request", request), \
+             patch.object(agnes_engine.asyncio, "sleep", new_callable=AsyncMock):
+            with self.assertRaises(PermanentJobError):
+                await generate_video("test prompt", destination, timeout=30)
+
+        self.assertEqual(request.await_count, 0)
+        self.assertEqual(request.call_count, 3)
+        calls = request.call_args_list
+        self.assertEqual([call.args[0] for call in calls], ["POST", "GET", "GET"])
+        self.assertEqual(calls[1].args[1], calls[2].args[1])
+        self.assertIn("job-123", calls[1].args[1])
+
+    async def test_ambiguous_submission_transport_error_is_not_retryable(self):
+        from urllib.error import URLError
+        from engines.errors import PermanentJobError
+
+        request = AsyncMock(side_effect=URLError(TimeoutError("response lost")))
+        destination = Path(self.temp.name) / "generated.mp4"
+        with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
+             patch.object(agnes_engine, "_request", request):
+            with self.assertRaisesRegex(PermanentJobError, "kein automatischer Neuversuch"):
+                await generate_video("test prompt", destination, timeout=30)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.args[0], "POST")
+
+    async def test_download_failure_after_provider_acceptance_is_not_retryable(self):
+        from engines.errors import PermanentJobError
+
+        request = AsyncMock(side_effect=[
+            {"video_id": "job-456"},
+            {"status": "completed", "url": "https://cdn.example/video.mp4"},
+        ])
+        destination = Path(self.temp.name) / "generated.mp4"
+        with patch.object(agnes_engine, "API_BASE", "https://api.example"), \
+             patch.object(agnes_engine, "_request", request), \
+             patch.object(agnes_engine, "_download", side_effect=OSError("disk full")), \
+             patch.object(agnes_engine.asyncio, "sleep", new_callable=AsyncMock):
+            with self.assertRaisesRegex(PermanentJobError, "automatischer Neuversuch gesperrt"):
+                await generate_video("test prompt", destination, timeout=30)
+        self.assertEqual(request.call_count, 2)
+        self.assertFalse(destination.exists())
+
+    def test_only_transient_network_failures_are_retryable(self):
+        import ssl
+        from urllib.error import URLError
+
+        self.assertTrue(
+            agnes_engine._is_transient_poll_network_error(
+                URLError(TimeoutError("timed out"))
+            )
+        )
+        self.assertTrue(
+            agnes_engine._is_transient_poll_network_error(
+                URLError(ConnectionError("reset"))
+            )
+        )
+        self.assertFalse(
+            agnes_engine._is_transient_poll_network_error(
+                URLError(ssl.SSLError("certificate verify failed"))
+            )
+        )
+
+
 class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
     def test_bionic_linkat_fallback_publishes_without_overwriting(self):
         import ctypes
