@@ -384,3 +384,35 @@ class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 app = type("App", (), {"bot_data": {}})()
                 await bot.post_init(app)
             self.assertFalse(old.exists())
+
+
+class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_maintenance_loop_reclaims_stale_render_files(self):
+        import asyncio
+        import os
+        from unittest.mock import AsyncMock, patch
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            output.mkdir()
+            stale = output / ("periodic." + "f" * 32 + ".processing.mp4")
+            stale.write_bytes(b"stale")
+            os.utime(stale, (1, 1))
+
+            async def stop_after_one_cycle(_seconds):
+                raise asyncio.CancelledError
+
+            with (
+                patch.object(bot, "VIDEO_DIR", root),
+                patch.object(bot.database, "active_input_paths", return_value=set()),
+                patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
+                patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
+                patch.object(bot.asyncio, "sleep", side_effect=stop_after_one_cycle),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await bot.maintenance_loop(type("App", (), {"bot_data": {}})())
+
+            self.assertFalse(stale.exists())

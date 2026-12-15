@@ -982,12 +982,18 @@ async def maintenance_loop(app: Application):
                 output_dir,
                 protected_paths=database.active_delivery_output_paths(),
             )
-            if removed_uploads or removed_outputs or removed_delivery_copies:
+            removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+            if (
+                removed_uploads or removed_outputs or removed_delivery_copies
+                or removed_render_artifacts
+            ):
                 logger.info(
-                    "Wartung: %s Uploads, %s zugestellte Videos und %s verwaiste Versandkopien entfernt",
+                    "Wartung: %s Uploads, %s zugestellte Videos, %s verwaiste Versandkopien "
+                    "und %s verwaiste Renderdateien entfernt",
                     removed_uploads,
                     removed_outputs,
                     removed_delivery_copies,
+                    removed_render_artifacts,
                 )
         except asyncio.CancelledError:
             raise
