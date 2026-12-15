@@ -121,10 +121,13 @@ class Worker:
 
     async def _process_job(self, job: dict) -> None:
         job_id = job["id"]
+        claim_id = job["worker_claim_id"]
+        if not isinstance(claim_id, str) or not claim_id:
+            raise database.WorkerOwnershipError("Render-Claim-ID fehlt")
 
         lease_lost = asyncio.Event()
         heartbeat_task = asyncio.create_task(
-            self._heartbeat_loop(job_id, lease_lost)
+            self._heartbeat_loop(job_id, claim_id, lease_lost)
         )
         processor_task = asyncio.create_task(self.processor(job))
         lease_wait_task = asyncio.create_task(lease_lost.wait())
@@ -155,6 +158,7 @@ class Worker:
                 job_id=job_id,
                 worker_id=self.worker_id,
                 output_path=output_path,
+                claim_id=claim_id,
             )
 
             # Eingaben werden durch die zentrale, symlink-sichere
@@ -170,6 +174,7 @@ class Worker:
                     worker_id=self.worker_id,
                     error="Verarbeitung durch Worker-Stopp unterbrochen",
                     retry_on_error=True,
+                    claim_id=claim_id,
                 )
             except database.WorkerOwnershipError:
                 logger.warning(
@@ -193,6 +198,7 @@ class Worker:
                     worker_id=self.worker_id,
                     error=f"{type(exc).__name__}: {exc}",
                     retry_on_error=False,
+                    claim_id=claim_id,
                 )
             except database.WorkerOwnershipError:
                 logger.warning("Job-Zuständigkeit verloren: %s", job_id)
@@ -211,6 +217,7 @@ class Worker:
                     worker_id=self.worker_id,
                     error=f"{type(exc).__name__}: {exc}",
                     retry_on_error=not isinstance(exc, PermanentJobError),
+                    claim_id=claim_id,
                 )
             except database.WorkerOwnershipError:
                 logger.warning(
@@ -228,7 +235,8 @@ class Worker:
                 pass
 
     async def _heartbeat_loop(
-        self, job_id: str, lease_lost: asyncio.Event | None = None
+        self, job_id: str, claim_id: str | None = None,
+        lease_lost: asyncio.Event | None = None
     ) -> None:
         consecutive_failures = 0
         while True:
@@ -238,6 +246,7 @@ class Worker:
                 database.heartbeat_job(
                     job_id,
                     self.worker_id,
+                    claim_id=claim_id,
                 )
                 consecutive_failures = 0
             except database.WorkerOwnershipError:
