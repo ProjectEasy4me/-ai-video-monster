@@ -437,7 +437,13 @@ def _validate_audio_video_start_sync(
     if not video_streams:
         return
     video_start = video_streams[0].get("start_time")
+    audio_starts = [stream.get("start_time") for stream in audio_streams]
+    # If all streams omit start_time, preserve compatibility with containers
+    # that do not expose it. If only one side exposes timestamps, do not
+    # silently claim synchronization: the offset cannot be established.
     if video_start is None:
+        if any(value is not None for value in audio_starts):
+            raise RuntimeError("A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar")
         return
     try:
         if isinstance(video_start, bool):
@@ -450,7 +456,7 @@ def _validate_audio_video_start_sync(
     for audio_stream in audio_streams:
         audio_start = audio_stream.get("start_time")
         if audio_start is None:
-            continue
+            raise RuntimeError("A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar")
         try:
             if isinstance(audio_start, bool):
                 raise ValueError("boolean timestamp")
