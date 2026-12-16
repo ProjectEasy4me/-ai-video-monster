@@ -487,7 +487,15 @@ class DeliveryHeartbeatLongUploadLeaseTests(unittest.IsolatedAsyncioTestCase):
                     while asyncio.get_running_loop().time() < deadline:
                         recovered_counts.append(database.recover_stale_deliveries(1))
                         await asyncio.sleep(0.08)
-                with patch("engines.delivery_worker.HEARTBEAT_INTERVAL", 0.12):
+                with (
+                    patch("engines.delivery_worker.HEARTBEAT_INTERVAL", 0.12),
+                    # This lease test uses a synthetic byte file and is about
+                    # heartbeat ownership, not the real FFmpeg decode path.
+                    patch(
+                        "engines.delivery_worker._verify_render_decode",
+                        new=AsyncMock(),
+                    ),
+                ):
                     monitor = asyncio.create_task(monitor_recovery())
                     await asyncio.wait_for(worker._deliver(claimed), timeout=4)
                     await monitor
