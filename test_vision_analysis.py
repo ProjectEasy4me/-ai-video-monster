@@ -429,6 +429,37 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(result[2]["detections"][0]["tracking_status"], "ambiguous")
         self.assertNotIn(result[2]["detections"][0]["track_id"], first_ids)
 
+    def test_crossing_objects_keep_ids_after_one_ambiguous_occlusion_sample(self):
+        samples = [
+            {"timestamp_seconds": 0.0, "detections": [
+                self._detection(box=[0.20, 0.2, 0.50, 0.5]),
+                self._detection(box=[0.50, 0.2, 0.80, 0.5]),
+            ]},
+            {"timestamp_seconds": 0.1, "detections": [
+                self._detection(box=[0.24, 0.2, 0.54, 0.5]),
+                self._detection(box=[0.46, 0.2, 0.76, 0.5]),
+            ]},
+            {"timestamp_seconds": 0.3, "detections": [
+                self._detection(box=[0.35, 0.2, 0.65, 0.5]),
+            ]},
+            {"timestamp_seconds": 0.5, "detections": [
+                self._detection(box=[0.50, 0.2, 0.80, 0.5]),
+                self._detection(box=[0.20, 0.2, 0.50, 0.5]),
+            ]},
+        ]
+        result = vision_analysis._track_detections(samples)
+        first = result[0]["detections"]
+        crossing = result[2]["detections"][0]
+        after = result[3]["detections"]
+        self.assertEqual({item["track_id"] for item in first}, {"obj-001", "obj-002"})
+        self.assertIsNone(crossing["track_id"])
+        self.assertEqual(crossing["tracking_status"], "ambiguous")
+        self.assertEqual(
+            {item["track_id"] for item in after},
+            {item["track_id"] for item in first},
+        )
+        self.assertTrue(all(item["tracking_status"] == "matched" for item in after))
+
     def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
         first = {"timestamp_seconds": 0.0,
                  "detections": [self._detection()]}
