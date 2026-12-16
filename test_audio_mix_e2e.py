@@ -55,9 +55,10 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, output = root / "silent.mp4", root / "mixed.mp4"
-            music, voice, sfx = root / "music.wav", root / "voice.wav", root / "sfx.wav"
+            music, music_next, voice, sfx = root / "music.wav", root / "music-next.wav", root / "voice.wav", root / "sfx.wav"
             await self._make_silent_video(source, 6)
             await self._tone(music, 440, 6)
+            await self._tone(music_next, 660, 3.2)
             await self._tone(voice, 1000, 1.2)
             await self._tone(sfx, 880, 0.5)
             plan = {
@@ -74,7 +75,11 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                 source, plan, output,
                 audio_layers=[
                     {"path": str(music), "role": "music", "start_seconds": 0.0,
-                     "duration_seconds": 6.0, "gain_db": -3.0, "normalize": False},
+                     "duration_seconds": 6.0, "gain_db": -3.0, "normalize": False,
+                     "fade_out_seconds": 0.6},
+                    {"path": str(music_next), "role": "music", "start_seconds": 2.8,
+                     "duration_seconds": 3.2, "gain_db": -3.0, "normalize": False,
+                     "fade_in_seconds": 0.6, "fade_out_seconds": 0.4},
                     {"path": str(voice), "role": "voice", "start_seconds": 2.0,
                      "duration_seconds": 1.2, "gain_db": 0.0, "normalize": False},
                     {"path": str(sfx), "role": "sfx", "start_seconds": 4.0,
@@ -92,11 +97,15 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
 
             music_before = await self._measure_band(output, 440, 0.7, 1.7)
             music_during_voice = await self._measure_band(output, 440, 2.3, 2.9)
+            next_music_early = await self._measure_band(output, 660, 2.95, 3.10)
+            next_music_late = await self._measure_band(output, 660, 3.45, 3.65)
             voice_during = await self._measure_band(output, 1000, 2.3, 2.9)
             sfx_during = await self._measure_band(output, 880, 4.1, 4.4)
             sfx_outside = await self._measure_band(output, 880, 1.0, 1.5)
             self.assertGreater(music_before, -35)
             self.assertGreater(voice_during, -30)
+            self.assertGreater(next_music_late, -35)
+            self.assertGreater(next_music_late, next_music_early + 3.0)
             self.assertGreater(sfx_during, -35)
             self.assertLess(sfx_outside, -55)
             self.assertGreaterEqual(
@@ -167,7 +176,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                  "gain_db": math.nan},
             ):
                 with self.subTest(layer=layer):
-                    with self.assertRaises((ValueError, TypeError)):
+                    with self.assertRaises(ValueError):
                         await export_tiktok_video(source, plan, output, audio_layers=[layer])
 
 
