@@ -191,6 +191,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                 {"path": str(music), "role": "effects", "start_seconds": 0.0},
                 {"path": str(music), "role": "music", "start_seconds": 0.0,
                  "gain_db": math.nan},
+                {"path": str(music), "role": "music", "start_seconds": 10 ** 10000},
             ):
                 with self.subTest(layer=layer):
                     with self.assertRaises(ValueError):
