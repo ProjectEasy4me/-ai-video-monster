@@ -1085,3 +1085,32 @@ class CancellationResistantSenderLeaseTests(DeliveryWorkerCancellationLeaseTests
     async def _wait_until_quarantined(self, job_id):
         while database.get_job(job_id)["delivery_status"] != "quarantined":
             await asyncio.sleep(0.01)
+
+
+class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_get_file_and_download_use_explicit_mobile_network_timeouts(self):
+        import os
+        from unittest.mock import AsyncMock
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        telegram_file = type("TelegramFileStub", (), {})()
+        telegram_file.download_to_drive = AsyncMock()
+        telegram_bot = type("TelegramBotStub", (), {})()
+        telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+
+        await bot.download_telegram_file(telegram_bot, "file-id", Path("incoming.mp4"))
+
+        telegram_bot.get_file.assert_awaited_once_with(
+            "file-id",
+            connect_timeout=30,
+            read_timeout=120,
+            pool_timeout=30,
+        )
+        telegram_file.download_to_drive.assert_awaited_once_with(
+            custom_path="incoming.mp4",
+            connect_timeout=30,
+            read_timeout=600,
+            write_timeout=60,
+            pool_timeout=30,
+        )
