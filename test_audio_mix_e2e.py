@@ -42,21 +42,34 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(match, log[-1200:])
         return float(match.group(1))
 
-    async def _make_silent_video(self, path: Path, duration: float) -> None:
-        await self._run(
+    async def _make_silent_video(
+        self, path: Path, duration: float, audio_frequency: int | None = None
+    ) -> None:
+        command = [
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i",
             f"testsrc2=size=320x180:rate=30:duration={duration}",
-            "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        ]
+        if audio_frequency is None:
+            command += ["-an"]
+        else:
+            command += [
+                "-f", "lavfi", "-i",
+                f"sine=frequency={audio_frequency}:sample_rate=48000:duration={duration}",
+                "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "128k",
+            ]
+        command += [
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             str(path),
-        )
+        ]
+        await self._run(*command)
 
     async def test_music_voiceover_and_sfx_are_timed_mixed_and_music_is_ducked(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, output = root / "silent.mp4", root / "mixed.mp4"
             music, music_next, voice, sfx = root / "music.wav", root / "music-next.wav", root / "voice.wav", root / "sfx.wav"
-            await self._make_silent_video(source, 6)
+            await self._make_silent_video(source, 6, audio_frequency=330)
             await self._tone(music, 440, 6)
             await self._tone(music_next, 660, 3.2)
             await self._tone(voice, 1000, 1.2)
@@ -97,12 +110,16 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
 
             music_before = await self._measure_band(output, 440, 0.7, 1.7)
             music_during = await self._measure_band(output, 440, 2.3, 2.9)
+            music_ending = await self._measure_band(output, 440, 5.55, 5.75)
+            source_audio = await self._measure_band(output, 330, 0.7, 1.7)
             next_music_early = await self._measure_band(output, 660, 2.95, 3.10)
             next_music_late = await self._measure_band(output, 660, 3.45, 3.65)
             voice_during = await self._measure_band(output, 1000, 2.3, 2.9)
             sfx_during = await self._measure_band(output, 880, 4.1, 4.4)
             sfx_outside = await self._measure_band(output, 880, 1.0, 1.5)
             self.assertGreater(music_before, -35)
+            self.assertGreater(source_audio, -35, "original video audio must remain in the final mix")
+            self.assertLess(music_ending, music_before - 4.0, "outgoing music must fade down during its crossfade")
             self.assertGreater(voice_during, -30)
             self.assertGreater(next_music_late, -35)
             self.assertGreater(next_music_late, next_music_early + 3.0)
