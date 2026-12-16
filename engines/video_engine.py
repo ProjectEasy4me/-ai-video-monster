@@ -448,7 +448,7 @@ def _stream_start_seconds(
     try:
         if type(raw_pts) is int:
             ticks = raw_pts
-        elif isinstance(raw_pts, str) and re.fullmatch(r"-?\\d+", raw_pts):
+        elif isinstance(raw_pts, str) and re.fullmatch(r"-?\d+", raw_pts):
             ticks = int(raw_pts)
         else:
             raise ValueError("invalid start PTS")
