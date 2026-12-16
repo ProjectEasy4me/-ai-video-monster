@@ -88,6 +88,44 @@ class DatabaseConnectionLifecycleAndWalTests(unittest.TestCase):
         self.assertEqual(str(mode).lower(), "wal")
 
 
+    def test_public_wal_checkpoint_reports_reader_contention_and_truncates_after_release(self):
+        job_id = database.create_job(1003, "Public WAL checkpoint")
+        reader = database._connect()
+        try:
+            reader.execute("BEGIN")
+            reader.execute(
+                "SELECT prompt FROM jobs WHERE id=?", (job_id,)
+            ).fetchone()
+            with database.transaction() as connection:
+                for index in range(80):
+                    connection.execute(
+                        "UPDATE jobs SET prompt=? WHERE id=?",
+                        (f"public-checkpoint-{index}-" + "z" * 256, job_id),
+                    )
+            passive = database.wal_checkpoint("passive")
+            self.assertEqual(set(passive), {
+                "busy", "log_frames", "checkpointed_frames"
+            })
+            self.assertGreaterEqual(passive["log_frames"], passive["checkpointed_frames"])
+            self.assertEqual(database.get_job(job_id)["status"], "queued")
+            reader.commit()
+        finally:
+            if reader.in_transaction:
+                reader.rollback()
+            reader.close()
+        truncated = database.wal_checkpoint("TRUNCATE")
+        self.assertEqual(truncated, {
+            "busy": 0, "log_frames": 0, "checkpointed_frames": 0
+        })
+
+    def test_wal_checkpoint_rejects_untrusted_modes(self):
+        for mode in ("", "DELETE", "PASSIVE); DROP TABLE jobs;--", None, 1):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                database.wal_checkpoint(mode)
+
+
+
+
 class CancelJobTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH
