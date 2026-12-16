@@ -16,6 +16,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 import socket
+import http.client
 
 from engines.errors import PermanentJobError
 from engines.atomic_files import durable_replace, fsync_file, fsync_directory
@@ -137,6 +138,91 @@ API_BASE = os.getenv(
 ).rstrip("/")
 
 
+def _resolve_public_https_addresses(hostname: str, port: int):
+    """Resolve once and reject the entire answer if any address is non-public."""
+    try:
+        records = socket.getaddrinfo(
+            hostname, port, type=socket.SOCK_STREAM
+        )
+    except OSError:
+        raise
+    addresses = []
+    seen = set()
+    for family, socktype, protocol, _canonical_name, sockaddr in records:
+        try:
+            address = ipaddress.ip_address(sockaddr[0].split("%", 1)[0])
+        except (ValueError, AttributeError, IndexError) as exc:
+            raise ValueError("DNS lieferte eine ungültige IP-Adresse.") from exc
+        if not address.is_global:
+            raise ValueError(
+                "Agnes-DNS lieferte eine nicht öffentliche IP-Adresse."
+            )
+        key = (family, socktype, protocol, sockaddr)
+        if key not in seen:
+            seen.add(key)
+            addresses.append((family, socktype, protocol, sockaddr))
+    if not addresses:
+        raise OSError("Agnes-DNS lieferte keine verwendbare IP-Adresse.")
+    return tuple(addresses)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connect only to prevalidated DNS results while retaining hostname TLS."""
+
+    def __init__(self, host, port, pinned_addresses, **kwargs):
+        super().__init__(host, port=port, **kwargs)
+        self._pinned_addresses = tuple(pinned_addresses)
+
+    def connect(self):
+        last_error = None
+        raw_socket = None
+        for family, socktype, protocol, sockaddr in self._pinned_addresses:
+            candidate = None
+            try:
+                candidate = socket.socket(family, socktype, protocol)
+                if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    candidate.settimeout(self.timeout)
+                if self.source_address:
+                    candidate.bind(self.source_address)
+                candidate.connect(sockaddr)
+                raw_socket = candidate
+                break
+            except OSError as exc:
+                last_error = exc
+                if candidate is not None:
+                    candidate.close()
+        if raw_socket is None:
+            if last_error is not None:
+                raise last_error
+            raise OSError("Keine vorab geprüfte Agnes-IP-Adresse verfügbar.")
+
+        try:
+            self.sock = self._context.wrap_socket(
+                raw_socket, server_hostname=self.host
+            )
+        except BaseException:
+            raw_socket.close()
+            raise
+
+
+class _PinnedHTTPSHandler(HTTPSHandler):
+    """urllib HTTPS handler that pins each request/redirect to its DNS answer."""
+
+    def https_open(self, request):
+        parsed = urlsplit(request.full_url)
+        hostname = parsed.hostname
+        port = parsed.port or 443
+        pinned_addresses = _resolve_public_https_addresses(hostname, port)
+        return self.do_open(
+            lambda _host, **kwargs: _PinnedHTTPSConnection(
+                hostname, port, pinned_addresses, **kwargs
+            ),
+            request,
+            context=self._context,
+            check_hostname=self._check_hostname,
+        )
+
+
 class _SafeRedirectHandler(HTTPRedirectHandler):
     def __init__(self, *, allow_cross_host: bool = True):
         super().__init__()
@@ -168,8 +254,12 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
 
 def _safe_urlopen(request, timeout: int, *, allow_cross_host: bool = True):
     _validate_public_https_url(request.full_url, "Anfrage-URL")
+    # Do not let ambient HTTP(S)_PROXY settings move the connection outside
+    # the DNS-pinned socket path. TLS still validates the original hostname.
     opener = build_opener(
-        _SafeRedirectHandler(allow_cross_host=allow_cross_host)
+        ProxyHandler({}),
+        _SafeRedirectHandler(allow_cross_host=allow_cross_host),
+        _PinnedHTTPSHandler(),
     )
     return opener.open(request, timeout=timeout)
 
