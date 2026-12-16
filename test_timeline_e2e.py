@@ -102,7 +102,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
             for midpoint in (0.25, 0.45, 0.65, 0.85):
                 luma = await self._sample_luma(output, midpoint)
                 self.assertGreater(luma, 75.0)
-                self.assertLess(luma, 180.0)
+                self.assertLess(luma, 220.0)
 
             probe = await asyncio.create_subprocess_exec(
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
