@@ -2836,3 +2836,38 @@ class ProbeStreamTimebaseRequestTests(unittest.IsolatedAsyncioTestCase):
                 [_stream_duration_seconds(stream) for stream in metadata["streams"]],
                 [1.0, 1.0],
             )
+
+    async def test_probe_rejects_malformed_timebase_even_when_decimal_duration_exists(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "malformed-timebase.mp4"
+            source.write_bytes(b"placeholder")
+            for value in ("0/1", "1/0", "not-a-timebase", "1/-90000", True, "x" * 65):
+                payload = json.dumps({
+                    "format": {"duration": "1"},
+                    "streams": [{
+                        "codec_type": "audio", "duration": "1",
+                        "start_time": "0", "time_base": value,
+                    }],
+                })
+                with self.subTest(time_base=value), patch(
+                    "engines.video_engine._run", new=AsyncMock(return_value=payload)
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "Timebase"):
+                        await probe_video(source)
+
+    async def test_probe_accepts_exact_large_denominator_timebase(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "exact-timebase.mp4"
+            source.write_bytes(b"placeholder")
+            payload = json.dumps({
+                "format": {"duration": "1"},
+                "streams": [{
+                    "codec_type": "video", "duration": "1",
+                    "start_time": "0", "time_base": "1/1000003",
+                }],
+            })
+            with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
+                metadata = await probe_video(source)
+            self.assertEqual(metadata["streams"][0]["time_base"], "1/1000003")
