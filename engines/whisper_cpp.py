@@ -324,7 +324,7 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
                     raise ValueError("PCM-Chunk-Payload unvollständig (Frame-Daten abgeschnitten).")
                 bytes_read += len(payload)
                 remaining_frames -= requested_frames
-    except (wave.Error, EOFError, OSError, ValueError) as exc:
+    except (wave.Error, EOFError, OSError) as exc:
         raise ValueError("FFmpeg-Chunk ist keine vollständige PCM-WAV-Datei.") from exc
     if bytes_read != frames * channels * width:
         raise ValueError("PCM-Chunk-Payload unvollständig (Frame-Daten abgeschnitten).")
