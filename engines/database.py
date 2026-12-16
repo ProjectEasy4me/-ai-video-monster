@@ -124,9 +124,13 @@ def transaction():
         yield connection
         connection.commit()
     except BaseException:
-        # Cancellation, KeyboardInterrupt and process-like BaseExceptions must
-        # explicitly roll back before the connection is closed.
-        connection.rollback()
+        # Cancellation, storage I/O errors and process-like BaseExceptions must
+        # attempt rollback, but a second SQLite failure must not mask the
+        # original operation/commit error that explains why the transaction failed.
+        try:
+            connection.rollback()
+        except BaseException:
+            logger.exception("SQLite-Rollback nach primärem Transaktionsfehler fehlgeschlagen")
         raise
     finally:
         connection.close()
