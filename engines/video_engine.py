@@ -31,6 +31,19 @@ MAX_JSON_NESTING_DEPTH = 128
 logger = logging.getLogger(__name__)
 
 
+def _finite_numeric_parameter(value: Any, name: str) -> float:
+    """Normalize public numeric settings without leaking int-to-float overflow."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} muss eine endliche Zahl sein")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{name} muss eine endliche Zahl sein") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{name} muss eine endliche Zahl sein")
+    return number
+
+
 def _json_exceeds_nesting_limit(payload: str, limit: int = MAX_JSON_NESTING_DEPTH) -> bool:
     """Bound JSON structural depth without being confused by braces in strings."""
     depth = 0
@@ -676,27 +689,20 @@ async def render_video(
     if not 1 <= fps <= 60 or not 16 <= crf <= 30:
         raise ValueError("Ungültige FPS- oder CRF-Einstellung")
 
-    if (
-        isinstance(speed, bool)
-        or not isinstance(speed, (int, float))
-        or not math.isfinite(speed)
-        or not 0.1 <= speed <= 4.0
-    ):
+    speed = _finite_numeric_parameter(speed, "Geschwindigkeit")
+    trim_start_seconds = _finite_numeric_parameter(
+        trim_start_seconds, "Startzeitpunkt für den Schnitt"
+    )
+    if trim_end_seconds is not None:
+        trim_end_seconds = _finite_numeric_parameter(
+            trim_end_seconds, "Endzeitpunkt für den Schnitt"
+        )
+    if not 0.1 <= speed <= 4.0:
         raise ValueError("Geschwindigkeit außerhalb des Limits")
-    if (
-        isinstance(trim_start_seconds, bool)
-        or not isinstance(trim_start_seconds, (int, float))
-        or not math.isfinite(trim_start_seconds)
-        or trim_start_seconds < 0
-        or trim_start_seconds > 600
-    ):
+    if not 0 <= trim_start_seconds <= 600:
         raise ValueError("Ungültiger Startzeitpunkt für den Schnitt")
     if trim_end_seconds is not None and (
-        isinstance(trim_end_seconds, bool)
-        or not isinstance(trim_end_seconds, (int, float))
-        or not math.isfinite(trim_end_seconds)
-        or trim_end_seconds <= trim_start_seconds
-        or trim_end_seconds > 600
+        trim_end_seconds <= trim_start_seconds or trim_end_seconds > 600
     ):
         raise ValueError("Ungültiger Endzeitpunkt für den Schnitt")
 
