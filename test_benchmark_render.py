@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from tools.benchmark_render import (
     _device_diagnostics, _parse_meminfo, _parse_psnr_stats,
-    _profile_checks, _thermal_temperature_celsius,
+    _max_thermal_temperature, _profile_checks, _thermal_change, _thermal_temperature_celsius,
 )
 
 
@@ -87,6 +87,19 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
         self.assertTrue(checks["audio_video_duration_sync"])
         self.assertFalse(checks["video_container_duration_sync"])
         self.assertFalse(checks["audio_container_duration_sync"])
+
+
+    def test_thermal_summary_uses_max_valid_zone_and_reports_missing_sensors(self):
+        zones = [
+            {"temperature_c": 41.5},
+            {"temperature_c": 47.2},
+            {"temperature_c": float("nan")},
+            {"temperature_c": True},
+        ]
+        self.assertEqual(_max_thermal_temperature(zones), 47.2)
+        self.assertIsNone(_max_thermal_temperature([]))
+        self.assertEqual(_thermal_change(41.5, 47.2), 5.7)
+        self.assertIsNone(_thermal_change(None, 47.2))
 
 
 if __name__ == "__main__":
