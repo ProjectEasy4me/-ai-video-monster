@@ -492,6 +492,17 @@ def _probe_has_real_video_stream(probe_data: object) -> bool:
 async def compress_for_delivery(output: Path) -> Path | None:
     _require_regular_file(output, "Ausgabevideo")
     if output.stat().st_size <= MAX_UPLOAD_BYTES:
+        # Small files previously bypassed the integrity checks used for
+        # compressed files. Storage corruption after rendering could therefore
+        # reach Telegram without even one decode pass.
+        try:
+            await _verify_render_decode(output)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            raise PermanentDeliveryError(
+                "Ausgabevideo ist beschädigt oder nicht vollständig decodierbar; Upload abgebrochen"
+            ) from exc
         return None
 
     compressed = output.with_name(
