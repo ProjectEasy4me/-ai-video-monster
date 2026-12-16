@@ -883,6 +883,7 @@ def _claim_job_from_process(db_path: str, worker_id: str, result_queue) -> None:
 
 class SQLiteMultiProcessClaimRaceTests(unittest.TestCase):
     def test_separate_processes_never_claim_the_same_job(self):
+        original_db_path = database.DB_PATH
         with tempfile.TemporaryDirectory() as directory:
             database.DB_PATH = Path(directory) / "multiprocess.sqlite3"
             database.initialize()
@@ -925,6 +926,7 @@ class SQLiteMultiProcessClaimRaceTests(unittest.TestCase):
             self.assertEqual(len(claimed), len(expected))
             self.assertEqual(len(set(claimed)), len(claimed))
             self.assertEqual(set(claimed), expected)
+            database.DB_PATH = original_db_path
 
 
 class SQLiteFilesystemFailureLifecycleTests(unittest.TestCase):
