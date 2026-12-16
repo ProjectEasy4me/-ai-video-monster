@@ -1,4 +1,5 @@
 import os
+import multiprocessing
 import tempfile
 import unittest
 from pathlib import Path
@@ -237,6 +238,51 @@ class StaleUploadCleanupTests(unittest.TestCase):
             self.assertTrue(upload.exists())
             self.assertTrue(output.exists())
 
+
+
+def _cleanup_delivered_path_from_process(directory: str, candidate: str, result_queue) -> None:
+    try:
+        from engines.file_cleanup import cleanup_delivered_outputs
+        result_queue.put(("ok", cleanup_delivered_outputs(directory, {candidate})))
+    except BaseException as exc:
+        result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+class MultiProcessRetentionRaceTests(unittest.TestCase):
+    def test_two_maintenance_processes_racing_to_delete_same_expired_output_are_safe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output_dir = Path(directory) / "output"
+            output_dir.mkdir()
+            candidate = output_dir / "delivered.mp4"
+            candidate.write_bytes(b"already-delivered")
+            context = multiprocessing.get_context("spawn")
+            results = context.Queue()
+            processes = [
+                context.Process(
+                    target=_cleanup_delivered_path_from_process,
+                    args=(str(output_dir), str(candidate), results),
+                )
+                for _ in range(2)
+            ]
+            try:
+                for process in processes:
+                    process.start()
+                for process in processes:
+                    process.join(timeout=15)
+                self.assertTrue(all(not process.is_alive() for process in processes))
+                self.assertEqual([process.exitcode for process in processes], [0, 0])
+                received = [results.get(timeout=5) for _ in processes]
+            finally:
+                for process in processes:
+                    if process.is_alive():
+                        process.terminate()
+                        process.join(timeout=5)
+                results.close()
+                results.join_thread()
+
+            self.assertEqual([status for status, _ in received], ["ok", "ok"])
+            self.assertEqual(sum(value for _, value in received), 1)
+            self.assertFalse(candidate.exists())
 
 if __name__ == "__main__":
     unittest.main()

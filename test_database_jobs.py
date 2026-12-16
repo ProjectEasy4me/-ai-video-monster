@@ -1,3 +1,5 @@
+import multiprocessing
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -868,6 +870,89 @@ class StagedUploadLeaseTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(count, 0)
 
+
+
+def _claim_job_from_process(db_path: str, worker_id: str, result_queue) -> None:
+    database.DB_PATH = Path(db_path)
+    try:
+        job = database.claim_next_job(worker_id)
+        result_queue.put(("ok", job["id"] if job else None))
+    except BaseException as exc:
+        result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+class SQLiteMultiProcessClaimRaceTests(unittest.TestCase):
+    def test_separate_processes_never_claim_the_same_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database.DB_PATH = Path(directory) / "multiprocess.sqlite3"
+            database.initialize()
+            expected = {
+                database.create_job(887766, f"process race {index}")
+                for index in range(6)
+            }
+
+            context = multiprocessing.get_context("spawn")
+            results = context.Queue()
+            processes = [
+                context.Process(
+                    target=_claim_job_from_process,
+                    args=(str(database.DB_PATH), f"process-worker-{index}", results),
+                )
+                for index in range(6)
+            ]
+            try:
+                for process in processes:
+                    process.start()
+                for process in processes:
+                    process.join(timeout=20)
+                self.assertTrue(
+                    all(not process.is_alive() for process in processes),
+                    "SQLite claim workers must finish within the bounded test window",
+                )
+                self.assertEqual([process.exitcode for process in processes], [0] * 6)
+                received = [results.get(timeout=5) for _ in processes]
+            finally:
+                for process in processes:
+                    if process.is_alive():
+                        process.terminate()
+                        process.join(timeout=5)
+                results.close()
+                results.join_thread()
+
+            errors = [value for status, value in received if status != "ok"]
+            self.assertEqual(errors, [])
+            claimed = [value for status, value in received if status == "ok"]
+            self.assertEqual(len(claimed), len(expected))
+            self.assertEqual(len(set(claimed)), len(claimed))
+            self.assertEqual(set(claimed), expected)
+
+
+class SQLiteFilesystemFailureLifecycleTests(unittest.TestCase):
+    def test_commit_and_rollback_io_failures_preserve_primary_error_and_close(self):
+        class FaultingConnection:
+            def __init__(self):
+                self.closed = False
+                self.executed = []
+
+            def execute(self, sql, *_args):
+                self.executed.append(sql)
+
+            def commit(self):
+                raise sqlite3.OperationalError("simulated disk I/O error during commit")
+
+            def rollback(self):
+                raise sqlite3.OperationalError("simulated second disk I/O error during rollback")
+
+            def close(self):
+                self.closed = True
+
+        connection = FaultingConnection()
+        with patch("engines.database._connect", return_value=connection):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "disk I/O error during commit"):
+                with database.transaction() as db:
+                    db.execute("UPDATE jobs SET prompt='fault-injected'")
+        self.assertTrue(connection.closed)
+        self.assertIn("BEGIN IMMEDIATE", connection.executed)
 
 if __name__ == "__main__":
     unittest.main()
