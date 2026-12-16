@@ -454,7 +454,10 @@ def build_scene_segments(
             raise ValueError("Ein erkannter Schnittzeitpunkt ist ungültig.") from exc
         if not math.isfinite(value) or not 0 < value < duration:
             raise ValueError("Ein erkannter Schnittzeitpunkt liegt außerhalb des Videos.")
-        if value <= previous + 0.05:
+        # Keep the final interval large enough to survive the public
+        # millisecond rounding below; otherwise a cut almost at EOF can
+        # serialize as a zero-duration scene.
+        if value <= previous + 0.05 or duration - value < 0.05:
             continue
         boundaries.append(value)
         previous = value
