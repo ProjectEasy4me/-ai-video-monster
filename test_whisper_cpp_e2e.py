@@ -355,5 +355,31 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    async def test_silent_intermediate_chunk_does_not_abort_later_speech(self):
+        long_video = self.root / "silent-first-chunk-125s.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=125",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=125",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(long_video)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "tokens=[] if d>100 else [{'text':' later','offsets':{'from':1000,'to':1300}}]\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'result':{'language':'en'},'transcription':[{'tokens':tokens}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            long_video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=90,
+        )
+        self.assertEqual([word.text for word in result.words], ["later"])
+        self.assertAlmostEqual(result.words[0].start_seconds, 106.0, delta=0.25)
+
+
 if __name__ == "__main__":
     unittest.main()
