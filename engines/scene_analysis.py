@@ -1500,7 +1500,8 @@ def _append_tiktok_audio_mix(
                 f"d={layer['fade_out_seconds']:.6f}"
             )
         chain += (
-            f",apad,atrim=duration={timeline_duration:.6f},"
+            ",asetpts=PTS-STARTPTS,apad,"
+            f"atrim=duration={timeline_duration:.6f},"
             f"asetpts=PTS-STARTPTS[{label}]"
         )
         filters.append(chain)

@@ -96,7 +96,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(abs(float(audio[0]["duration"]) - 6.0), 0.12)
 
             music_before = await self._measure_band(output, 440, 0.7, 1.7)
-            music_during_voice = await self._measure_band(output, 440, 2.3, 2.9)
+            music_during = await self._measure_band(output, 440, 2.3, 2.9)
             next_music_early = await self._measure_band(output, 660, 2.95, 3.10)
             next_music_late = await self._measure_band(output, 660, 3.45, 3.65)
             voice_during = await self._measure_band(output, 1000, 2.3, 2.9)
