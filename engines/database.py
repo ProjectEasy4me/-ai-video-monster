@@ -1155,9 +1155,14 @@ def active_delivery_output_paths() -> set[str]:
 
 
 def active_input_paths() -> set[str]:
-    """Return queued/processing inputs and unexpired staged uploads across bot instances."""
-    now = time.time()
-    with _connect() as connection:
+    """Return active inputs and prune expired staged-upload leases atomically."""
+    with transaction() as connection:
+        # Take the timestamp after BEGIN IMMEDIATE so a second bot instance
+        # cannot retain expired rows indefinitely behind a stale read snapshot.
+        now = time.time()
+        connection.execute(
+            "DELETE FROM staged_uploads WHERE expires_at <= ?", (now,)
+        )
         rows = connection.execute(
             "SELECT input_path AS path FROM jobs "
             "WHERE status IN ('queued', 'processing') AND input_path != '' "
