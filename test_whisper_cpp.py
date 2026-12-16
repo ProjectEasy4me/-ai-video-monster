@@ -1300,3 +1300,18 @@ class WhisperSilentChunkRegressionTests(unittest.TestCase):
         result = parse_whisper_cpp_full_json(payload, "en", allow_empty=True)
         self.assertEqual(result.words, ())
         self.assertEqual(result.language, "en")
+
+
+class WhisperVeryShortWordRegressionTests(unittest.TestCase):
+    def test_one_character_words_keep_distinct_millisecond_boundaries(self):
+        payload = json.dumps({"transcription": [{"tokens": [
+            {"text": " a", "offsets": {"from": 100, "to": 110}},
+            {"text": " I", "offsets": {"from": 120, "to": 132}},
+            {"text": " x!", "offsets": {"from": 140, "to": 155}},
+        ]}]})
+        result = parse_whisper_cpp_full_json(payload, "en")
+        self.assertEqual([word.text for word in result.words], ["a", "I", "x!"])
+        self.assertEqual(
+            [(word.start_seconds, word.end_seconds) for word in result.words],
+            [(0.1, 0.11), (0.12, 0.132), (0.14, 0.155)],
+        )
