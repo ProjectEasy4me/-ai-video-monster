@@ -274,7 +274,23 @@ class DeliveryWorker:
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if lease_wait_task in done and lease_lost.is_set():
-                    await _cancel_sender_bounded(sender_task)
+                    sender_stopped = await _cancel_sender_bounded(sender_task)
+                    if not sender_stopped:
+                        # A cancellation-resistant sender may still complete the
+                        # remote Telegram request. Quarantine while this worker
+                        # still owns the lease so stale recovery cannot resend it.
+                        try:
+                            database.quarantine_delivery(
+                                job_id, lease_owner,
+                                "Telegram-Sender ignoriert Cancellation; Versandstatus unklar; "
+                                "manuelle Prüfung vor erneutem Senden erforderlich",
+                            )
+                        except database.WorkerOwnershipError:
+                            # Another worker already owns the row; never mutate it.
+                            logger.warning(
+                                "Versand-Lease vor Quarantäne bereits übernommen: %s",
+                                job_id,
+                            )
                     raise database.WorkerOwnershipError(
                         "Versand-Lease während des Uploads verloren; Sender lokal abgebrochen"
                     )
