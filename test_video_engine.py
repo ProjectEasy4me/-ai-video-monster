@@ -2735,14 +2735,14 @@ class AudioVideoStartSyncTests(unittest.IsolatedAsyncioTestCase):
                         "avg_frame_rate": "30/1",
                         "duration": "600",
                     },
-                    {"codec_type": "audio", "duration": "595"},
+                    {"codec_type": "audio", "start_time": "5", "duration": "600"},
                 ],
             }
 
         with patch("engines.video_engine._run", side_effect=fake_run), patch(
             "engines.video_engine.probe_video", side_effect=fake_probe
         ):
-            with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
+            with self.assertRaisesRegex(RuntimeError, "endet nach dem Videoende"):
                 await render_video(self.source, self.output, expected_audio=True)
 
         self.assertFalse(self.output.exists())
