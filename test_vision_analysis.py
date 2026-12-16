@@ -1595,6 +1595,6 @@ class VisionDenseTrackerRankingRegressionTests(unittest.TestCase):
         self.assertEqual(second_ids, first_ids)
         self.assertTrue(all(item["tracking_status"] == "matched"
                             for item in tracked[1]["detections"]))
-        # One sort for sample gaps and one for final assignment ordering;
-        # candidate ambiguity margins are now precomputed once per endpoint.
+        # One sort each for sample ordering, sample-gap statistics, and final
+        # assignment ordering; ambiguity margins are precomputed per endpoint.
         self.assertEqual(sort_spy.call_count, 3)
