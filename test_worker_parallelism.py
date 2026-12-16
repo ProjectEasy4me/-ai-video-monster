@@ -128,5 +128,71 @@ class WorkerParallelAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 Worker(lambda _job: asyncio.sleep(0), "ENV_TEST")
 
 
+    async def test_parallel_shutdown_cancellation_keeps_each_orphan_lease_until_finished(self):
+        job_ids = self.create_jobs(2)
+        started = {job_id: asyncio.Event() for job_id in job_ids}
+        releases = {job_id: asyncio.Event() for job_id in job_ids}
+        cancelled = set()
+        finished = set()
+        all_cancelled = asyncio.Event()
+        all_finished = asyncio.Event()
+
+        async def resistant_processor(job):
+            job_id = job["id"]
+            started[job_id].set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.add(job_id)
+                if len(cancelled) == len(job_ids):
+                    all_cancelled.set()
+                await releases[job_id].wait()
+                finished.add(job_id)
+                if len(finished) == len(job_ids):
+                    all_finished.set()
+                return str(Path(self.temp.name) / f"{job_id}.mp4")
+
+        worker = Worker(resistant_processor, "parallel-double-cancel", max_concurrent_jobs=2)
+        with patch("engines.worker.PROCESSOR_CANCEL_GRACE_SECONDS", 0.08), patch(
+            "engines.worker.HEARTBEAT_INTERVAL", 0.01
+        ):
+            run = asyncio.create_task(worker.start())
+            await asyncio.wait_for(
+                asyncio.gather(*(event.wait() for event in started.values())),
+                timeout=2,
+            )
+            run.cancel()
+            await asyncio.wait_for(all_cancelled.wait(), timeout=2)
+            await asyncio.sleep(0.01)
+            run.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(run, timeout=3)
+
+        self.assertFalse(worker.running)
+        for job_id in job_ids:
+            row = database.get_job(job_id)
+            self.assertEqual(row["status"], "processing")
+            self.assertEqual(row["worker_id"], "parallel-double-cancel")
+        self.assertIsNone(
+            database.claim_next_job("replacement-before-orphans-exit"),
+            "no replacement may claim either job while its old processor is alive",
+        )
+
+        for release in releases.values():
+            release.set()
+        await asyncio.wait_for(all_finished.wait(), timeout=2)
+        for _ in range(100):
+            rows = [database.get_job(job_id) for job_id in job_ids]
+            if all(row["status"] == "queued" and row["worker_id"] is None for row in rows):
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(all(row["status"] == "queued" for row in rows))
+        claimed = {
+            database.claim_next_job("replacement-after-orphans-exit")["id"]
+            for _ in job_ids
+        }
+        self.assertEqual(claimed, set(job_ids))
+
+
 if __name__ == "__main__":
     unittest.main()

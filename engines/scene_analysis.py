@@ -239,8 +239,9 @@ async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> s
     )
     wait_task = asyncio.create_task(process.wait())
     try:
+        combined = asyncio.gather(reader_task, wait_task)
         (stderr, overflow), _returncode = await asyncio.wait_for(
-            asyncio.gather(reader_task, wait_task), timeout=float(timeout)
+            asyncio.shield(combined), timeout=float(timeout)
         )
     except asyncio.TimeoutError:
         await _terminate_subprocess(process)
@@ -248,6 +249,7 @@ async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> s
             if not task.done():
                 task.cancel()
         await asyncio.gather(reader_task, wait_task, return_exceptions=True)
+        await asyncio.gather(combined, return_exceptions=True)
         raise RuntimeError("Zeitlimit für die Szenen-Analyse überschritten")
     except asyncio.CancelledError:
         await _terminate_subprocess(process)
@@ -255,6 +257,7 @@ async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> s
             if not task.done():
                 task.cancel()
         await asyncio.gather(reader_task, wait_task, return_exceptions=True)
+        await asyncio.gather(combined, return_exceptions=True)
         raise
     except BaseException:
         # Pipe/transport errors are just as capable of orphaning FFmpeg as
@@ -264,6 +267,7 @@ async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> s
             if not task.done():
                 task.cancel()
         await asyncio.gather(reader_task, wait_task, return_exceptions=True)
+        await asyncio.gather(combined, return_exceptions=True)
         raise
 
     if overflow:
@@ -1477,7 +1481,8 @@ def _append_tiktok_audio_mix(
         chain = (
             f"[{index}:a:0]asetpts=PTS-STARTPTS,"
             f"atrim=start={layer['source_start_seconds']:.6f}:"
-            f"duration={layer['duration_seconds']:.6f},aresample=48000:async=1:first_pts=0"
+            f"duration={layer['duration_seconds']:.6f},aresample=48000:async=1:first_pts=0,"
+            "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
         )
         if layer["normalize"]:
             chain += ",loudnorm=I=-18:TP=-2:LRA=11"
@@ -1517,7 +1522,13 @@ def _append_tiktok_audio_mix(
         filters.append(f"[{voice_bus}]asplit=2[voice_mix][voice_sidechain]")
         voice_bus = "voice_mix"
         voice_sidechain_bus = "voice_sidechain"
-    mix_inputs: list[str] = ["aout"] if source_audio else []
+    mix_inputs: list[str] = []
+    if source_audio:
+        filters.append(
+            "[aout]aformat=sample_fmts=fltp:sample_rates=48000:"
+            "channel_layouts=stereo[aoutstereo]"
+        )
+        mix_inputs.append("aoutstereo")
     if labels_by_role["music_duck"]:
         music_bus = add_bus(labels_by_role["music_duck"], "musicduckbus")
         if voice_sidechain_bus:
