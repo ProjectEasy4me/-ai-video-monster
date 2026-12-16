@@ -23,6 +23,7 @@ MAX_JSON_ENTRIES = 100_000
 MAX_JSON_NESTING_DEPTH = 128
 MAX_INFERENCE_CHUNKS = 600
 MAX_WORD_CUES = 500
+MAX_TOTAL_WORD_CUES = 4000
 
 
 class _DuplicateJSONKeyError(ValueError):
@@ -309,12 +310,23 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
         with wave.open(str(path), "rb") as pcm:
             channels, width, rate = pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
             frames = pcm.getnframes()
-            payload = pcm.readframes(frames)
+            if (channels, width, rate) != (1, 2, 16000):
+                raise ValueError("FFmpeg-Chunk muss mono, 16-bit und 16 kHz sein.")
+            bytes_read = 0
+            remaining_frames = frames
+            # A full 120-second chunk is 3.84 MiB. Validate in 32K-frame
+            # slices so Android never allocates the entire decoded chunk again.
+            while remaining_frames:
+                requested_frames = min(32 * 1024, remaining_frames)
+                payload = pcm.readframes(requested_frames)
+                expected_bytes = requested_frames * channels * width
+                if len(payload) != expected_bytes:
+                    raise ValueError("PCM-Chunk-Payload unvollständig (Frame-Daten abgeschnitten).")
+                bytes_read += len(payload)
+                remaining_frames -= requested_frames
     except (wave.Error, EOFError, OSError, ValueError) as exc:
         raise ValueError("FFmpeg-Chunk ist keine vollständige PCM-WAV-Datei.") from exc
-    if (channels, width, rate) != (1, 2, 16000):
-        raise ValueError("FFmpeg-Chunk muss mono, 16-bit und 16 kHz sein.")
-    if len(payload) != frames * channels * width:
+    if bytes_read != frames * channels * width:
         raise ValueError("PCM-Chunk-Payload unvollständig (Frame-Daten abgeschnitten).")
     actual = frames / rate if rate else 0.0
     # AAC priming/padding can shift decoded endpoints by several frames; tolerate 250 ms,
@@ -364,6 +376,14 @@ def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seco
             raise ValueError("whisper.cpp-Wortzeit liegt außerhalb des Audio-Chunks oder ist nicht monoton.")
         previous_start = start
         previous_end = max(previous_end, end)
+def _validate_total_word_cues(words: tuple[RecognizedWord, ...] | list[RecognizedWord]) -> None:
+    """Bound the merged 10-minute transcript separately from each 120-s chunk."""
+    if not isinstance(words, (tuple, list)) or len(words) > MAX_TOTAL_WORD_CUES:
+        raise ValueError(
+            f"whisper.cpp-Gesamtausgabe überschreitet {MAX_TOTAL_WORD_CUES} Wort-Cues."
+        )
+
+
 def _shift_word(word: RecognizedWord, offset_seconds: float) -> RecognizedWord:
     """Shift chunk-local timestamps without discarding model confidence."""
     return RecognizedWord(
@@ -863,8 +883,7 @@ async def transcribe_whisper_cpp(
                         merged_window_indices[duplicate_idx] = index
             window_audio.unlink(missing_ok=True)
             json_path.unlink(missing_ok=True)
-            if len(merged) > MAX_WORD_CUES:
-                raise ValueError(f"whisper.cpp-Ausgabe überschreitet {MAX_WORD_CUES} Wort-Cues.")
+            _validate_total_word_cues(merged)
         merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
         if not merged:
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
