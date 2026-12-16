@@ -485,7 +485,9 @@ def _token_times(token: dict[str, Any]) -> tuple[float, float]:
     return start, end
 
 
-def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
+def parse_whisper_cpp_full_json(
+    payload: str, language: str, *, allow_empty: bool = False,
+) -> AlignmentResult:
     """Parse whisper.cpp -ojf token offsets (milliseconds) into word timestamps.
 
     BPE tokens are joined until whitespace starts the next word. Punctuation
@@ -667,6 +669,11 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 if len(server_words) > 500:
                     raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
         if not server_words:
+            if allow_empty:
+                server_language = root.get("language")
+                return AlignmentResult((),
+                    server_language if isinstance(server_language, str) else language,
+                    None, backend="whisper.cpp-server")
             raise ValueError("whisper.cpp Server lieferte keine Wortzeitmarken.")
         previous_end = 0.0
         for word in server_words:
@@ -752,6 +759,11 @@ def parse_whisper_cpp_full_json(payload: str, language: str) -> AlignmentResult:
                 raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
     flush()
     if not words:
+        if allow_empty:
+            result = root.get("result", {})
+            detected = result.get("language") if isinstance(result, dict) else None
+            return AlignmentResult((), detected if isinstance(detected, str) else language,
+                                   None, backend="whisper.cpp-local")
         raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
     # Reject large time reversals; tiny token boundary overlaps are clipped on VTT export.
     previous = 0.0
@@ -887,8 +899,11 @@ async def transcribe_whisper_cpp(
             json_path = prefix.with_suffix(".json")
             if not json_path.is_file():
                 raise RuntimeError("whisper.cpp-Chunk-JSON fehlt oder ist zu groß.")
+            # A quiet chunk is valid in a longer recording. Keep the public
+            # parser strict by default, but allow an empty per-window result;
+            # the final merged transcript still fails if every chunk is silent.
             local = parse_whisper_cpp_full_json(
-                _read_whisper_json_bounded(json_path), language
+                _read_whisper_json_bounded(json_path), language, allow_empty=True
             )
             _validate_chunk_word_bounds(local.words, window_duration)
             # One old cue may deduplicate only one new cue; otherwise a single
