@@ -783,6 +783,57 @@ class CancelJobTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in claimed], expected)
 
 
+
+
+class StagedUploadLeaseTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "staged.sqlite3"
+        database.initialize()
+        self.video = Path(self.temp_dir.name) / "staged.mp4"
+        self.video.write_bytes(b"video")
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_staged_upload_is_visible_to_other_instances_cleanup_snapshot(self):
+        database.register_staged_upload(1234, self.video)
+        # This is the same shared-DB query used by a second bot instance's
+        # maintenance loop; process-local Telegram user_data is not involved.
+        self.assertIn(str(self.video.resolve()), database.active_input_paths())
+
+    def test_job_creation_consumes_stage_lease_atomically(self):
+        database.register_staged_upload(1234, self.video)
+        job_id = database.create_job(
+            1234, "edit staged video", str(self.video),
+            require_staged_upload=True,
+        )
+        self.assertEqual(database.get_job(job_id)["input_path"], str(self.video.resolve()))
+        self.assertNotIn(str(self.video.resolve()), database.active_input_paths())
+        self.assertEqual(database.get_job(job_id)["status"], "queued")
+
+    def test_staged_upload_cannot_be_consumed_by_another_user_or_after_expiry(self):
+        database.register_staged_upload(1234, self.video, ttl_seconds=1)
+        with self.assertRaises(FileNotFoundError):
+            database.create_job(
+                5678, "wrong owner", str(self.video), require_staged_upload=True
+            )
+        with patch("engines.database.time.time", return_value=time.time() + 2):
+            with self.assertRaisesRegex(FileNotFoundError, "abgelaufen"):
+                database.create_job(
+                    1234, "expired stage", str(self.video), require_staged_upload=True
+                )
+
+    def test_release_staged_upload_is_user_scoped(self):
+        database.register_staged_upload(1234, self.video)
+        database.release_staged_upload(self.video, 5678)
+        self.assertIn(str(self.video.resolve()), database.active_input_paths())
+        database.release_staged_upload(self.video, 1234)
+        self.assertNotIn(str(self.video.resolve()), database.active_input_paths())
+
+
 if __name__ == "__main__":
     unittest.main()
 
