@@ -21,6 +21,18 @@ HEARTBEAT_INTERVAL = 20
 HEARTBEAT_MAX_CONSECUTIVE_FAILURES = 3
 STALE_TIMEOUT = 90
 IDLE_INTERVAL = 3
+MAX_PARALLEL_JOBS = 2
+
+
+def _configured_parallel_jobs() -> int:
+    raw = os.getenv("MONSTER_MAX_PARALLEL_JOBS", "1")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("MONSTER_MAX_PARALLEL_JOBS muss 1 oder 2 sein") from exc
+    if str(value) != raw.strip() or value not in (1, MAX_PARALLEL_JOBS):
+        raise ValueError("MONSTER_MAX_PARALLEL_JOBS muss 1 oder 2 sein")
+    return value
 
 Processor = Callable[[dict], Awaitable[str]]
 
@@ -65,8 +77,16 @@ class Worker:
         self,
         processor: Processor,
         worker_id: Optional[str] = None,
+        max_concurrent_jobs: Optional[int] = None,
     ):
         self.processor = processor
+        self.max_concurrent_jobs = (
+            _configured_parallel_jobs()
+            if max_concurrent_jobs is None else max_concurrent_jobs
+        )
+        if (type(self.max_concurrent_jobs) is not int
+                or self.max_concurrent_jobs not in (1, MAX_PARALLEL_JOBS)):
+            raise ValueError("max_concurrent_jobs muss 1 oder 2 sein")
         self.worker_id = (
             worker_id
             or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -75,6 +95,7 @@ class Worker:
         self.current_job: Optional[str] = None
         self._stop_event = asyncio.Event()
         self._active_task: Optional[asyncio.Task] = None
+        self._active_tasks: set[asyncio.Task] = set()
 
     async def start(self) -> None:
         if self.running:
@@ -84,38 +105,70 @@ class Worker:
         database.initialize()
         self.running = True
         self._stop_event.clear()
+        self._active_tasks.clear()
 
-        logger.info("Worker gestartet: %s", self.worker_id)
+        logger.info(
+            "Worker gestartet: %s (max. %s parallele Jobs)",
+            self.worker_id,
+            self.max_concurrent_jobs,
+        )
 
         try:
             while not self._stop_event.is_set():
+                # Reap finished processors before admitting another job.
+                finished = {task for task in self._active_tasks if task.done()}
+                if finished:
+                    await asyncio.gather(*finished, return_exceptions=True)
+                    self._active_tasks.difference_update(finished)
+
                 try:
                     database.recover_stale_jobs(STALE_TIMEOUT)
-                    job = database.claim_next_job(self.worker_id)
-
-                    if job is None:
-                        await self._sleep(IDLE_INTERVAL)
-                        continue
-
-                    self.current_job = job["id"]
-                    self._active_task = asyncio.create_task(
-                        self._process_job(job)
-                    )
-
-                    await self._active_task
-
+                    while (
+                        not self._stop_event.is_set()
+                        and len(self._active_tasks) < self.max_concurrent_jobs
+                    ):
+                        job = database.claim_next_job(self.worker_id)
+                        if job is None:
+                            break
+                        task = asyncio.create_task(
+                            self._process_job(job),
+                            name=f"monster-render-{job['id']}",
+                        )
+                        self._active_tasks.add(task)
+                        self.current_job = job["id"]
                 except asyncio.CancelledError:
                     raise
-
                 except Exception:
                     logger.exception("Worker-Hauptschleife fehlgeschlagen")
+
+                if self._stop_event.is_set():
+                    break
+
+                if self._active_tasks:
+                    stop_waiter = asyncio.create_task(self._stop_event.wait())
+                    try:
+                        await asyncio.wait(
+                            {*self._active_tasks, stop_waiter},
+                            timeout=IDLE_INTERVAL,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                    finally:
+                        if not stop_waiter.done():
+                            stop_waiter.cancel()
+                        await asyncio.gather(stop_waiter, return_exceptions=True)
+                else:
                     await self._sleep(IDLE_INTERVAL)
 
-                finally:
-                    self._active_task = None
-                    self.current_job = None
-
         finally:
+            # Shutdown cancels every admitted job, not just the most recent one.
+            active = tuple(self._active_tasks)
+            for task in active:
+                task.cancel()
+            if active:
+                await asyncio.gather(*active, return_exceptions=True)
+            self._active_tasks.clear()
+            self.current_job = None
+            self._active_task = None
             self.running = False
             logger.info("Worker beendet: %s", self.worker_id)
 
