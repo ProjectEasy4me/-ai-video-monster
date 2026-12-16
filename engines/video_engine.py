@@ -339,9 +339,9 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
                     raise ValueError("boolean stream start time")
                 start_time = float(raw_start_time)
             except (OverflowError, TypeError, ValueError) as exc:
-                raise RuntimeError("FFprobe-Streamstartzeit ist ungültig") from exc
+                raise RuntimeError("Ungültige FFprobe-Startzeit") from exc
             if not math.isfinite(start_time):
-                raise RuntimeError("FFprobe-Streamstartzeit ist ungültig")
+                raise RuntimeError("Ungültige FFprobe-Startzeit")
         if stream.get("codec_type") == "video" and "pix_fmt" in stream:
             if not isinstance(stream["pix_fmt"], str) or not stream["pix_fmt"]:
                 raise RuntimeError("FFprobe-Video-Pixelformat ist ungültig")
@@ -433,9 +433,9 @@ def _stream_start_seconds(
                 raise ValueError("boolean stream start time")
             value = float(raw_start)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise RuntimeError("FFprobe-Streamstartzeit ist ungültig") from exc
+            raise RuntimeError("Ungültige FFprobe-Startzeit") from exc
         if not math.isfinite(value):
-            raise RuntimeError("FFprobe-Streamstartzeit ist ungültig")
+            raise RuntimeError("Ungültige FFprobe-Startzeit")
         return value
 
     raw_pts = stream.get("start_pts")
@@ -444,7 +444,7 @@ def _stream_start_seconds(
         return default
     if (isinstance(raw_pts, bool) or raw_pts is None
             or isinstance(raw_time_base, bool) or raw_time_base is None):
-        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist unvollständig")
+        raise RuntimeError("FFprobe-Startzeit oder Timebase ist unvollständig")
     try:
         if type(raw_pts) is int:
             ticks = raw_pts
@@ -454,9 +454,9 @@ def _stream_start_seconds(
             raise ValueError("invalid start PTS")
         value = float(ticks * Fraction(str(raw_time_base)))
     except (TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
-        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist ungültig") from exc
+        raise RuntimeError("FFprobe-Startzeit oder Timebase ist ungültig") from exc
     if not math.isfinite(value):
-        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist ungültig")
+        raise RuntimeError("FFprobe-Startzeit oder Timebase ist ungültig")
     return value
 
 
