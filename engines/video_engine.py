@@ -339,9 +339,9 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
                     raise ValueError("boolean stream start time")
                 start_time = float(raw_start_time)
             except (OverflowError, TypeError, ValueError) as exc:
-                raise RuntimeError("Ungültige FFprobe-Startzeit") from exc
+                raise RuntimeError("Ungültige FFprobe-Startzeit (Streamstartzeit)") from exc
             if not math.isfinite(start_time):
-                raise RuntimeError("Ungültige FFprobe-Startzeit")
+                raise RuntimeError("Ungültige FFprobe-Startzeit (Streamstartzeit)")
         if stream.get("codec_type") == "video" and "pix_fmt" in stream:
             if not isinstance(stream["pix_fmt"], str) or not stream["pix_fmt"]:
                 raise RuntimeError("FFprobe-Video-Pixelformat ist ungültig")
@@ -433,9 +433,9 @@ def _stream_start_seconds(
                 raise ValueError("boolean stream start time")
             value = float(raw_start)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise RuntimeError("Ungültige FFprobe-Startzeit") from exc
+            raise RuntimeError("Ungültige FFprobe-Startzeit (Streamstartzeit)") from exc
         if not math.isfinite(value):
-            raise RuntimeError("Ungültige FFprobe-Startzeit")
+            raise RuntimeError("Ungültige FFprobe-Startzeit (Streamstartzeit)")
         return value
 
     raw_pts = stream.get("start_pts")
