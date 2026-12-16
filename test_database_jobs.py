@@ -6,6 +6,58 @@ from pathlib import Path
 from engines import database
 
 
+
+class DatabaseConnectionLifecycleAndWalTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "wal-lifecycle.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_context_managed_read_connection_is_closed(self):
+        connection = database._connect()
+        with connection as db:
+            db.execute("SELECT 1").fetchone()
+        with self.assertRaisesRegex(Exception, "closed"):
+            connection.execute("SELECT 1")
+
+    def test_wal_reader_does_not_block_writer_commit(self):
+        job_id = database.create_job(1001, "WAL snapshot")
+        reader = database._connect()
+        writer = database._connect()
+        try:
+            reader.execute("BEGIN")
+            self.assertEqual(
+                reader.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()["status"],
+                "queued",
+            )
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE jobs SET prompt=? WHERE id=?", ("committed in WAL", job_id))
+            writer.commit()
+            self.assertEqual(
+                reader.execute("SELECT prompt FROM jobs WHERE id=?", (job_id,)).fetchone()["prompt"],
+                "WAL snapshot",
+            )
+            reader.commit()
+            self.assertEqual(database.get_job(job_id)["prompt"], "committed in WAL")
+        finally:
+            if reader.in_transaction:
+                reader.rollback()
+            if writer.in_transaction:
+                writer.rollback()
+            reader.close()
+            writer.close()
+
+    def test_initialize_persists_wal_journal_mode(self):
+        with database._connect() as connection:
+            mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+        self.assertEqual(str(mode).lower(), "wal")
+
+
 class CancelJobTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH
