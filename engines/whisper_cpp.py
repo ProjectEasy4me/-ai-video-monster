@@ -21,6 +21,7 @@ MAX_JSON_SEGMENTS = 10_000
 MAX_JSON_ENTRIES = 100_000
 MAX_JSON_NESTING_DEPTH = 128
 MAX_INFERENCE_CHUNKS = 600
+MAX_WORD_CUES = 500
 
 
 class _DuplicateJSONKeyError(ValueError):
@@ -284,7 +285,9 @@ def _validate_pcm_chunk(path: str | Path, expected_seconds: float) -> float:
 
 
 def _validate_chunk_word_bounds(words: tuple[RecognizedWord, ...], duration_seconds: float) -> None:
-    """Reject timestamps that escape the FFmpeg window before global offsetting."""
+    """Reject unbounded or malformed cue sequences before global offsetting."""
+    if not isinstance(words, (tuple, list)) or len(words) > MAX_WORD_CUES:
+        raise ValueError(f"whisper.cpp-Chunk überschreitet das Limit von {MAX_WORD_CUES} Wort-Cues.")
     if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float)):
         raise ValueError("Ungültige Whisper-Chunk-Laufzeit für Zeitmarkenprüfung.")
     try:
@@ -828,8 +831,8 @@ async def transcribe_whisper_cpp(
                         merged_window_indices[duplicate_idx] = index
             window_audio.unlink(missing_ok=True)
             json_path.unlink(missing_ok=True)
-            if len(merged) > 500:
-                raise ValueError("whisper.cpp-Ausgabe überschreitet 500 Wort-Cues.")
+            if len(merged) > MAX_WORD_CUES:
+                raise ValueError(f"whisper.cpp-Ausgabe überschreitet {MAX_WORD_CUES} Wort-Cues.")
         merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
         if not merged:
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
