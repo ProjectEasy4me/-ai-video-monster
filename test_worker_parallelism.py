@@ -61,6 +61,47 @@ class WorkerParallelAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(database.get_job(job_id)["status"] == "queued"
                             for job_id in started))
 
+
+    async def test_current_job_tracks_remaining_task_after_newer_job_finishes(self):
+        ids = self.create_jobs(2)
+        first_started = asyncio.Event()
+        second_finished = asyncio.Event()
+        release_first = asyncio.Event()
+
+        async def processor(job):
+            output = Path(self.temp.name) / f"{job['id']}.mp4"
+            output.write_bytes(b"test-output" * 200)
+            if job["id"] == ids[0]:
+                first_started.set()
+                await release_first.wait()
+            else:
+                second_finished.set()
+            return str(output)
+
+        worker = Worker(processor, "STATUS_TEST", max_concurrent_jobs=2)
+        task = asyncio.create_task(worker.start())
+        try:
+            await asyncio.wait_for(first_started.wait(), timeout=3)
+            await asyncio.wait_for(second_finished.wait(), timeout=3)
+            for _ in range(100):
+                if (database.get_job(ids[1])["status"] == "completed"
+                        and worker.current_job == ids[0]):
+                    break
+                await asyncio.sleep(0.01)
+            self.assertEqual(database.get_job(ids[1])["status"], "completed")
+            self.assertEqual(worker.current_job, ids[0])
+            self.assertIsNotNone(worker._active_task)
+            self.assertFalse(worker._active_task.done())
+        finally:
+            release_first.set()
+            worker.stop()
+            await asyncio.wait_for(task, timeout=5)
+
+        self.assertIsNone(worker.current_job)
+        self.assertIsNone(worker._active_task)
+        self.assertFalse(worker._active_tasks)
+        self.assertFalse(worker._active_job_ids)
+
     async def test_default_worker_remains_single_job(self):
         with patch.dict("os.environ", {}, clear=True):
             worker = Worker(lambda _job: asyncio.sleep(0), "DEFAULT_TEST")

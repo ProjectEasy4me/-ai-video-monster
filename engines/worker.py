@@ -96,6 +96,17 @@ class Worker:
         self._stop_event = asyncio.Event()
         self._active_task: Optional[asyncio.Task] = None
         self._active_tasks: set[asyncio.Task] = set()
+        self._active_job_ids: dict[asyncio.Task, str] = {}
+
+    def _refresh_active_job(self) -> None:
+        """Keep legacy single-job status fields aligned with live parallel work."""
+        for task, job_id in self._active_job_ids.items():
+            if task in self._active_tasks and not task.done():
+                self._active_task = task
+                self.current_job = job_id
+                return
+        self._active_task = None
+        self.current_job = None
 
     async def start(self) -> None:
         if self.running:
@@ -106,6 +117,8 @@ class Worker:
         self.running = True
         self._stop_event.clear()
         self._active_tasks.clear()
+        self._active_job_ids.clear()
+        self._refresh_active_job()
 
         logger.info(
             "Worker gestartet: %s (max. %s parallele Jobs)",
@@ -120,6 +133,9 @@ class Worker:
                 if finished:
                     await asyncio.gather(*finished, return_exceptions=True)
                     self._active_tasks.difference_update(finished)
+                    for completed in finished:
+                        self._active_job_ids.pop(completed, None)
+                    self._refresh_active_job()
 
                 try:
                     database.recover_stale_jobs(STALE_TIMEOUT)
@@ -135,7 +151,8 @@ class Worker:
                             name=f"monster-render-{job['id']}",
                         )
                         self._active_tasks.add(task)
-                        self.current_job = job["id"]
+                        self._active_job_ids[task] = job["id"]
+                        self._refresh_active_job()
                 except asyncio.CancelledError:
                     raise
                 except Exception:
@@ -167,8 +184,8 @@ class Worker:
             if active:
                 await asyncio.gather(*active, return_exceptions=True)
             self._active_tasks.clear()
-            self.current_job = None
-            self._active_task = None
+            self._active_job_ids.clear()
+            self._refresh_active_job()
             self.running = False
             logger.info("Worker beendet: %s", self.worker_id)
 
