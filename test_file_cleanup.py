@@ -354,6 +354,40 @@ class StaleRenderArtifactCleanupTests(unittest.TestCase):
                     cleanup_stale_render_artifacts(directory, now=now)
 
 
+    def test_refuses_symlinked_render_artifact_root(self):
+        from engines.file_cleanup import cleanup_stale_render_artifacts
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            real_root = base / "real-output"
+            real_root.mkdir()
+            stale = real_root / ("render." + "f" * 32 + ".processing.mp4")
+            stale.write_bytes(b"keep")
+            os.utime(stale, (1, 1))
+            linked_root = base / "linked-output"
+            try:
+                linked_root.symlink_to(real_root, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks are not supported")
+
+            self.assertEqual(
+                cleanup_stale_render_artifacts(
+                    linked_root, max_age_seconds=1, now=1000
+                ),
+                0,
+            )
+            self.assertTrue(stale.exists())
+
+    def test_rejects_extreme_integer_render_cleanup_clock(self):
+        from engines.file_cleanup import cleanup_stale_render_artifacts
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "Zeitstempel"):
+                cleanup_stale_render_artifacts(
+                    directory, max_age_seconds=10, now=10 ** 1000
+                )
+
+
 
 class StaleDeliveryArtifactCleanupTests(unittest.TestCase):
     def test_removes_only_old_uuid_delivery_copies_and_preserves_active_source(self):
