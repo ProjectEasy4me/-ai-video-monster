@@ -57,5 +57,74 @@ class TikTokNumericValidationRegressionTests(unittest.TestCase):
         )
 
 
+
+class TikTokExportNumericOverflowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+        self.temp = tempfile.TemporaryDirectory()
+        self.addAsyncCleanup(self._cleanup)
+        self.source = Path(self.temp.name) / "source.mp4"
+        self.source.write_bytes(b"fixture")
+
+    async def _cleanup(self) -> None:
+        self.temp.cleanup()
+
+    def _plan(self, **overrides: object) -> dict[str, object]:
+        plan: dict[str, object] = {
+            "format": "9:16", "resolution": "720x1280", "fps": 30,
+            "target_duration_seconds": 5.0, "transition_seconds": 0.0,
+            "selections": [{
+                "scene": 1, "source_start_seconds": 0.0,
+                "source_end_seconds": 5.0, "duration_seconds": 5.0,
+                "timeline_start_seconds": 0.0, "timeline_end_seconds": 5.0,
+            }],
+        }
+        plan.update(overrides)
+        return plan
+
+    async def test_huge_transition_is_value_error_before_probe(self) -> None:
+        from unittest.mock import patch, AsyncMock
+        from engines.scene_analysis import export_tiktok_video
+        with patch("engines.scene_analysis.probe_video", new=AsyncMock()) as probe:
+            with self.assertRaises(ValueError):
+                await export_tiktok_video(
+                    self.source, self._plan(transition_seconds=10**1000),
+                    self.source.parent / "out.mp4",
+                )
+            probe.assert_not_awaited()
+
+    async def test_huge_selection_timestamp_is_value_error(self) -> None:
+        from unittest.mock import patch, AsyncMock
+        from engines.scene_analysis import export_tiktok_video
+        metadata = {
+            "format": {"duration": "5"},
+            "streams": [{"codec_type": "video", "disposition": {"attached_pic": 0}}],
+        }
+        plan = self._plan()
+        plan["selections"] = [{
+            "scene": 1, "source_start_seconds": 0,
+            "source_end_seconds": 10**1000, "duration_seconds": 5,
+            "timeline_start_seconds": 0, "timeline_end_seconds": 5,
+        }]
+        with patch("engines.scene_analysis.probe_video", new=AsyncMock(return_value=metadata)):
+            with self.assertRaises(ValueError):
+                await export_tiktok_video(self.source, plan, self.source.parent / "out.mp4")
+
+    async def test_huge_target_duration_is_value_error(self) -> None:
+        from unittest.mock import patch, AsyncMock
+        from engines.scene_analysis import export_tiktok_video
+        metadata = {
+            "format": {"duration": "5"},
+            "streams": [{"codec_type": "video", "disposition": {"attached_pic": 0}}],
+        }
+        with patch("engines.scene_analysis.probe_video", new=AsyncMock(return_value=metadata)):
+            with self.assertRaises(ValueError):
+                await export_tiktok_video(
+                    self.source, self._plan(target_duration_seconds=10**1000),
+                    self.source.parent / "out.mp4",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
