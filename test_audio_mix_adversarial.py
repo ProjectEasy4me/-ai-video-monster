@@ -30,7 +30,7 @@ class AdversarialAudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             meta=await probe_video(out); audio=[s for s in meta["streams"] if s.get("codec_type")=="audio"]
             self.assertEqual(len(audio),1); self.assertEqual(audio[0].get("channels"),2,"mix must be stereo for mono inputs")
             measured=await self.run_cmd("ffmpeg","-nostdin","-hide_banner","-nostats","-i",str(out),"-vn","-af","volumedetect","-f","null","-")
-            match=re.search(r"max_volume:\\s*(-?[0-9.]+) dB",measured)
+            match=re.search(r"max_volume:\s*(-?[0-9.]+) dB",measured)
             self.assertIsNotNone(match,measured[-1500:]); self.assertLessEqual(float(match.group(1)),-.1)
 
     async def test_loudness_normalization_reduces_large_source_level_difference(self):
@@ -42,7 +42,7 @@ class AdversarialAudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             values=[]
             for start,end in ((.8,3.2),(4.8,7.2)):
                 report=await self.run_cmd("ffmpeg","-nostdin","-hide_banner","-nostats","-i",str(out),"-vn","-af",f"atrim=start={start}:end={end},volumedetect","-f","null","-")
-                m=re.search(r"mean_volume:\\s*(-?[0-9.]+) dB",report); self.assertIsNotNone(m,report[-1000:]); values.append(float(m.group(1)))
+                m=re.search(r"mean_volume:\s*(-?[0-9.]+) dB",report); self.assertIsNotNone(m,report[-1000:]); values.append(float(m.group(1)))
             self.assertLess(abs(values[0]-values[1]),3.0)
 
     async def test_empty_and_corrupt_audio_segments_fail_without_publishing(self):
