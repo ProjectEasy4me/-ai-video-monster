@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler, ProxyHandler
 from urllib.error import HTTPError, URLError
 import socket
 import http.client
