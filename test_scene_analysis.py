@@ -215,6 +215,7 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
                                              "saturation": 50.0, "motion": 10.0}]),
             ) as visual:
                 result = await scene_analysis.analyze_scenes(source, threshold=0.4)
+            self.assertIn("-nostdin", run.await_args.args[0])
             self.assertEqual(result, {
                 "duration_seconds": 12.5,
                 "threshold": 0.4,
@@ -257,6 +258,14 @@ class SceneAnalysisTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(report["scene_changes_seconds"], [2.0])
             self.assertEqual(report["visual_samples"], [])
             self.assertEqual(report["visual_analysis"], "unavailable")
+
+    async def test_visual_metrics_disables_inherited_stdin(self):
+        with patch.object(
+            scene_analysis, "_run_scene_detection", new=AsyncMock(return_value="")
+        ) as run:
+            await scene_analysis._run_visual_metrics(Path("clip.mp4"), 8.0, 30.0)
+        command = run.await_args.args[0]
+        self.assertIn("-nostdin", command)
 
     async def test_rejects_multiple_active_video_streams_before_ffmpeg(self):
         with tempfile.TemporaryDirectory() as directory:
