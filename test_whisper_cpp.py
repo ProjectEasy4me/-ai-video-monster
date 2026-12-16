@@ -981,9 +981,14 @@ class WhisperNoCapturedStreamTests(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
 
         class Reader:
+            def __init__(self):
+                self.read_once = False
+
             async def read(self, size):
-                return b"ok"[:size] if not hasattr(self, "read_once") else b""
+                if self.read_once:
+                    return b""
                 self.read_once = True
+                return b"ok"[:size]
 
         class Child:
             stdout = None
