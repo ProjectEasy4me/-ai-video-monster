@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from telegram import InputMediaPhoto, Update
-from telegram.error import BadRequest, Forbidden, RetryAfter
+from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -93,45 +93,60 @@ TELEGRAM_GET_FILE_READ_TIMEOUT = 120
 
 
 async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
-    """Download to a private sibling and atomically publish only a complete file."""
-    telegram_file = await bot.get_file(
-        file_id,
-        connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
-        read_timeout=TELEGRAM_GET_FILE_READ_TIMEOUT,
-        pool_timeout=TELEGRAM_POOL_TIMEOUT,
-    )
+    """Retry transient transfers from byte zero and atomically publish a complete file."""
     destination = Path(target)
-    temporary = destination.with_name(
-        f".{destination.name}.{uuid.uuid4().hex}.download"
-    )
-    try:
-        await telegram_file.download_to_drive(
-            custom_path=str(temporary),
-            connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
-            read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
-            write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
-            pool_timeout=TELEGRAM_POOL_TIMEOUT,
+    for attempt in range(2):
+        temporary = destination.with_name(
+            f".{destination.name}.{uuid.uuid4().hex}.download"
         )
         try:
-            mode = temporary.lstat().st_mode
-        except OSError as exc:
-            raise RuntimeError("Telegram-Download wurde nicht vollständig angelegt") from exc
-        if not stat.S_ISREG(mode):
-            raise ValueError("Telegram-Download ist keine reguläre Datei")
-        # Same-directory fsync + replace means consumers never observe a
-        # partially-written destination, and a failed transfer preserves any
-        # previous destination entry.
-        durable_replace(temporary, destination)
-    except BaseException:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            logger.warning(
-                "Unvollständiger Telegram-Download konnte nicht entfernt werden: %s",
-                temporary,
-                exc_info=True,
+            telegram_file = await bot.get_file(
+                file_id,
+                connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
+                read_timeout=TELEGRAM_GET_FILE_READ_TIMEOUT,
+                pool_timeout=TELEGRAM_POOL_TIMEOUT,
             )
-        raise
+            await telegram_file.download_to_drive(
+                custom_path=str(temporary),
+                connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
+                read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
+                write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
+                pool_timeout=TELEGRAM_POOL_TIMEOUT,
+            )
+            try:
+                mode = temporary.lstat().st_mode
+            except OSError as exc:
+                raise RuntimeError("Telegram-Download wurde nicht vollständig angelegt") from exc
+            if not stat.S_ISREG(mode):
+                raise ValueError("Telegram-Download ist keine reguläre Datei")
+            # Retry from byte zero rather than appending to an uncertain partial
+            # stream; publish only after the complete sibling is durable.
+            durable_replace(temporary, destination)
+            return
+        except (NetworkError, ConnectionError, TimeoutError):
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Unvollständiger Telegram-Download konnte nicht entfernt werden: %s",
+                    temporary,
+                    exc_info=True,
+                )
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+                continue
+            raise
+        except BaseException:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Unvollständiger Telegram-Download konnte nicht entfernt werden: %s",
+                    temporary,
+                    exc_info=True,
+                )
+            raise
+
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
