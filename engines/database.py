@@ -597,6 +597,7 @@ def cancel_job(job_id: str, user_id: int) -> bool:
             UPDATE jobs
             SET status = 'cancelled',
                 worker_id = NULL,
+                worker_claim_id = NULL,
                 heartbeat_at = NULL,
                 updated_at = ?,
                 finished_at = ?
