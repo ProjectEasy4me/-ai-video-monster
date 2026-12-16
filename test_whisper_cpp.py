@@ -1105,6 +1105,22 @@ class WhisperBoundedJSONFileTests(unittest.TestCase):
                 _read_whisper_json_bounded(path)
 
 
+class WhisperLongTranscriptResourceTests(unittest.TestCase):
+    def test_total_cue_budget_exceeds_per_chunk_limit_but_stays_bounded(self):
+        from engines.whisper_cpp import (
+            MAX_TOTAL_WORD_CUES, MAX_WORD_CUES, _validate_total_word_cues,
+        )
+        self.assertGreater(MAX_TOTAL_WORD_CUES, MAX_WORD_CUES)
+        ordinary_long_transcript = [None] * (MAX_WORD_CUES + 1)
+        _validate_total_word_cues(ordinary_long_transcript)
+        with self.assertRaisesRegex(ValueError, "Gesamtausgabe"):
+            _validate_total_word_cues([None] * (MAX_TOTAL_WORD_CUES + 1))
+
+    def test_total_cue_budget_accepts_exact_limit(self):
+        from engines.whisper_cpp import MAX_TOTAL_WORD_CUES, _validate_total_word_cues
+        _validate_total_word_cues([None] * MAX_TOTAL_WORD_CUES)
+
+
 class WhisperChunkCueResourceBoundTests(unittest.TestCase):
     def test_chunk_bounds_reject_non_sequences_and_more_than_maximum_cues(self):
         from engines.whisper_cpp import MAX_WORD_CUES, _validate_chunk_word_bounds
