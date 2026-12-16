@@ -291,7 +291,11 @@ async def analyze_scenes(
     """Detect hard visual scene changes locally using FFmpeg's scene score."""
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
         raise ValueError("Der Szenen-Schwellenwert muss eine Zahl sein.")
-    if not math.isfinite(threshold) or not 0.05 <= threshold <= 0.95:
+    try:
+        threshold_value = float(threshold)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Der Szenen-Schwellenwert muss zwischen 0.05 und 0.95 liegen.") from exc
+    if not math.isfinite(threshold_value) or not 0.05 <= threshold_value <= 0.95:
         raise ValueError("Der Szenen-Schwellenwert muss zwischen 0.05 und 0.95 liegen.")
     if type(max_scenes) is not int or not 1 <= max_scenes <= MAX_SCENES:
         raise ValueError(f"Die maximale Szenenzahl muss zwischen 1 und {MAX_SCENES} liegen.")
@@ -1264,11 +1268,15 @@ async def render_subtitle_preview(
         raise ValueError("Die Untertiteldatei darf höchstens 1 MiB groß sein.")
     if output_raw.is_symlink() or output_raw.suffix.lower() not in (".jpg", ".jpeg"):
         raise ValueError("Das Vorschaubild-Ziel muss eine reguläre JPEG-Datei sein.")
+    try:
+        timestamp_value = float(timestamp_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Der Vorschau-Zeitpunkt ist ungültig.") from exc
     if (
         isinstance(timestamp_seconds, bool)
         or not isinstance(timestamp_seconds, (int, float))
-        or not math.isfinite(float(timestamp_seconds))
-        or not 0 <= float(timestamp_seconds) <= MAX_ANALYSIS_DURATION
+        or not math.isfinite(timestamp_value)
+        or not 0 <= timestamp_value <= MAX_ANALYSIS_DURATION
     ):
         raise ValueError("Der Vorschau-Zeitpunkt ist ungültig.")
     if type(max_output_bytes) is not int or not 1024 <= max_output_bytes <= 8 * 1024 * 1024:
@@ -1608,14 +1616,16 @@ async def export_tiktok_video(
     width, height = (720, 1280) if plan["resolution"] == "720x1280" else (1080, 1920)
     video_bitrate = "5M" if width == 720 else "8M"
     transition_seconds = plan.get("transition_seconds", 0.18)
-    if (
-        isinstance(transition_seconds, bool)
-        or not isinstance(transition_seconds, (int, float))
-        or not math.isfinite(float(transition_seconds))
-        or not 0 <= float(transition_seconds) <= 0.18
-    ):
+    try:
+        transition_value = float(transition_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die TikTok-Übergangsdauer ist ungültig.") from exc
+    if (isinstance(transition_seconds, bool)
+            or not isinstance(transition_seconds, (int, float))
+            or not math.isfinite(transition_value)
+            or not 0 <= transition_value <= 0.18):
         raise ValueError("Die TikTok-Übergangsdauer ist ungültig.")
-    transition_seconds = float(transition_seconds)
+    transition_seconds = transition_value
     selections = plan.get("selections")
     if not isinstance(selections, list) or not 1 <= len(selections) <= MAX_TIKTOK_PLAN_SCENES:
         raise ValueError("Der Schnittplan muss 1 bis 10 Szenen enthalten.")
@@ -1661,7 +1671,10 @@ async def export_tiktok_video(
         )
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
             raise ValueError("Der TikTok-Schnittplan enthält ungültige Zeitwerte.")
-        start, end, duration, timeline_start, timeline_end = map(float, values)
+        try:
+            start, end, duration, timeline_start, timeline_end = map(float, values)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Der TikTok-Schnittplan enthält ungültige Zeitwerte.") from exc
         if not all(math.isfinite(value) for value in (start, end, duration, timeline_start, timeline_end)):
             raise ValueError("Der TikTok-Schnittplan enthält nicht endliche Zeitwerte.")
         if (
@@ -1681,11 +1694,15 @@ async def export_tiktok_video(
         expected_timeline_start = timeline_end
 
     plan_duration = plan.get("target_duration_seconds")
+    try:
+        plan_duration_value = float(plan_duration)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die geplante TikTok-Gesamtdauer ist ungültig.") from exc
     if (
         isinstance(plan_duration, bool)
         or not isinstance(plan_duration, (int, float))
-        or not math.isfinite(float(plan_duration))
-        or abs(float(plan_duration) - expected_timeline_start) > 0.05
+        or not math.isfinite(plan_duration_value)
+        or abs(plan_duration_value - expected_timeline_start) > 0.05
         or not 0 < expected_timeline_start <= 60
     ):
         raise ValueError("Die geplante TikTok-Gesamtdauer ist ungültig.")
