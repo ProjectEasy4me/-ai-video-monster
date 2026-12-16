@@ -805,6 +805,22 @@ class StagedUploadLeaseTests(unittest.TestCase):
         # maintenance loop; process-local Telegram user_data is not involved.
         self.assertIn(str(self.video.resolve()), database.active_input_paths())
 
+    def test_second_instance_cleanup_preserves_old_staged_upload(self):
+        import os
+        from engines.file_cleanup import cleanup_stale_uploads
+
+        database.register_staged_upload(1234, self.video)
+        os.utime(self.video, (100, 100))
+        # Simulate another bot instance running retention against the shared DB.
+        removed = cleanup_stale_uploads(
+            self.video.parent,
+            max_age_seconds=100,
+            now=1000,
+            protected_paths=database.active_input_paths(),
+        )
+        self.assertEqual(removed, 0)
+        self.assertTrue(self.video.exists())
+
     def test_job_creation_consumes_stage_lease_atomically(self):
         database.register_staged_upload(1234, self.video)
         job_id = database.create_job(
