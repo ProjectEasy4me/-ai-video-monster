@@ -1032,11 +1032,13 @@ async def render_video(
                             )
                     audio_duration = _stream_duration_seconds(audio_stream)
                     if audio_duration is None:
-                        # Older short-render test fixtures and some containers
-                        # omit per-stream duration metadata. For long renders,
-                        # however, container duration alone cannot prove A/V sync.
-                        if rendered_duration >= 60.0:
+                        has_duration_metadata = any(
+                            key in audio_stream for key in ("duration", "duration_ts", "time_base")
+                        )
+                        if has_duration_metadata or rendered_duration >= 60.0:
                             raise RuntimeError("Audio-Ausgabespur enthält keine prüfbare Dauer")
+                        # Short legacy containers may omit all per-stream
+                        # timing fields; malformed fields must never be ignored.
                         continue
                     if abs(audio_duration - rendered_duration) > stream_duration_tolerance:
                         raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
@@ -1047,11 +1049,13 @@ async def render_video(
                 for video_stream in video_streams:
                     video_duration = _stream_duration_seconds(video_stream)
                     if video_duration is None:
-                        # Enforce per-stream timing metadata for long renders,
-                        # where a plausible container duration can hide seconds
-                        # of truncated video or A/V drift.
-                        if rendered_duration >= 60.0:
+                        has_duration_metadata = any(
+                            key in video_stream for key in ("duration", "duration_ts", "time_base")
+                        )
+                        if has_duration_metadata or rendered_duration >= 60.0:
                             raise RuntimeError("Video-Ausgabespur enthält keine prüfbare Dauer")
+                        # Short legacy containers may omit all per-stream
+                        # timing fields; malformed fields must never be ignored.
                         continue
                     if abs(video_duration - rendered_duration) > stream_duration_tolerance:
                         raise RuntimeError("Video-/Container-Dauer der Ausgabe weicht zu stark ab")
