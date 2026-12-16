@@ -142,6 +142,13 @@ class DatabaseConnectionLifecycleAndWalTests(unittest.TestCase):
             with self.assertRaises(database.DatabaseError):
                 database.wal_checkpoint("PASSIVE")
 
+    def test_wal_checkpoint_rejects_non_integer_busy_sentinel(self):
+        with patch("engines.database._connect") as connect:
+            connection = connect.return_value.__enter__.return_value
+            connection.execute.return_value.fetchone.return_value = (1, -1.0, -1)
+            with self.assertRaises(database.DatabaseError):
+                database.wal_checkpoint("PASSIVE")
+
     def test_wal_checkpoint_rejects_untrusted_modes(self):
         for mode in ("", "DELETE", "PASSIVE); DROP TABLE jobs;--", None, 1):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
