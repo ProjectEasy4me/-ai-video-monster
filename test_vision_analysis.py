@@ -1742,6 +1742,32 @@ class VisionInferenceMemoryAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(finished.is_set())
 
 
+    async def test_inference_exception_releases_session_slot_for_next_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.onnx"
+            model.write_bytes(b"fixture")
+            calls = 0
+            def inference(*_args):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise RuntimeError("synthetic ONNX kernel failure")
+                return []
+            with patch.dict(os.environ, {"MONSTER_VISION_MODEL": str(model)}), patch(
+                "engines.vision_analysis._extract_frames", new=AsyncMock(return_value=b"frames")
+            ), patch(
+                "engines.vision_analysis._load_session",
+                side_effect=[(object(), "input", "output"), (object(), "input", "output")],
+            ), patch("engines.vision_analysis._infer_frames", side_effect=inference):
+                with self.assertRaisesRegex(RuntimeError, "synthetic ONNX kernel failure"):
+                    await vision_analysis.analyze_local_objects("unused.mp4", 4.0)
+                result = await asyncio.wait_for(
+                    vision_analysis.analyze_local_objects("unused.mp4", 4.0), timeout=2
+                )
+            self.assertEqual(calls, 2)
+            self.assertEqual(result["status"], "onnx_yolov8_coco")
+
+
 class VisionSparseSamplingIdentityGuardTests(unittest.TestCase):
     def test_tracker_does_not_reuse_identity_after_prediction_horizon(self):
         first = {"label": "car", "confidence": 0.9,
