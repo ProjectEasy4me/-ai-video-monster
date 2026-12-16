@@ -96,15 +96,15 @@ class WordAlignmentTests(unittest.TestCase):
 
     def test_normalization_caps_word_count_at_500(self):
         from engines.speech_alignment import normalize_word_timestamps
-        words = [RecognizedWord(f"w{i}", i * 0.2, i * 0.2 + 0.1) for i in range(501)]
-        with self.assertRaisesRegex(ValueError, "500 Wörter"):
+        words = [RecognizedWord(f"w{i}", i * 0.2, i * 0.2 + 0.1) for i in range(4001)]
+        with self.assertRaisesRegex(ValueError, "4.000 Wörter"):
             normalize_word_timestamps(words)
 
     def test_normalization_caps_raw_count_even_when_overlap_words_are_clipped(self):
         from engines.speech_alignment import normalize_word_timestamps
         words = [RecognizedWord("anchor", 0.0, 1.0)]
-        words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(500))
-        with self.assertRaisesRegex(ValueError, "500 Wörter"):
+        words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(4000))
+        with self.assertRaisesRegex(ValueError, "4.000 Wörter"):
             normalize_word_timestamps(words)
 
     def test_normalization_rejects_time_beyond_ffprobe_duration(self):
@@ -203,8 +203,8 @@ class WordAlignmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "bounded.vtt"
             words = [RecognizedWord("anchor", 0.0, 1.0)]
-            words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(500))
-            with self.assertRaisesRegex(ValueError, "500 Wörter"):
+            words.extend(RecognizedWord(f"clip{i}", 0.93, 0.94) for i in range(4000))
+            with self.assertRaisesRegex(ValueError, "4.000 Wörter"):
                 write_word_vtt(words, target)
             self.assertFalse(target.exists())
 
