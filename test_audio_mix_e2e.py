@@ -69,7 +69,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             source, output = root / "silent.mp4", root / "mixed.mp4"
             music, music_next, voice, sfx = root / "music.wav", root / "music-next.wav", root / "voice.wav", root / "sfx.wav"
-            await self._make_silent_video(source, 6, audio_frequency=330)
+            await self._make_silent_video(source, 6, audio_frequency=220)
             await self._tone(music, 440, 6)
             await self._tone(music_next, 660, 3.2)
             await self._tone(voice, 1000, 1.2)
@@ -111,7 +111,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             music_before = await self._measure_band(output, 440, 0.7, 1.7)
             music_during = await self._measure_band(output, 440, 2.3, 2.9)
             music_ending = await self._measure_band(output, 440, 5.55, 5.75)
-            source_audio = await self._measure_band(output, 330, 0.7, 1.7)
+            source_audio = await self._measure_band(output, 220, 0.7, 1.7)
             next_music_early = await self._measure_band(output, 660, 2.95, 3.10)
             next_music_late = await self._measure_band(output, 660, 3.45, 3.65)
             voice_during = await self._measure_band(output, 1000, 2.3, 2.9)
