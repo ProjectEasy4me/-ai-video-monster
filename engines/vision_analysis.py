@@ -679,6 +679,7 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
     cuts=[] if scene_changes is None else scene_changes
     if not isinstance(samples,list) or len(samples)>MAX_FRAMES or not isinstance(cuts,list) or len(cuts)>100: raise ValueError('Szenenübergangsanalyse überschreitet das Limit.')
     previous=-1.0
+    checked_cuts=[]
     for cut in cuts:
         if isinstance(cut,bool) or not isinstance(cut,(int,float)):
             raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
@@ -688,6 +689,7 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
             raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.') from exc
         if not math.isfinite(numeric_cut) or numeric_cut<0 or numeric_cut<=previous:
             raise ValueError('Szenenwechsel müssen endlich und aufsteigend sein.')
+        checked_cuts.append(numeric_cut)
         previous=numeric_cut
     if any(not isinstance(sample,dict) for sample in samples):
         raise ValueError('Szenen-Samples müssen Objekte sein.')
@@ -708,9 +710,14 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
     ordered=[sample for _timestamp,sample in ordered]
     if any(y<=x for x,y in zip(times,times[1:])):
         raise ValueError('Szenen-Samplezeiten müssen endlich und eindeutig sein.')
+    if checked_cuts and times:
+        if checked_cuts[0] <= times[0] or checked_cuts[-1] > times[-1]:
+            raise ValueError('Szenenwechsel müssen innerhalb der abgedeckten Bildzeitstempel liegen.')
     reports=[]
-    for cut in cuts:
-        ls=[s for s in ordered if s["timestamp_seconds"]<cut]; rs=[s for s in ordered if s["timestamp_seconds"]>=cut]; suggestions=[]
+    for cut in checked_cuts:
+        ls=[sample for sample_time,sample in zip(times,ordered) if sample_time<cut]
+        rs=[sample for sample_time,sample in zip(times,ordered) if sample_time>=cut]
+        suggestions=[]
         if ls and rs:
             raw_left=ls[-1].get("detections",[])
             raw_right=rs[0].get("detections",[])
@@ -783,9 +790,20 @@ def _scene_transition_candidates(samples: list[dict[str, Any]], scene_changes: l
                     dist=math.hypot(ax-bx,ay-by); ratio=min(aa,ba)/max(aa,ba) if aa>0 and ba>0 else 0
                     score=0.45*_iou({"box":ab},{"box":bb})+0.35*max(0,1-dist/math.sqrt(2))+0.20*ratio
                     if dist<=0.22 and ratio>=0.35 and score>=0.55: pairs.append((score,i,j,old,new))
-            pairs.sort(key=lambda p:p[0],reverse=True); used_i=set(); used_j=set()
+            pairs.sort(key=lambda p:p[0],reverse=True)
+            # Precompute each endpoint's top-two alternatives once. Re-scanning
+            # every candidate pair for every edge made ambiguity checks cubic
+            # in dense scenes and repeated for every cut.
+            scores_by_left: dict[int, list[float]] = {}
+            scores_by_right: dict[int, list[float]] = {}
+            for score,i,j,_old,_new in pairs:
+                scores_by_left.setdefault(i,[]).append(score)
+                scores_by_right.setdefault(j,[]).append(score)
+            for values in (*scores_by_left.values(), *scores_by_right.values()):
+                values.sort(reverse=True)
+            used_i=set(); used_j=set()
             for score,i,j,old,new in pairs:
-                si=[p[0] for p in pairs if p[1]==i]; sj=[p[0] for p in pairs if p[2]==j]
+                si=scores_by_left[i]; sj=scores_by_right[j]
                 if i in used_i or j in used_j or (len(si)>1 and si[0]-si[1]<0.08) or (len(sj)>1 and sj[0]-sj[1]<0.08): continue
                 used_i.add(i); used_j.add(j)
                 suggestions.append({"previous_track_id":old["track_id"],"next_track_id":new["track_id"],"label":str(old["label"])[:32],"visual_similarity":round(score,3),"decision":"candidate_only_not_identity"})
