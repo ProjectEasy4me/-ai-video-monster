@@ -1,5 +1,8 @@
 import asyncio
 import unittest
+from unittest.mock import patch
+
+from engines.video_engine import _run
 
 from engines.ffmpeg_resources import ffmpeg_process_slot
 
@@ -26,6 +29,42 @@ class FfmpegProcessAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(peak, 1)
         self.assertEqual(active, 0)
         self.assertTrue(all_entered.is_set())
+
+    async def test_video_engine_run_uses_the_shared_slot_until_child_exit(self):
+        active = 0
+        peak = 0
+
+        class Reader:
+            async def read(self, _size):
+                return b""
+
+        class Child:
+            stdout = Reader()
+            stderr = Reader()
+            returncode = None
+
+            async def wait(self):
+                nonlocal active
+                await asyncio.sleep(0.02)
+                self.returncode = 0
+                active -= 1
+                return 0
+
+        async def spawn(*_args, **_kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            return Child()
+
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=spawn):
+            results = await asyncio.gather(
+                _run(["ffmpeg", "-version"]),
+                _run(["ffprobe", "-version"]),
+                _run(["ffmpeg", "-version"]),
+            )
+        self.assertEqual(results, ["", "", ""])
+        self.assertEqual(peak, 1)
+        self.assertEqual(active, 0)
 
     async def test_cancellation_releases_the_media_slot(self):
         entered = asyncio.Event()
