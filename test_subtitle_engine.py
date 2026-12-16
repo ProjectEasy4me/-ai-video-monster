@@ -238,5 +238,25 @@ class ASSTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
 
 
+    def test_remaps_three_successive_crossfade_overlaps_without_losing_cues(self):
+        source_srt = (
+            "1\\n00:00:03,500 --> 00:00:04,000\\nClip one\\n\\n"
+            "2\\n00:00:10,000 --> 00:00:10,500\\nClip two start\\n\\n"
+            "3\\n00:00:13,900 --> 00:00:14,000\\nClip two end\\n\\n"
+            "4\\n00:00:20,000 --> 00:00:20,100\\nClip three\\n"
+        )
+        selections = [
+            {"source_start_seconds": 0.0, "source_end_seconds": 4.0},
+            {"source_start_seconds": 10.0, "source_end_seconds": 14.0},
+            {"source_start_seconds": 20.0, "source_end_seconds": 22.0},
+        ]
+        cues = parse_srt(remap_srt_to_timeline(source_srt, selections, 0.18))
+        self.assertEqual(
+            [cue.text for cue in cues],
+            ["Clip one", "Clip two start", "Clip two end", "Clip three"],
+        )
+        self.assertTrue(all(left.end_ms <= right.start_ms for left, right in zip(cues, cues[1:])))
+
+
 if __name__ == "__main__":
     unittest.main()
