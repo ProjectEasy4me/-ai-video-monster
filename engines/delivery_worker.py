@@ -586,6 +586,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                         str(compressed),
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
+                        start_new_session=(os.name == "posix"),
                     )
                 except OSError as exc:
                     raise PermanentDeliveryError(
