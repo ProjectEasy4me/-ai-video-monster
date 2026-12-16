@@ -1449,3 +1449,23 @@ class LeaseTimestampLockContentionTests(unittest.TestCase):
             lambda: database.heartbeat_job(job_id, "heartbeat-worker")
         )
         self.assertEqual(database.get_job(job_id)["heartbeat_at"], expected_time)
+
+
+class SQLiteConnectionSetupFailureTests(unittest.TestCase):
+    def test_failed_connection_pragma_closes_newly_opened_database_handle(self):
+        import sqlite3
+
+        class BrokenConnection:
+            row_factory = None
+            def __init__(self):
+                self.closed = False
+            def execute(self, _statement):
+                raise sqlite3.OperationalError("disk I/O error")
+            def close(self):
+                self.closed = True
+
+        connection = BrokenConnection()
+        with patch("engines.database.sqlite3.connect", return_value=connection):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "disk I/O error"):
+                database._connect()
+        self.assertTrue(connection.closed, "failed PRAGMA setup leaked its SQLite connection")
