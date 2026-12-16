@@ -49,9 +49,11 @@ class WorkerParallelAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
             self.assertEqual(len(started), 2)
             self.assertEqual(len(set(started)), 2)
-            self.assertNotIn(ids[2], started)
             self.assertTrue(all(database.get_job(job_id)["status"] == "processing"
                                 for job_id in started))
+            queued = {job_id for job_id in ids
+                      if database.get_job(job_id)["status"] == "queued"}
+            self.assertEqual(queued, set(ids) - set(started))
         finally:
             worker.stop()
             await asyncio.wait_for(task, timeout=5)
