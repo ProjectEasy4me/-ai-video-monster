@@ -2733,6 +2733,7 @@ class AudioVideoStartSyncTests(unittest.IsolatedAsyncioTestCase):
                         "width": 1080,
                         "height": 1920,
                         "avg_frame_rate": "30/1",
+                        "start_time": "0",
                         "duration": "600",
                     },
                     {"codec_type": "audio", "start_time": "5", "duration": "600"},
