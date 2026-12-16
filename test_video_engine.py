@@ -2610,6 +2610,13 @@ class StreamDurationMetadataTests(unittest.TestCase):
 
 
 class AudioVideoStartSyncTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.source = Path(self.temp_dir.name) / "input.mp4"
+        self.output = Path(self.temp_dir.name) / "output.mp4"
+        self.source.write_bytes(b"placeholder")
+
     def test_rejects_invalid_sync_tolerance_without_type_or_overflow_leaks(self):
         for value in (True, False, "0.25", None, float("nan"),
                       float("inf"), -0.01, 10 ** 1000):
