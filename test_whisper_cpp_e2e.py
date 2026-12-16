@@ -42,6 +42,26 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp.cleanup()
 
+    async def test_ffprobe_requests_attached_picture_disposition(self):
+        from engines import whisper_cpp
+        original_runner = whisper_cpp._run_native_media_process
+        observed = []
+
+        async def inspect_probe(command, **kwargs):
+            if Path(command[0]).name == "ffprobe":
+                entries = command[command.index("-show_entries") + 1]
+                observed.append(entries)
+                self.assertIn("stream_disposition=attached_pic", entries)
+            return await original_runner(command, **kwargs)
+
+        with patch("engines.whisper_cpp._run_native_media_process", side_effect=inspect_probe):
+            result = await transcribe_whisper_cpp(
+                self.video, self.model, language="en", executable=str(self.cli),
+                cpu_threads=1, timeout_seconds=30,
+            )
+        self.assertTrue(observed)
+        self.assertEqual([word.text for word in result.words], ["Hello", "world!"])
+
     async def test_real_ffmpeg_input_stub_cli_and_ffprobe_bounded_word_times(self):
         result = await transcribe_whisper_cpp(
             self.video, self.model, language="en", executable=str(self.cli),
