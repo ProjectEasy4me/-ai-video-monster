@@ -1510,12 +1510,17 @@ def _append_tiktok_audio_mix(
         labels_by_role[key].append(label)
 
     voice_bus = add_bus(labels_by_role["voice"], "voicebus") if labels_by_role["voice"] else None
+    voice_sidechain_bus = None
+    if voice_bus and labels_by_role["music_duck"]:
+        filters.append(f"[{voice_bus}]asplit=2[voice_mix][voice_sidechain]")
+        voice_bus = "voice_mix"
+        voice_sidechain_bus = "voice_sidechain"
     mix_inputs: list[str] = ["aout"] if source_audio else []
     if labels_by_role["music_duck"]:
         music_bus = add_bus(labels_by_role["music_duck"], "musicduckbus")
-        if voice_bus:
+        if voice_sidechain_bus:
             filters.append(
-                f"[{music_bus}][{voice_bus}]sidechaincompress="
+                f"[{music_bus}][{voice_sidechain_bus}]sidechaincompress="
                 "threshold=0.03:ratio=8:attack=20:release=350[duckedmusic]"
             )
             mix_inputs.append("duckedmusic")
