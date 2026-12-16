@@ -141,12 +141,12 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "-pix_fmt", "yuv420p", "-c:a", "aac", str(muxed)
         ], check=True, timeout=90)
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,subprocess,sys\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
-            "assert d > 2.5, 'expected audio to outlast video stream'\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' late','offsets':{'from':2500,'to':2800}}]}]}))\\n",
+            "#!/usr/bin/env python3\n"
+            "import json,pathlib,subprocess,sys\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\n"
+            "assert d > 2.5, 'expected audio to outlast video stream'\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' late','offsets':{'from':2500,'to':2800}}]}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         with self.assertRaisesRegex(ValueError, "Audiodauer|Video"):
@@ -165,13 +165,13 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             "-c:a", "aac", str(long_video)
         ], check=True, timeout=90)
         self.cli.write_text(
-            "#!/usr/bin/env python3\\n"
-            "import json,pathlib,sys,wave\\n"
-            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
-            "with wave.open(wav,'rb') as f: duration=f.getnframes()/f.getframerate()\\n"
-            "count=500 if duration>100 else 100\\n"
-            "tokens=[{'text':f' word{i:03d}','offsets':{'from':int((0.1+i*0.1)*1000),'to':int((0.15+i*0.1)*1000)}} for i in range(count)]\\n"
-            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':tokens}]}))\\n",
+            "#!/usr/bin/env python3\n"
+            "import json,pathlib,sys,wave\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\n"
+            "with wave.open(wav,'rb') as f: duration=f.getnframes()/f.getframerate()\n"
+            "count=500 if duration>100 else 100\n"
+            "tokens=[{'text':f' word{i:03d}','offsets':{'from':int((0.1+i*0.1)*1000),'to':int((0.15+i*0.1)*1000)}} for i in range(count)]\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':tokens}]}))\n",
             encoding="utf-8")
         self.cli.chmod(0o755)
         result = await transcribe_whisper_cpp(
