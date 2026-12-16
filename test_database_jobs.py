@@ -1576,6 +1576,52 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
         self.assertEqual([row["version"] for row in rows], [4])
 
 
+class DeliveryLeaseAttemptFencingTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "delivery-fencing.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_late_same_process_attempt_cannot_mutate_reclaimed_delivery_lease(self):
+        job_id = database.create_job(909, "Delivery fencing race")
+        database.claim_next_job("render-worker")
+        output = Path(self.temp_dir.name) / "output.mp4"
+        output.write_bytes(b"video")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+
+        first = database.claim_next_delivery("same-delivery-worker")
+        old_owner = first["delivery_worker_id"]
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET delivery_heartbeat_at=0 WHERE id=?", (job_id,)
+            )
+        self.assertEqual(database.recover_stale_deliveries(timeout_seconds=1), 1)
+        self.assertTrue(database.retry_quarantined_delivery_by_prefix(
+            job_id[:12], 909, "DUPLICATE_RISK"
+        ))
+        second = database.claim_next_delivery("same-delivery-worker")
+        self.assertNotEqual(second["delivery_worker_id"], old_owner)
+
+        stale_operations = (
+            lambda: database.heartbeat_delivery(job_id, old_owner),
+            lambda: database.finish_delivery(job_id, old_owner),
+            lambda: database.fail_delivery(job_id, old_owner, "late failure"),
+            lambda: database.quarantine_delivery(job_id, old_owner, "late ambiguous send"),
+        )
+        for operation in stale_operations:
+            with self.subTest(operation=operation), self.assertRaises(database.WorkerOwnershipError):
+                operation()
+
+        current = database.get_job(job_id)
+        self.assertEqual(current["delivery_status"], "sending")
+        self.assertEqual(current["delivery_worker_id"], second["delivery_worker_id"])
+
+
 class DeliveryQuarantineDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH
@@ -1832,12 +1878,16 @@ def _concurrent_wal_writer(db_path, job_id, worker_index, barrier, result_queue)
     try:
         database.DB_PATH = Path(db_path)
         barrier.wait(timeout=10)
-        for _ in range(12):
+        for iteration in range(12):
             with database.transaction() as connection:
                 connection.execute(
                     "UPDATE jobs SET priority=priority+1 WHERE id=?",
                     (job_id,),
                 )
+            if iteration % 3 == 0:
+                checkpoint = database.wal_checkpoint("PASSIVE")
+                if checkpoint["checkpointed_frames"] > checkpoint["log_frames"]:
+                    raise AssertionError("WAL checkpoint counters are inconsistent")
         result_queue.put(("ok", worker_index))
     except BaseException as exc:
         result_queue.put(("error", f"worker {worker_index}: {type(exc).__name__}: {exc}"))
