@@ -1496,3 +1496,29 @@ class SQLiteConnectionSetupFailureTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.OperationalError, "disk I/O error"):
                 database._connect()
         self.assertTrue(connection.closed, "failed PRAGMA setup leaked its SQLite connection")
+
+
+class SQLiteRollbackFailurePreservationTests(unittest.TestCase):
+    def test_rollback_io_error_does_not_mask_original_commit_failure(self):
+        import sqlite3
+
+        class BrokenTransactionConnection:
+            def __init__(self):
+                self.closed = False
+            def execute(self, _statement):
+                return None
+            def commit(self):
+                raise sqlite3.OperationalError("original commit I/O failure")
+            def rollback(self):
+                raise sqlite3.OperationalError("secondary rollback I/O failure")
+            def close(self):
+                self.closed = True
+
+        connection = BrokenTransactionConnection()
+        with patch("engines.database._connect", return_value=connection):
+            with self.assertRaisesRegex(
+                sqlite3.OperationalError, "original commit I/O failure"
+            ):
+                with database.transaction():
+                    pass
+        self.assertTrue(connection.closed)
