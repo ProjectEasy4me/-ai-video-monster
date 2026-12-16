@@ -44,6 +44,9 @@ class WordAlignmentTests(unittest.TestCase):
             [RecognizedWord("later", 1.0, 1.2), RecognizedWord("earlier", 0.5, 0.8)],
             [RecognizedWord("bad", 0.1, 0.2, float("inf"))],
             [RecognizedWord("bad", 0.1, 0.2, 1.1)],
+            [RecognizedWord("huge-start", 10 ** 1000, 10 ** 1000 + 1)],
+            [RecognizedWord("huge-end", 0.1, 10 ** 1000)],
+            [RecognizedWord("huge-probability", 0.1, 0.2, 10 ** 1000)],
         ):
             with self.subTest(spoken=spoken), self.assertRaises(ValueError):
                 align_transcript_words("bad", spoken)
