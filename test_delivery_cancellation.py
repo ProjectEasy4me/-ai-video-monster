@@ -951,3 +951,53 @@ class TelegramUploadTimeoutTests(unittest.IsolatedAsyncioTestCase):
                         "user_id": 123456,
                     })
             sender.assert_not_awaited()
+
+
+class CancellationResistantSenderLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancellation_resistant_sender_is_quarantined_before_recovery(self):
+        output = Path(self.temp_dir.name) / "resistant-sender.mp4"
+        output.write_bytes(b"video")
+        job_id = database.create_job(124, "Cancellation-resistenter Telegram-Sender")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(output))
+
+        started = asyncio.Event()
+        cancellation_seen = asyncio.Event()
+        release = asyncio.Event()
+
+        async def resistant_sender(_job):
+            started.set()
+            while not release.is_set():
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    cancellation_seen.set()
+                    # Simulate a network client that suppresses cancellation
+                    # while the remote request may still be in flight.
+                    continue
+
+        worker = DeliveryWorker(resistant_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+
+        async def force_lease_loss(_job_id, _owner, lease_lost):
+            await started.wait()
+            lease_lost.set()
+
+        with patch.object(worker, "_heartbeat_loop", side_effect=force_lease_loss):
+            task = asyncio.create_task(worker._deliver(job))
+            await started.wait()
+            await cancellation_seen.wait()
+            await asyncio.wait_for(
+                self._wait_until_quarantined(job_id), timeout=3
+            )
+            current = database.get_job(job_id)
+            self.assertEqual(current["delivery_status"], "quarantined")
+            self.assertIsNone(current["next_delivery_at"])
+            self.assertIn("ignoriert Cancellation", current["delivery_error"])
+            self.assertIsNone(database.claim_next_delivery("replacement-worker"))
+            release.set()
+            await asyncio.wait_for(task, timeout=3)
+
+    async def _wait_until_quarantined(self, job_id):
+        while database.get_job(job_id)["delivery_status"] != "quarantined":
+            await asyncio.sleep(0.01)
