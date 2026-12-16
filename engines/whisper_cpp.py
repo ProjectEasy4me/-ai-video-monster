@@ -908,7 +908,7 @@ async def transcribe_whisper_cpp(
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
         # Captions must fit both decoded audio and the actual video stream.
         # Container duration alone can be dominated by a longer audio stream.
-        media_duration = min(audio_duration, video_duration)
+        media_duration = min(audio_duration, video_duration, source_duration)
         result = AlignmentResult(
             normalize_word_timestamps(merged, duration_seconds=media_duration),
             language, None, backend="whisper.cpp-local",
