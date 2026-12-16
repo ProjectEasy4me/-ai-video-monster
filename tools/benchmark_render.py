@@ -218,11 +218,11 @@ async def run_benchmark(
         for preference in ("hardware", "software"):
             baseline_elapsed = None
             for repetition in range(repeat):
-                    output = root / f"{preference}-{repetition + 1}.mp4"
-                    thermal_before = _max_thermal_temperature(
-                        _device_diagnostics().get("thermal_zones", [])
-                    )
-                    started = time.perf_counter()
+                output = root / f"{preference}-{repetition + 1}.mp4"
+                thermal_before = _max_thermal_temperature(
+                    _device_diagnostics().get("thermal_zones", [])
+                )
+                started = time.perf_counter()
                 try:
                     rendered = await render_video(
                         source, output, width=width, height=height, fps=fps, crf=19,
