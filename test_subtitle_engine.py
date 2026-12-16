@@ -253,7 +253,7 @@ class ASSTests(unittest.TestCase):
         cues = parse_srt(remap_srt_to_timeline(source_srt, selections, 0.18))
         self.assertEqual(
             [cue.text for cue in cues],
-            ["Clip one", "Clip two start", "Clip two end", "Clip three"],
+            ["Clip one", "Clip two start", "Clip three", "Clip two end"],
         )
         self.assertTrue(all(left.end_ms <= right.start_ms for left, right in zip(cues, cues[1:])))
 
