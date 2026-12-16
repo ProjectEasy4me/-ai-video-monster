@@ -60,3 +60,24 @@ class DurablePublicationTests(unittest.TestCase):
                 atomic_files.durable_replace(source, destination)
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
+
+
+class PostReplaceDurabilityFailureTests(unittest.TestCase):
+    def test_directory_fsync_io_error_reports_published_file_without_false_failure(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".download.tmp", root / "download.mp4"
+            source.write_bytes(b"complete-new-content")
+            destination.write_bytes(b"previous-content")
+
+            with patch(
+                "engines.atomic_files.fsync_directory",
+                side_effect=OSError(errno.EIO, "simulated directory fsync I/O error"),
+            ):
+                durable = atomic_files.durable_replace(source, destination)
+
+            self.assertFalse(durable, "publication succeeded but crash durability is unconfirmed")
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"complete-new-content")

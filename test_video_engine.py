@@ -2552,3 +2552,37 @@ class ProbeStreamStartTimeValidationTests(unittest.IsolatedAsyncioTestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "Streamstartzeit"):
                     await probe_video(self.source)
+
+
+class ProbeStreamTimebaseRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def test_probe_requests_stream_index_duration_ticks_and_time_base(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "timebase.mp4"
+            source.write_bytes(b"placeholder")
+            captured = {}
+
+            async def fake_run(command, timeout=60):
+                captured["command"] = command
+                return json.dumps({
+                    "format": {"duration": "1"},
+                    "streams": [{
+                        "index": 2,
+                        "codec_type": "audio",
+                        "duration_ts": "48000",
+                        "time_base": "1/48000",
+                    }],
+                })
+
+            with patch("engines.video_engine._run", side_effect=fake_run):
+                metadata = await probe_video(source)
+
+            entries = captured["command"][captured["command"].index("-show_entries") + 1]
+            self.assertIn("index", entries)
+            self.assertIn("duration_ts", entries)
+            self.assertIn("time_base", entries)
+            self.assertEqual(
+                _stream_duration_seconds(metadata["streams"][0]),
+                1.0,
+            )

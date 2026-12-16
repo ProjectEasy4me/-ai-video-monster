@@ -303,3 +303,26 @@ class TranscriptInputBoundTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AmbiguousRepeatedWordAlignmentTests(unittest.TestCase):
+    def test_repeated_caption_word_with_missing_asr_occurrence_is_left_unaligned(self):
+        spoken = [
+            RecognizedWord("go", 0.1, 0.25, 0.9),
+            RecognizedWord("home", 0.5, 0.8, 0.95),
+        ]
+        aligned = align_transcript_words("go go home", spoken)
+        self.assertEqual(
+            [word.text for word in aligned],
+            ["home"],
+            "the lone ASR 'go' cannot safely identify which repeated caption occurrence was spoken",
+        )
+
+    def test_repeated_asr_word_with_single_caption_occurrence_is_left_unaligned(self):
+        spoken = [
+            RecognizedWord("wait", 0.1, 0.3, 0.9),
+            RecognizedWord("wait", 0.4, 0.6, 0.9),
+            RecognizedWord("please", 0.7, 1.0, 0.95),
+        ]
+        aligned = align_transcript_words("wait please", spoken)
+        self.assertEqual([word.text for word in aligned], ["please"])

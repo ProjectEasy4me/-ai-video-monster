@@ -420,3 +420,45 @@ class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     await bot.maintenance_loop(type("App", (), {"bot_data": {}})())
 
             self.assertFalse(stale.exists())
+
+
+class ActiveRenderRetentionRaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_maintenance_skips_stale_render_cleanup_while_another_instance_renders(self):
+        import asyncio
+        import os
+        from unittest.mock import patch
+
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            output.mkdir()
+            active = output / ("active." + "a" * 32 + ".processing.mp4")
+            active.write_bytes(b"still-being-written")
+            os.utime(active, (1, 1))
+
+            sleeps = 0
+
+            async def stop_after_cycle(_seconds):
+                nonlocal sleeps
+                sleeps += 1
+                if sleeps > 1:
+                    raise asyncio.CancelledError
+
+            with (
+                patch.object(bot, "VIDEO_DIR", root),
+                patch.object(bot.database, "active_input_paths", return_value=set()),
+                patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
+                patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
+                patch.object(bot.database, "has_active_render_jobs", return_value=True, create=True),
+                patch.object(bot.asyncio, "sleep", side_effect=stop_after_cycle),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await bot.maintenance_loop(type("App", (), {"bot_data": {}})())
+
+            self.assertTrue(
+                active.exists(),
+                "a maintenance instance must not delete an old artifact while another bot renders",
+            )
