@@ -23,14 +23,46 @@ def _signal_process_tree(process, sig: int) -> None:
         process.kill()
 
 
+async def _wait_for_process_group_exit(pgid: int, timeout: float) -> bool:
+    """Wait for the whole group, not just its leader, to disappear."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            # The group exists but is not signalable by this process.
+            pass
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(0.05, remaining))
+
+
 async def terminate_process_tree(process, grace_seconds: float = 5) -> None:
-    """Terminate descendants, escalate to SIGKILL, and always reap the leader."""
+    """Terminate descendants, escalate the group, and always reap the leader."""
     async def stop_and_reap() -> None:
         wait_task = asyncio.create_task(process.wait())
+        pid = getattr(process, "pid", None)
+        has_process_group = os.name == "posix" and type(pid) is int and pid > 0
         try:
             _signal_process_tree(process, signal.SIGTERM)
         except ProcessLookupError:
             await wait_task
+            return
+
+        if has_process_group:
+            # A subprocess leader can exit on SIGTERM while a child ignores it.
+            # Waiting only for process.wait() would then leak that descendant.
+            group_exited = await _wait_for_process_group_exit(pid, grace_seconds)
+            if not group_exited:
+                try:
+                    _signal_process_tree(process, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            await asyncio.shield(wait_task)
             return
 
         try:
