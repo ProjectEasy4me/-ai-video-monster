@@ -126,5 +126,38 @@ class TikTokExportNumericOverflowTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
+
+class SceneAndPreviewNumericOverflowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.source = self.root / "source.mp4"
+        self.captions = self.root / "captions.srt"
+        self.source.write_bytes(b"fixture")
+        self.captions.write_text("1\\n00:00:00,000 --> 00:00:01,000\\nTest\\n", encoding="utf-8")
+        self.addCleanup(self.temp.cleanup)
+
+    async def test_huge_scene_threshold_is_value_error_before_probe(self) -> None:
+        from unittest.mock import patch, AsyncMock
+        from engines.scene_analysis import analyze_scenes
+        with patch("engines.scene_analysis.probe_video", new=AsyncMock()) as probe:
+            with self.assertRaises(ValueError):
+                await analyze_scenes(self.source, threshold=10**1000)
+            probe.assert_not_awaited()
+
+    async def test_huge_subtitle_preview_timestamp_is_value_error_before_probe(self) -> None:
+        from unittest.mock import patch, AsyncMock
+        from engines.scene_analysis import render_subtitle_preview
+        with patch("engines.scene_analysis.probe_video", new=AsyncMock()) as probe:
+            with self.assertRaises(ValueError):
+                await render_subtitle_preview(
+                    self.source, self.captions, self.root / "preview.jpg",
+                    timestamp_seconds=10**1000,
+                )
+            probe.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
