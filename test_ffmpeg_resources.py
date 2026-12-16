@@ -152,5 +152,43 @@ class FfmpegProcessAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results, [b"bounded-frame-data"] * 3)
 
 
+    async def test_scene_analysis_uses_the_shared_mobile_media_slot(self):
+        from engines import scene_analysis
+        active = 0
+        peak = 0
+
+        class Reader:
+            async def read(self, _size):
+                return b""
+
+        class Child:
+            stdout = Reader()
+            stderr = Reader()
+            returncode = None
+
+            async def wait(self):
+                nonlocal active
+                await asyncio.sleep(0.02)
+                self.returncode = 0
+                active -= 1
+                return 0
+
+        async def spawn(*_args, **_kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            return Child()
+
+        with patch("engines.scene_analysis.asyncio.create_subprocess_exec", new=spawn):
+            results = await asyncio.gather(
+                scene_analysis._run_scene_detection(["ffmpeg", "-version"], 1.0),
+                _run(["ffmpeg", "-version"]),
+                scene_analysis._run_scene_detection(["ffmpeg", "-version"], 1.0),
+            )
+        self.assertEqual(results, ["", "", ""])
+        self.assertEqual(peak, 1)
+        self.assertEqual(active, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
