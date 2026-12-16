@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import asyncio
+import math
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from engines.scene_analysis import export_tiktok_video
+from engines.video_engine import probe_video
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                     "FFmpeg/ffprobe are required for audio-mix E2E tests")
+class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
+    async def _run(self, *command: str, timeout: int = 90) -> str:
+        process = await asyncio.create_subprocess_exec(
+            *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        _, error = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        self.assertEqual(process.returncode, 0, error.decode(errors="replace")[-2000:])
+        return error.decode(errors="replace")
+
+    async def _tone(self, path: Path, frequency: int, duration: float) -> None:
+        await self._run(
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            f"sine=frequency={frequency}:sample_rate=48000:duration={duration}",
+            "-c:a", "pcm_s16le", str(path),
+        )
+
+    async def _measure_band(self, path: Path, frequency: int, start: float, end: float) -> float:
+        log = await self._run(
+            "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path),
+            "-vn", "-af",
+            f"atrim=start={start}:end={end},bandpass=f={frequency}:width_type=h:width=80,volumedetect",
+            "-f", "null", "-",
+        )
+        match = re.search(r"mean_volume:\s*(-?[0-9.]+) dB", log)
+        self.assertIsNotNone(match, log[-1200:])
+        return float(match.group(1))
+
+    async def _make_silent_video(self, path: Path, duration: float) -> None:
+        await self._run(
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            f"testsrc2=size=320x180:rate=30:duration={duration}",
+            "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(path),
+        )
+
+    async def test_music_voiceover_and_sfx_are_timed_mixed_and_music_is_ducked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "silent.mp4", root / "mixed.mp4"
+            music, voice, sfx = root / "music.wav", root / "voice.wav", root / "sfx.wav"
+            await self._make_silent_video(source, 6)
+            await self._tone(music, 440, 6)
+            await self._tone(voice, 1000, 1.2)
+            await self._tone(sfx, 880, 0.5)
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 6.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 6.0, "duration_seconds": 6.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 6.0,
+                }],
+            }
+            result = await export_tiktok_video(
+                source, plan, output,
+                audio_layers=[
+                    {"path": str(music), "role": "music", "start_seconds": 0.0,
+                     "duration_seconds": 6.0, "gain_db": -3.0, "normalize": False},
+                    {"path": str(voice), "role": "voice", "start_seconds": 2.0,
+                     "duration_seconds": 1.2, "gain_db": 0.0, "normalize": False},
+                    {"path": str(sfx), "role": "sfx", "start_seconds": 4.0,
+                     "duration_seconds": 0.5, "gain_db": -3.0, "normalize": False},
+                ],
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            streams = metadata["streams"]
+            self.assertEqual(sum(s.get("codec_type") == "video" for s in streams), 1)
+            audio = [s for s in streams if s.get("codec_type") == "audio"]
+            self.assertEqual(len(audio), 1, "separate layers must be mixed to one delivery track")
+            self.assertEqual(audio[0].get("sample_rate"), "48000")
+            self.assertLessEqual(abs(float(audio[0]["duration"]) - 6.0), 0.12)
+
+            music_before = await self._measure_band(output, 440, 0.7, 1.7)
+            music_during_voice = await self._measure_band(output, 440, 2.3, 2.9)
+            voice_during = await self._measure_band(output, 1000, 2.3, 2.9)
+            sfx_during = await self._measure_band(output, 880, 4.1, 4.4)
+            sfx_outside = await self._measure_band(output, 880, 1.0, 1.5)
+            self.assertGreater(music_before, -35)
+            self.assertGreater(voice_during, -30)
+            self.assertGreater(sfx_during, -35)
+            self.assertLess(sfx_outside, -55)
+            self.assertGreaterEqual(
+                music_before - music_during, 4.0,
+                "voice-over must sidechain-duck the music bed",
+            )
+
+    async def test_offset_layers_keep_audio_video_end_aligned_over_long_timeline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "long.mp4", root / "long-mix.mp4"
+            music, voice, sfx = root / "long-music.wav", root / "late-voice.wav", root / "late-sfx.wav"
+            await self._make_silent_video(source, 45)
+            await self._tone(music, 220, 45)
+            await self._tone(voice, 900, 2.5)
+            await self._tone(sfx, 1400, 0.6)
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 45.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 45.0, "duration_seconds": 45.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 45.0,
+                }],
+            }
+            result = await export_tiktok_video(
+                source, plan, output,
+                audio_layers=[
+                    {"path": str(music), "role": "music", "start_seconds": 0.25,
+                     "duration_seconds": 44.75, "gain_db": -6.0, "normalize": True},
+                    {"path": str(voice), "role": "voice", "start_seconds": 17.25,
+                     "duration_seconds": 2.5, "gain_db": -2.0, "normalize": True},
+                    {"path": str(sfx), "role": "sfx", "start_seconds": 39.2,
+                     "duration_seconds": 0.6, "gain_db": -8.0, "normalize": True},
+                ],
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            video = next(s for s in metadata["streams"] if s.get("codec_type") == "video")
+            audio = [s for s in metadata["streams"] if s.get("codec_type") == "audio"]
+            self.assertEqual(len(audio), 1)
+            video_end = float(video.get("start_time") or 0) + float(video["duration"])
+            audio_end = float(audio[0].get("start_time") or 0) + float(audio[0]["duration"])
+            self.assertLessEqual(abs(video_end - audio_end), 0.15)
+            self.assertLessEqual(abs(result["duration_seconds"] - 45.0), 0.12)
+
+    async def test_audio_layer_validation_rejects_bad_roles_and_non_finite_gain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "silent.mp4", root / "out.mp4"
+            music = root / "music.wav"
+            await self._make_silent_video(source, 3)
+            await self._tone(music, 440, 3)
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 3.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 3.0, "duration_seconds": 3.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 3.0,
+                }],
+            }
+            for layer in (
+                {"path": str(music), "role": "effects", "start_seconds": 0.0},
+                {"path": str(music), "role": "music", "start_seconds": 0.0,
+                 "gain_db": math.nan},
+            ):
+                with self.subTest(layer=layer):
+                    with self.assertRaises((ValueError, TypeError)):
+                        await export_tiktok_video(source, plan, output, audio_layers=[layer])
+
+
+if __name__ == "__main__":
+    unittest.main()
