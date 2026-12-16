@@ -180,6 +180,21 @@ def initialize() -> None:
             ON jobs(user_id, status)
         """)
 
+        # Staged uploads live in process-local Telegram user_data, but cleanup
+        # can run in another bot instance. Persist their lease in the shared DB
+        # so every instance protects the same files.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS staged_uploads (
+                path TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at REAL NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_staged_uploads_expiry
+            ON staged_uploads(expires_at)
+        """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS schema_version (
                 version INTEGER NOT NULL
@@ -270,6 +285,7 @@ def create_job(
     input_path: Optional[str] = None,
     priority: int = 0,
     max_attempts: int = 3,
+    require_staged_upload: bool = False,
 ) -> str:
     _validate_user_id(user_id)
     if not isinstance(prompt, str):
@@ -278,6 +294,8 @@ def create_job(
         raise ValueError("priority muss eine ganze Zahl sein")
     if type(max_attempts) is not int or max_attempts < 1:
         raise ValueError("max_attempts muss eine positive ganze Zahl sein")
+    if type(require_staged_upload) is not bool:
+        raise ValueError("require_staged_upload muss boolesch sein")
     if input_path is not None and not isinstance(input_path, (str, os.PathLike)):
         raise ValueError("input_path muss ein gültiger Dateipfad sein")
 
@@ -300,6 +318,25 @@ def create_job(
     now = time.time()
 
     with transaction() as db:
+        # Validate/consume the staged-upload lease under the same SQLite write
+        # lock as job creation. A competing cleanup instance therefore cannot
+        # unlink a file between the lease check and the queued-job insert.
+        if require_staged_upload:
+            if input_file is None:
+                raise ValueError("Ein vorgemerktes Video ist erforderlich")
+            staged = db.execute(
+                "SELECT user_id, expires_at FROM staged_uploads WHERE path=?",
+                (str(input_file),),
+            ).fetchone()
+            if (
+                staged is None
+                or staged["user_id"] != user_id
+                or staged["expires_at"] <= time.time()
+            ):
+                raise FileNotFoundError("Das vorgemerkte Video ist abgelaufen; bitte erneut senden")
+            if not input_file.is_file():
+                raise FileNotFoundError(str(input_file))
+
         count = db.execute("""
             SELECT COUNT(*) AS total
             FROM jobs
@@ -328,8 +365,51 @@ def create_job(
             now,
             now,
         ))
+        if require_staged_upload and input_file is not None:
+            db.execute(
+                "DELETE FROM staged_uploads WHERE path=? AND user_id=?",
+                (str(input_file), user_id),
+            )
 
     return job_id
+
+
+def register_staged_upload(
+    user_id: int, path: str | os.PathLike[str], ttl_seconds: int = 24 * 60 * 60
+) -> None:
+    """Persist a cross-instance lease for a video staged in Telegram user_data."""
+    _validate_user_id(user_id)
+    if type(ttl_seconds) is not int or ttl_seconds < 1:
+        raise ValueError("ttl_seconds muss eine positive ganze Zahl sein")
+    if not isinstance(path, (str, os.PathLike)):
+        raise ValueError("Upload-Pfad ist ungültig")
+    staged_path = _resolve_regular_file(path, "staged_upload")
+    if not staged_path.is_file():
+        raise FileNotFoundError(str(staged_path))
+    with transaction() as db:
+        now = time.time()
+        db.execute("DELETE FROM staged_uploads WHERE expires_at <= ?", (now,))
+        db.execute(
+            "INSERT INTO staged_uploads(path, user_id, expires_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(path) DO UPDATE SET user_id=excluded.user_id, expires_at=excluded.expires_at",
+            (str(staged_path), user_id, now + ttl_seconds),
+        )
+
+
+def release_staged_upload(path: str | os.PathLike[str], user_id: int | None = None) -> None:
+    """Release a staged upload lease after replacement, cancellation, or job creation."""
+    if not isinstance(path, (str, os.PathLike)):
+        return
+    staged_path = str(Path(path).resolve())
+    with transaction() as db:
+        if user_id is None:
+            db.execute("DELETE FROM staged_uploads WHERE path=?", (staged_path,))
+        else:
+            _validate_user_id(user_id)
+            db.execute(
+                "DELETE FROM staged_uploads WHERE path=? AND user_id=?",
+                (staged_path, user_id),
+            )
 
 
 def get_job(job_id: str) -> Optional[dict]:
@@ -1075,14 +1155,16 @@ def active_delivery_output_paths() -> set[str]:
 
 
 def active_input_paths() -> set[str]:
-    """Return input paths still needed by queued or processing jobs."""
+    """Return queued/processing inputs and unexpired staged uploads across bot instances."""
+    now = time.time()
     with _connect() as connection:
         rows = connection.execute(
-            "SELECT input_path FROM jobs "
-            "WHERE status IN ('queued', 'processing') "
-            "AND input_path != ''"
+            "SELECT input_path AS path FROM jobs "
+            "WHERE status IN ('queued', 'processing') AND input_path != '' "
+            "UNION SELECT path FROM staged_uploads WHERE expires_at > ?",
+            (now,),
         ).fetchall()
-    return {str(Path(row["input_path"]).resolve()) for row in rows}
+    return {str(Path(row["path"]).resolve()) for row in rows}
 
 
 def delivered_output_paths_older_than(retention_seconds: int = 7 * 24 * 60 * 60) -> set[str]:
