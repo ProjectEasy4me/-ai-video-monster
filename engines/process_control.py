@@ -12,7 +12,13 @@ def _signal_process_tree(process, sig: int) -> None:
     if os.name == "posix" and type(pid) is int and pid > 0:
         os.killpg(pid, sig)
     elif sig == signal.SIGTERM:
-        process.terminate()
+        # Some compatible subprocess adapters expose kill() but not
+        # terminate(); preserve that supported fallback for Whisper callers.
+        terminate = getattr(process, "terminate", None)
+        if callable(terminate):
+            terminate()
+        else:
+            process.kill()
     else:
         process.kill()
 
