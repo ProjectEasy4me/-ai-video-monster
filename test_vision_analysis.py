@@ -131,6 +131,39 @@ class VisionDecoderTests(unittest.TestCase):
         self.assertLessEqual(len(result), vision_analysis.MAX_DETECTIONS)
 
 
+class VisionFFmpegStdinIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_frame_extraction_disables_inherited_terminal_input(self):
+        class Reader:
+            def __init__(self, payload):
+                self.payload = payload
+                self.read_once = False
+            async def read(self, _size):
+                if self.read_once:
+                    return b""
+                self.read_once = True
+                return self.payload
+
+        class Child:
+            returncode = 0
+            def __init__(self):
+                self.stdout = Reader(bytes(vision_analysis.FRAME_BYTES))
+                self.stderr = Reader(b"")
+            async def wait(self):
+                return 0
+
+        child = Child()
+        with patch(
+            "engines.vision_analysis.asyncio.create_subprocess_exec",
+            new=AsyncMock(return_value=child),
+        ) as spawn:
+            result = await vision_analysis._extract_frames_unlocked(
+                Path("clip.mp4"), 8.0, 2.0
+            )
+        self.assertEqual(len(result), vision_analysis.FRAME_BYTES)
+        command = spawn.await_args.args
+        self.assertIn("-nostdin", command)
+
+
 class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
     async def test_frame_extraction_uses_one_deadline_for_pipe_drain_and_reap(self):
         import time
