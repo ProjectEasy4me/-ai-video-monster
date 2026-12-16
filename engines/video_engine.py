@@ -13,6 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from engines.atomic_files import durable_replace
 from engines.ffmpeg_resources import ffmpeg_process_slot
+from engines.process_control import terminate_process_tree
 from engines.file_cleanup import cleanup_stale_render_artifacts
 from typing import Any
 
@@ -117,44 +118,8 @@ ALLOWED_AUDIO = (
 
 
 async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
-    """Stop and reap an FFmpeg/ffprobe child despite repeated cancellation."""
-    async def stop_and_reap() -> None:
-        wait_task = asyncio.create_task(process.wait())
-        try:
-            # asyncio subprocesses expose terminate(); lightweight process
-            # adapters and test doubles may only implement kill().
-            terminate = getattr(process, "terminate", None)
-            if callable(terminate):
-                terminate()
-            else:
-                process.kill()
-        except ProcessLookupError:
-            await wait_task
-            return
-
-        try:
-            await asyncio.wait_for(
-                asyncio.shield(wait_task),
-                timeout=grace_seconds,
-            )
-        except asyncio.TimeoutError:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await asyncio.shield(wait_task)
-
-    cleanup_task = asyncio.create_task(stop_and_reap())
-    interrupted = False
-    while not cleanup_task.done():
-        try:
-            await asyncio.shield(cleanup_task)
-        except asyncio.CancelledError:
-            interrupted = True
-
-    cleanup_task.result()
-    if interrupted:
-        raise asyncio.CancelledError
+    """Stop the complete FFmpeg/ffprobe process group and reap its leader."""
+    await terminate_process_tree(process, grace_seconds=grace_seconds)
 
 
 async def _run_unlocked(command: list[str], timeout: int = 1800) -> str:
@@ -187,6 +152,7 @@ async def _run_unlocked(command: list[str], timeout: int = 1800) -> str:
         *command,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=(os.name == "posix"),
     )
 
     async def read_bounded(reader, limit: int, stream_name: str) -> bytes:

@@ -82,6 +82,48 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
                 spawn.assert_not_awaited()
 
 
+    async def test_native_tool_starts_in_its_own_process_session(self):
+        class Adapter:
+            stdout = None
+            stderr = None
+            returncode = 0
+            async def communicate(self):
+                return b"", b""
+            async def wait(self):
+                return 0
+
+        spawn = AsyncMock(return_value=Adapter())
+        with patch("engines.video_engine.asyncio.create_subprocess_exec", new=spawn):
+            self.assertEqual(await _run(["ffmpeg", "-version"]), "")
+        self.assertTrue(spawn.await_args.kwargs["start_new_session"])
+
+    async def test_process_group_reaper_signals_descendants_and_reaps_leader(self):
+        import signal
+        from engines.process_control import terminate_process_tree
+
+        class GroupChild:
+            pid = 43210
+            returncode = None
+            def __init__(self):
+                self.stopped = asyncio.Event()
+                self.reaped = False
+            async def wait(self):
+                await self.stopped.wait()
+                self.reaped = True
+                self.returncode = -signal.SIGTERM
+                return self.returncode
+
+        child = GroupChild()
+        sent = []
+        def signal_group(pgid, sig):
+            sent.append((pgid, sig))
+            child.stopped.set()
+
+        with patch("engines.process_control.os.killpg", side_effect=signal_group):
+            await terminate_process_tree(child, grace_seconds=0.1)
+        self.assertEqual(sent, [(43210, signal.SIGTERM)])
+        self.assertTrue(child.reaped)
+
     async def test_shared_reaper_supports_kill_only_process_adapter(self):
         from engines.video_engine import _terminate_subprocess
         class KillOnlyChild:

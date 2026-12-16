@@ -13,6 +13,7 @@ from typing import Callable, Awaitable
 from engines import database
 from engines.video_engine import _verify_render_decode
 from engines.ffmpeg_resources import ffmpeg_process_slot
+from engines.process_control import terminate_process_tree
 
 logger = logging.getLogger(__name__)
 
@@ -80,40 +81,8 @@ def _require_regular_file(path: Path, label: str) -> None:
 
 
 async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
-    """Stop and reap a child process, even if cleanup itself is cancelled."""
-    async def stop_and_reap() -> None:
-        wait_task = asyncio.create_task(process.wait())
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            await wait_task
-            return
-
-        try:
-            await asyncio.wait_for(
-                asyncio.shield(wait_task),
-                timeout=grace_seconds,
-            )
-        except asyncio.TimeoutError:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await asyncio.shield(wait_task)
-
-    cleanup_task = asyncio.create_task(stop_and_reap())
-    interrupted = False
-    while not cleanup_task.done():
-        try:
-            await asyncio.shield(cleanup_task)
-        except asyncio.CancelledError:
-            # A second shutdown/cancel request must not orphan the OS process.
-            interrupted = True
-
-    # Propagate cleanup errors rather than silently claiming the child was reaped.
-    cleanup_task.result()
-    if interrupted:
-        raise asyncio.CancelledError
+    """Stop the complete FFmpeg process group and reap its leader."""
+    await terminate_process_tree(process, grace_seconds=grace_seconds)
 
 
 async def _read_stream_bounded(
@@ -540,6 +509,7 @@ async def compress_for_delivery(output: Path) -> Path | None:
                     str(compressed),
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.PIPE,
+                    start_new_session=(os.name == "posix"),
                 )
 
                 try:

@@ -24,6 +24,7 @@ from telegram.ext import (
 )
 
 from engines import database
+from engines.atomic_files import durable_replace
 from engines.processor import process_video_job
 from engines.scene_analysis import (
     MAX_PREVIEW_SCENES,
@@ -92,32 +93,42 @@ TELEGRAM_GET_FILE_READ_TIMEOUT = 120
 
 
 async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
-    """Download a Telegram file with bounded, mobile-network-safe timeouts."""
+    """Download to a private sibling and atomically publish only a complete file."""
     telegram_file = await bot.get_file(
         file_id,
         connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
         read_timeout=TELEGRAM_GET_FILE_READ_TIMEOUT,
         pool_timeout=TELEGRAM_POOL_TIMEOUT,
     )
+    destination = Path(target)
+    temporary = destination.with_name(
+        f".{destination.name}.{uuid.uuid4().hex}.download"
+    )
     try:
         await telegram_file.download_to_drive(
-            custom_path=str(target),
+            custom_path=str(temporary),
             connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
             read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
             write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
             pool_timeout=TELEGRAM_POOL_TIMEOUT,
         )
-    except BaseException:
-        # Telegram's downloader writes directly to custom_path. A reset,
-        # timeout, or task cancellation can therefore leave a truncated file
-        # that looks like a valid upload to later handlers or maintenance.
-        # These targets are per-message UUID paths, so remove only this attempt.
         try:
-            Path(target).unlink(missing_ok=True)
+            mode = temporary.lstat().st_mode
+        except OSError as exc:
+            raise RuntimeError("Telegram-Download wurde nicht vollständig angelegt") from exc
+        if not stat.S_ISREG(mode):
+            raise ValueError("Telegram-Download ist keine reguläre Datei")
+        # Same-directory fsync + replace means consumers never observe a
+        # partially-written destination, and a failed transfer preserves any
+        # previous destination entry.
+        durable_replace(temporary, destination)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
         except OSError:
             logger.warning(
                 "Unvollständiger Telegram-Download konnte nicht entfernt werden: %s",
-                target,
+                temporary,
                 exc_info=True,
             )
         raise

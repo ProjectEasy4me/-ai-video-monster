@@ -88,8 +88,25 @@ def align_transcript_words(
         raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
     if not caption_words or not spoken:
         return ()
-    left = [_normalize_word(word) for word in caption_words]
-    right = [_normalize_word(word.text) for word in spoken]
+    # Punctuation-only tokens normalize to an empty string. Feeding those
+    # empty tokens to SequenceMatcher makes unrelated punctuation appear as
+    # an exact word match ("" == ""), assigning real speech timestamps to
+    # captions that contain no spoken word. Keep original indices while
+    # matching only tokens with lexical content.
+    caption_entries = [
+        (index, word, normalized)
+        for index, word in enumerate(caption_words)
+        if (normalized := _normalize_word(word))
+    ]
+    spoken_entries = [
+        (index, word, normalized)
+        for index, word in enumerate(spoken)
+        if (normalized := _normalize_word(word.text))
+    ]
+    if not caption_entries or not spoken_entries:
+        return ()
+    left = [entry[2] for entry in caption_entries]
+    right = [entry[2] for entry in spoken_entries]
     matcher = SequenceMatcher(a=left, b=right, autojunk=False)
     aligned: list[RecognizedWord] = []
     for tag, a0, a1, b0, b1 in matcher.get_opcodes():
@@ -113,16 +130,15 @@ def align_transcript_words(
                     if score >= float(minimum_similarity):
                         pairs.append((caption_index, best_index))
                         cursor = best_index + 1
-        for _caption_index, spoken_index in pairs:
-            source_word = spoken[spoken_index]
-            caption_word = caption_words[_caption_index]
-            if source_word.end_seconds > source_word.start_seconds:
-                aligned.append(
-                    RecognizedWord(
-                        caption_word, source_word.start_seconds,
-                        source_word.end_seconds, source_word.probability,
-                    )
+        for caption_index, spoken_index in pairs:
+            _original_index, caption_word, _normalized = caption_entries[caption_index]
+            _spoken_index, source_word, _spoken_normalized = spoken_entries[spoken_index]
+            aligned.append(
+                RecognizedWord(
+                    caption_word, source_word.start_seconds,
+                    source_word.end_seconds, source_word.probability,
                 )
+            )
     return tuple(aligned)
 
 

@@ -944,6 +944,7 @@ class DeliveryCompressionMetadataAndResourceTests(unittest.TestCase):
         self.assertIn('"-threads", "2"', source)
         self.assertIn('"-nostdin"', source)
         self.assertIn('"-loglevel", "error"', source)
+        self.assertIn('start_new_session=(os.name == "posix")', source)
 
 
 class TelegramUploadTimeoutTests(unittest.IsolatedAsyncioTestCase):
@@ -1094,26 +1095,32 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
         os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
         import bot
 
-        telegram_file = type("TelegramFileStub", (), {})()
-        telegram_file.download_to_drive = AsyncMock()
-        telegram_bot = type("TelegramBotStub", (), {})()
-        telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "incoming.mp4"
+            telegram_file = type("TelegramFileStub", (), {})()
+            async def write_complete_file(**kwargs):
+                Path(kwargs["custom_path"]).write_bytes(b"complete telegram payload")
+            telegram_file.download_to_drive = AsyncMock(side_effect=write_complete_file)
+            telegram_bot = type("TelegramBotStub", (), {})()
+            telegram_bot.get_file = AsyncMock(return_value=telegram_file)
 
-        await bot.download_telegram_file(telegram_bot, "file-id", Path("incoming.mp4"))
+            await bot.download_telegram_file(telegram_bot, "file-id", target)
 
-        telegram_bot.get_file.assert_awaited_once_with(
-            "file-id",
-            connect_timeout=30,
-            read_timeout=120,
-            pool_timeout=30,
-        )
-        telegram_file.download_to_drive.assert_awaited_once_with(
-            custom_path="incoming.mp4",
-            connect_timeout=30,
-            read_timeout=600,
-            write_timeout=60,
-            pool_timeout=30,
-        )
+            telegram_bot.get_file.assert_awaited_once_with(
+                "file-id",
+                connect_timeout=30,
+                read_timeout=120,
+                pool_timeout=30,
+            )
+            kwargs = telegram_file.download_to_drive.await_args.kwargs
+            self.assertEqual(kwargs["connect_timeout"], 30)
+            self.assertEqual(kwargs["read_timeout"], 600)
+            self.assertEqual(kwargs["write_timeout"], 60)
+            self.assertEqual(kwargs["pool_timeout"], 30)
+            self.assertNotEqual(kwargs["custom_path"], str(target))
+            self.assertTrue(kwargs["custom_path"].endswith(".download"))
+            self.assertEqual(target.read_bytes(), b"complete telegram payload")
+            self.assertEqual(list(Path(directory).glob("*.download")), [])
 
     async def test_partial_download_is_removed_after_connection_failure(self):
         import os
@@ -1124,8 +1131,8 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "partial.mp4"
 
-            async def write_partial_then_fail(**_kwargs):
-                target.write_bytes(b"truncated")
+            async def write_partial_then_fail(**kwargs):
+                Path(kwargs["custom_path"]).write_bytes(b"truncated")
                 raise ConnectionError("simulated connection reset")
 
             telegram_file = type("TelegramFileStub", (), {})()
@@ -1138,7 +1145,8 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ConnectionError, "connection reset"):
                 await bot.download_telegram_file(telegram_bot, "file-id", target)
 
-            self.assertFalse(target.exists(), "a failed download must not leave a partial upload")
+            self.assertFalse(target.exists(), "a failed download must not publish a partial upload")
+            self.assertEqual(list(Path(directory).glob("*.download")), [])
 
     async def test_partial_download_is_removed_when_task_is_cancelled(self):
         import os
@@ -1150,8 +1158,8 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             target = Path(directory) / "cancelled.mp4"
             started = asyncio.Event()
 
-            async def write_partial_then_wait(**_kwargs):
-                target.write_bytes(b"partial-before-cancel")
+            async def write_partial_then_wait(**kwargs):
+                Path(kwargs["custom_path"]).write_bytes(b"partial-before-cancel")
                 started.set()
                 await asyncio.Event().wait()
 
@@ -1170,5 +1178,6 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
 
-            self.assertFalse(target.exists(), "cancellation must remove the partial download")
+            self.assertFalse(target.exists(), "cancellation must not publish a partial download")
+            self.assertEqual(list(Path(directory).glob("*.download")), [])
 

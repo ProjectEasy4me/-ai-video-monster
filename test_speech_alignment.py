@@ -48,6 +48,20 @@ class WordAlignmentTests(unittest.TestCase):
             with self.subTest(spoken=spoken), self.assertRaises(ValueError):
                 align_transcript_words("bad", spoken)
 
+    def test_punctuation_only_tokens_never_receive_spoken_word_timestamps(self):
+        spoken = [
+            RecognizedWord("hello", 0.1, 0.3, 0.9),
+            RecognizedWord("?!", 0.4, 0.5, 0.2),
+            RecognizedWord("world", 0.6, 0.9, 0.95),
+        ]
+        aligned = align_transcript_words("Hello !!! world", spoken)
+        self.assertEqual([word.text for word in aligned], ["Hello", "world"])
+        self.assertEqual([word.start_seconds for word in aligned], [0.1, 0.6])
+
+    def test_punctuation_only_transcript_does_not_match_any_asr_word(self):
+        spoken = [RecognizedWord("?!", 0.1, 0.3)]
+        self.assertEqual(align_transcript_words("!!! ...", spoken), ())
+
     def test_valid_recognizer_probability_and_timing_are_preserved(self):
         spoken = [RecognizedWord("hello", 0.25, 0.5, 0.91)]
         aligned = align_transcript_words("hello", spoken)
