@@ -22,7 +22,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
         command += [
             "-filter_complex",
             "[0:v][1:v][2:v][3:v][4:v]concat=n=5:v=1:a=0,"
-            "settb=1/60000,setpts=N*2000+floor(N/2)[v]",
+            "settb=1/60000,setpts=N*2000+floor(N/2)*100[v]",
             "-map", "[v]", "-map", "5:a:0",
             "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "ultrafast",
             "-crf", "18", "-pix_fmt", "yuv420p",
