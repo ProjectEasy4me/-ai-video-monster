@@ -8,6 +8,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.video_engine import _terminate_subprocess
 
 MODEL_INPUT = 320
@@ -1016,12 +1017,29 @@ def _track_detections(
         for score, detection_index, track_index in candidates:
             ranked_by_detection.setdefault(detection_index, []).append((score, track_index))
             ranked_by_track.setdefault(track_index, []).append((score, detection_index))
+        # Sort each endpoint's candidate list once. Re-sorting both lists
+        # for every edge inflated dense-frame association work from roughly
+        # O(E log E) to O(E^2 log E), needlessly heating mobile CPUs.
+        def top_two_by_endpoint(
+            ranked: dict[int, list[tuple[float, int]]],
+        ) -> dict[int, tuple[float, float | None]]:
+            result: dict[int, tuple[float, float | None]] = {}
+            for endpoint, values in ranked.items():
+                values.sort(reverse=True)
+                result[endpoint] = (
+                    values[0][0],
+                    values[1][0] if len(values) > 1 else None,
+                )
+            return result
+
+        detection_top = top_two_by_endpoint(ranked_by_detection)
+        track_top = top_two_by_endpoint(ranked_by_track)
         safe_pairs: list[tuple[float, int, int]] = []
         for score, detection_index, track_index in candidates:
-            det_rank = sorted(ranked_by_detection[detection_index], reverse=True)
-            track_rank = sorted(ranked_by_track[track_index], reverse=True)
-            det_clear = len(det_rank) == 1 or det_rank[0][0] - det_rank[1][0] >= 0.08
-            track_clear = len(track_rank) == 1 or track_rank[0][0] - track_rank[1][0] >= 0.08
+            det_best, det_second = detection_top[detection_index]
+            track_best, track_second = track_top[track_index]
+            det_clear = det_second is None or det_best - det_second >= 0.08
+            track_clear = track_second is None or track_best - track_second >= 0.08
             if det_clear and track_clear:
                 safe_pairs.append((score, detection_index, track_index))
         used_detections: set[int] = set()
@@ -1101,7 +1119,7 @@ def _track_detections(
     return output
 
 
-async def _extract_frames(input_path: Path, duration: float, timeout: float) -> bytes:
+async def _extract_frames_unlocked(input_path: Path, duration: float, timeout: float) -> bytes:
     """Extract at most eight 320x320 RGB frames; raw output is capped below 2.5 MiB."""
     try:
         timeout_value = float(timeout)
@@ -1213,6 +1231,12 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
     if not stdout:
         raise RuntimeError("Für die lokale Objekterkennung wurden keine Bilder extrahiert.")
     return stdout
+
+
+async def _extract_frames(input_path: Path, duration: float, timeout: float) -> bytes:
+    """Extract frames while sharing the device-wide native media admission slot."""
+    async with ffmpeg_process_slot():
+        return await _extract_frames_unlocked(input_path, duration, timeout)
 
 
 def _load_session(model_path: Path, cpu_threads: int):
