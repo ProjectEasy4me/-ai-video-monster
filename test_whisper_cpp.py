@@ -134,6 +134,21 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                         _validate_extracted_pcm(path)
 
 
+    def test_long_pcm_payload_is_validated_in_bounded_64k_reads(self):
+        from engines.whisper_cpp import _validate_extracted_pcm
+        frames = 600 * 16000
+        fake = self._fake_wave(frames=frames)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "long-audio.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            with patch("engines.whisper_cpp.wave.open", return_value=fake):
+                self.assertEqual(_validate_extracted_pcm(path), 600.0)
+        requested = [call.args[0] for call in fake.__enter__.return_value.readframes.call_args_list]
+        self.assertGreater(len(requested), 1)
+        self.assertEqual(sum(requested), frames)
+        self.assertLessEqual(max(requested), 32 * 1024)
+
+
 class ChunkPlannerRegressionTests(unittest.TestCase):
     def test_planned_windows_cover_decoded_duration_without_gaps_or_oversized_tail(self):
         from engines.whisper_cpp import _plan_chunk_starts
