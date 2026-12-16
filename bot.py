@@ -99,13 +99,28 @@ async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
         read_timeout=TELEGRAM_GET_FILE_READ_TIMEOUT,
         pool_timeout=TELEGRAM_POOL_TIMEOUT,
     )
-    await telegram_file.download_to_drive(
-        custom_path=str(target),
-        connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
-        read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
-        write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
-        pool_timeout=TELEGRAM_POOL_TIMEOUT,
-    )
+    try:
+        await telegram_file.download_to_drive(
+            custom_path=str(target),
+            connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
+            read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
+            write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
+            pool_timeout=TELEGRAM_POOL_TIMEOUT,
+        )
+    except BaseException:
+        # Telegram's downloader writes directly to custom_path. A reset,
+        # timeout, or task cancellation can therefore leave a truncated file
+        # that looks like a valid upload to later handlers or maintenance.
+        # These targets are per-message UUID paths, so remove only this attempt.
+        try:
+            Path(target).unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Unvollständiger Telegram-Download konnte nicht entfernt werden: %s",
+                target,
+                exc_info=True,
+            )
+        raise
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
