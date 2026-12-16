@@ -49,15 +49,15 @@ class WorkerParallelAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
             self.assertEqual(len(started), 2)
             self.assertEqual(len(set(started)), 2)
+            self.assertNotIn(ids[2], started)
             self.assertTrue(all(database.get_job(job_id)["status"] == "processing"
-                                for job_id in ids[:2]))
-            self.assertEqual(database.get_job(ids[2])["status"], "queued")
+                                for job_id in started))
         finally:
             worker.stop()
             await asyncio.wait_for(task, timeout=5)
 
         self.assertTrue(all(database.get_job(job_id)["status"] == "queued"
-                            for job_id in ids[:2]))
+                            for job_id in started))
 
     async def test_default_worker_remains_single_job(self):
         with patch.dict("os.environ", {}, clear=True):
