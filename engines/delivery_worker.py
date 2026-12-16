@@ -189,6 +189,17 @@ def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
         )
 
 
+def _cleanup_after_orphaned_sender(task: asyncio.Task, path: Path, job_id: str) -> None:
+    """Keep the upload file alive until a cancellation-resistant sender exits."""
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("Entkoppelter Telegram-Sender endete mit Fehler: %s", job_id)
+    _cleanup_compressed_copy(path, job_id)
+
+
 class DeliveryWorker:
     def __init__(self, sender: Sender):
         self.sender = sender
@@ -249,6 +260,7 @@ class DeliveryWorker:
         sender_task: asyncio.Task | None = None
         original = Path(job["output_path"])
         compressed = None
+        defer_compressed_cleanup = False
 
         try:
             _require_regular_file(original, "Ausgabevideo")
@@ -276,6 +288,7 @@ class DeliveryWorker:
                 if lease_wait_task in done and lease_lost.is_set():
                     sender_stopped = await _cancel_sender_bounded(sender_task)
                     if not sender_stopped:
+                        defer_compressed_cleanup = compressed is not None
                         # A cancellation-resistant sender may still complete the
                         # remote Telegram request. Quarantine while this worker
                         # still owns the lease so stale recovery cannot resend it.
@@ -316,7 +329,9 @@ class DeliveryWorker:
             # sender before releasing the lease; otherwise it can finish in
             # the background after an owner retry and create a duplicate send.
             if sender_task is not None and not sender_task.done():
-                await _cancel_sender_bounded(sender_task)
+                sender_stopped = await _cancel_sender_bounded(sender_task)
+                if not sender_stopped:
+                    defer_compressed_cleanup = compressed is not None
             if not sent:
                 try:
                     if send_started:
@@ -390,7 +405,13 @@ class DeliveryWorker:
             # Auch bei Abbruch oder Fehler beim Speichern des Versandstatus
             # muss die temporäre Komprimierungskopie entfernt werden.
             if compressed is not None:
-                _cleanup_compressed_copy(compressed, job_id)
+                if defer_compressed_cleanup and sender_task is not None:
+                    sender_task.add_done_callback(
+                        lambda task, path=compressed, identifier=job_id:
+                            _cleanup_after_orphaned_sender(task, path, identifier)
+                    )
+                else:
+                    _cleanup_compressed_copy(compressed, job_id)
             heartbeat.cancel()
             try:
                 await heartbeat
