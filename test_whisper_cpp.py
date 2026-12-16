@@ -1227,6 +1227,46 @@ class WhisperLongTranscriptResourceTests(unittest.TestCase):
         _validate_total_word_cues([None] * MAX_TOTAL_WORD_CUES)
 
 
+class WhisperPrimaryVideoStreamSelectionTests(unittest.TestCase):
+    def test_attached_cover_art_is_ignored_when_selecting_video_duration(self):
+        from engines.whisper_cpp import _select_primary_video_stream
+        cover = {
+            "codec_type": "video",
+            "duration": "0.04",
+            "disposition": {"attached_pic": 1},
+        }
+        motion = {
+            "codec_type": "video",
+            "duration": "12.0",
+            "disposition": {"attached_pic": 0},
+        }
+        audio = {"codec_type": "audio", "duration": "12.0"}
+        self.assertIs(_select_primary_video_stream([cover, audio, motion]), motion)
+
+    def test_ambiguous_multiple_motion_video_streams_fail_closed(self):
+        from engines.whisper_cpp import _select_primary_video_stream
+        streams = [
+            {"codec_type": "video", "disposition": {"attached_pic": 0}},
+            {"codec_type": "video", "disposition": {"attached_pic": 0}},
+        ]
+        with self.assertRaisesRegex(ValueError, "genau eine aktive Bildspur"):
+            _select_primary_video_stream(streams)
+
+    def test_missing_motion_video_stream_fails_closed(self):
+        from engines.whisper_cpp import _select_primary_video_stream
+        with self.assertRaisesRegex(ValueError, "genau eine aktive Bildspur"):
+            _select_primary_video_stream([
+                {"codec_type": "video", "disposition": {"attached_pic": 1}},
+            ])
+
+    def test_malformed_cover_art_disposition_is_rejected(self):
+        from engines.whisper_cpp import _select_primary_video_stream
+        with self.assertRaisesRegex(ValueError, "Cover-Art-Disposition"):
+            _select_primary_video_stream([
+                {"codec_type": "video", "disposition": {"attached_pic": True}},
+            ])
+
+
 class WhisperChunkCueResourceBoundTests(unittest.TestCase):
     def test_chunk_bounds_reject_non_sequences_and_more_than_maximum_cues(self):
         from engines.whisper_cpp import MAX_WORD_CUES, _validate_chunk_word_bounds
