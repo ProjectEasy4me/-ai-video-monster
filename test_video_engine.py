@@ -2059,6 +2059,7 @@ class VideoDecodeValidationStreamMappingTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.video_engine._run", new=AsyncMock(return_value="")) as run:
                 await _verify_render_decode(source)
             command = run.await_args.args[0]
+            self.assertIn("-nostdin", command)
             self.assertIn("0:V:0", command)
             self.assertNotIn("0:v:0", command)
 
