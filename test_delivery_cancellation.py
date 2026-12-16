@@ -573,6 +573,62 @@ class DeliveryCompressionCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(source.with_name("large.delivery.mp4").exists())
 
 
+
+class DeliveryFFprobeProcessGroupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compression_ffprobe_starts_in_isolated_process_group(self):
+        import json
+        import engines.delivery_worker as delivery_worker
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "large.mp4"
+            with output.open("wb") as stream:
+                stream.truncate(delivery_worker.MAX_UPLOAD_BYTES + 1)
+
+            spawned = []
+
+            class Child:
+                returncode = 0
+
+            async def fake_spawn(*args, **kwargs):
+                spawned.append((args, kwargs))
+                if args[0] == "ffmpeg":
+                    Path(args[-1]).write_bytes(b"compressed-video")
+                return Child()
+
+            async def fake_communicate(process, **_kwargs):
+                if any(args[0] == "ffprobe" for args, _ in spawned[-1:]):
+                    return (
+                        json.dumps({"streams": [{
+                            "codec_type": "video",
+                            "disposition": {"attached_pic": 0},
+                        }]}).encode(),
+                        b"",
+                        False,
+                        False,
+                    )
+                return b"", b"", False, False
+
+            with patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                side_effect=fake_spawn,
+            ), patch(
+                "engines.delivery_worker._communicate_bounded",
+                new=AsyncMock(side_effect=fake_communicate),
+            ), patch(
+                "engines.delivery_worker._verify_render_decode",
+                new=AsyncMock(return_value=None),
+            ):
+                compressed = await compress_for_delivery(output)
+
+            self.assertIsNotNone(compressed)
+            ffmpeg_spawn = next(item for item in spawned if item[0][0] == "ffmpeg")
+            ffprobe_spawn = next(item for item in spawned if item[0][0] == "ffprobe")
+            if os.name == "posix":
+                self.assertTrue(ffmpeg_spawn[1]["start_new_session"])
+                self.assertTrue(ffprobe_spawn[1]["start_new_session"])
+            self.assertEqual(compressed.read_bytes(), b"compressed-video")
+            compressed.unlink()
+
 if __name__ == "__main__":
     unittest.main()
 
