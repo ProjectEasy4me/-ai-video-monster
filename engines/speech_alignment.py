@@ -373,9 +373,8 @@ async def transcribe_local_words(
 
     # Probe via ffprobe before allocating the model or decoding audio. Prefer
     # exact primary-video stream ticks when a container omits format.duration.
-    from engines.video_engine import (
-        _select_primary_video_stream, _stream_duration_seconds, probe_video,
-    )
+    from engines.video_engine import _stream_duration_seconds, probe_video
+    from engines.whisper_cpp import _select_primary_video_stream
     metadata = await probe_video(source)
     try:
         if not isinstance(metadata, dict):
