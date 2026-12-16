@@ -1088,3 +1088,21 @@ class WhisperBoundedJSONFileTests(unittest.TestCase):
             path.write_bytes(b'{"x":"' + bytes([255]) + b'"}')
             with self.assertRaisesRegex(RuntimeError, "UTF-8"):
                 _read_whisper_json_bounded(path)
+
+
+class WhisperChunkCueResourceBoundTests(unittest.TestCase):
+    def test_chunk_bounds_reject_non_sequences_and_more_than_maximum_cues(self):
+        from engines.whisper_cpp import MAX_WORD_CUES, _validate_chunk_word_bounds
+        for words in (None, "not-a-word-list", iter(())):
+            with self.subTest(words=type(words).__name__), self.assertRaisesRegex(ValueError, "Wort-Cues"):
+                _validate_chunk_word_bounds(words, 2.0)
+        excessive = tuple(RecognizedWord("word", i * 0.1, i * 0.1 + 0.05)
+                          for i in range(MAX_WORD_CUES + 1))
+        with self.assertRaisesRegex(ValueError, "500 Wort-Cues"):
+            _validate_chunk_word_bounds(excessive, 120.0)
+
+    def test_chunk_bounds_accept_exactly_maximum_cue_count(self):
+        from engines.whisper_cpp import MAX_WORD_CUES, _validate_chunk_word_bounds
+        words = tuple(RecognizedWord("word", i * 0.1, i * 0.1 + 0.05)
+                      for i in range(MAX_WORD_CUES))
+        _validate_chunk_word_bounds(words, 120.0)
