@@ -401,6 +401,13 @@ class StaleDeliveryArtifactCleanupTests(unittest.TestCase):
                 with self.subTest(age=age), self.assertRaises(ValueError):
                     cleanup_stale_delivery_artifacts(directory, max_age_seconds=age)
 
+    def test_extreme_integer_clock_is_rejected_without_overflow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "Zeitstempel"):
+                cleanup_stale_delivery_artifacts(
+                    directory, max_age_seconds=10, now=10 ** 1000
+                )
+
 
 
 class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
