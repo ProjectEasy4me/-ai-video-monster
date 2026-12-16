@@ -14,7 +14,7 @@ from pathlib import Path
 from engines.atomic_files import durable_replace
 from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.process_control import terminate_process_tree
-video importfrom typing import Any
+from typing import Any
 
 
 FFMPEG = "ffmpeg"
@@ -751,7 +751,7 @@ async def render_video(
         raise ValueError("Nicht erlaubter Audioeffekt")
 
     output.parent.mkdir(parents=True, exist_ok=True)
-unsafe render cleanup    # The leaf was checked above; do not re-stat it here. Publication uses
+    # The leaf was checked above; do not re-stat it here. Publication uses
     # os.replace on the directory entry, so a post-check symlink swap is replaced
     # atomically rather than followed. Rechecking would reopen a TOCTOU window.
 
