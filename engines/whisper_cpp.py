@@ -253,10 +253,10 @@ def _select_primary_video_stream(streams: Any) -> dict[str, Any]:
             raise ValueError("ffprobe lieferte ungültige Streammetadaten.")
         if stream.get("codec_type") != "video":
             continue
-        disposition = stream.get("disposition", {})
-        if not isinstance(disposition, dict):
-            raise ValueError("ffprobe lieferte ungültige Streamdisposition.")
-        attached_pic = disposition.get("attached_pic", 0)
+        disposition = stream.get("disposition")
+        if not isinstance(disposition, dict) or "attached_pic" not in disposition:
+            raise ValueError("ffprobe lieferte keine prüfbare Streamdisposition.")
+        attached_pic = disposition.get("attached_pic")
         if type(attached_pic) is not int or attached_pic not in (0, 1):
             raise ValueError("ffprobe lieferte ungültige Cover-Art-Disposition.")
         if not attached_pic:
@@ -834,7 +834,7 @@ async def transcribe_whisper_cpp(
         # create empty inference chunks or silently truncate speech.
         probe_out, _probe_err, probe_returncode = await _run_native_media_process(
             [ffprobe, "-v", "error", "-show_entries",
-             "format=duration:stream=codec_type,duration,duration_ts,time_base",
+             "format=duration:stream=codec_type,duration,duration_ts,time_base:stream_disposition=attached_pic",
              "-of", "json", str(source)],
             stage_timeout=20.0, deadline=deadline, stage="ffprobe",
         )
