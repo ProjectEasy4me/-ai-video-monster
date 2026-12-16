@@ -1404,6 +1404,32 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(self.output.exists())
 
+    async def test_long_render_does_not_use_percentage_based_duration_drift_tolerance(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(path):
+            duration = "600" if Path(path) == self.source else "305"
+            return {
+                "format": {"duration": duration},
+                "streams": [{
+                    "codec_type": "video",
+                    "width": 1080,
+                    "height": 1920,
+                    "avg_frame_rate": "30/1",
+                }],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            # 600 s at 2x should produce 300 s. The previous 2% allowance
+            # accepted 305 s (5 s drift); the fixed tolerance must reject it.
+            with self.assertRaisesRegex(RuntimeError, "Falsche Ausgabe-Dauer"):
+                await render_video(self.source, self.output, speed=2.0)
+        self.assertFalse(self.output.exists())
+
     async def test_render_accepts_expected_duration_with_small_container_tolerance(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
