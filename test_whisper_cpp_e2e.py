@@ -62,6 +62,26 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(observed)
         self.assertEqual([word.text for word in result.words], ["Hello", "world!"])
 
+    async def test_missing_container_duration_uses_exact_primary_video_duration(self):
+        from engines import whisper_cpp
+        original_runner = whisper_cpp._run_native_media_process
+
+        async def without_format_duration(command, **kwargs):
+            result = await original_runner(command, **kwargs)
+            if Path(command[0]).name == "ffprobe":
+                payload = json.loads(result[0].decode("utf-8"))
+                payload.pop("format", None)
+                result = (json.dumps(payload).encode("utf-8"), *result[1:])
+            return result
+
+        with patch("engines.whisper_cpp._run_native_media_process",
+                   side_effect=without_format_duration):
+            result = await transcribe_whisper_cpp(
+                self.video, self.model, language="en", executable=str(self.cli),
+                cpu_threads=1, timeout_seconds=30,
+            )
+        self.assertEqual([word.text for word in result.words], ["Hello", "world!"])
+
     async def test_real_ffmpeg_input_stub_cli_and_ffprobe_bounded_word_times(self):
         result = await transcribe_whisper_cpp(
             self.video, self.model, language="en", executable=str(self.cli),
