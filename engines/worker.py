@@ -53,23 +53,37 @@ def _consume_orphan_result(task: asyncio.Task) -> None:
 _ORPHANED_PROCESSOR_SETTLERS: set[asyncio.Task] = set()
 
 
-async def _cancel_processor_bounded(task: asyncio.Task, job_id: str) -> bool:
-    """Request cancellation and report whether the processor actually stopped."""
+async def _await_task_shielded(task: asyncio.Future):
+    """Finish an internal cleanup task despite repeated cancellation of its owner."""
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            interrupted = True
+    return task.result(), interrupted
+
+
+async def _cancel_processor_bounded(task: asyncio.Task, job_id: str) -> tuple[bool, bool]:
+    """Request cancellation and report stop completion plus repeated cancellation."""
     if task.done():
-        await asyncio.gather(task, return_exceptions=True)
-        return True
+        _consume_orphan_result(task)
+        return True, False
     task.cancel()
-    done, _ = await asyncio.wait({task}, timeout=PROCESSOR_CANCEL_GRACE_SECONDS)
+    wait_task = asyncio.create_task(
+        asyncio.wait({task}, timeout=PROCESSOR_CANCEL_GRACE_SECONDS)
+    )
+    (done, _), interrupted = await _await_task_shielded(wait_task)
     if done:
-        await asyncio.gather(task, return_exceptions=True)
-        return True
+        _consume_orphan_result(task)
+        return True, interrupted
     logger.error(
         "Processor ignoriert Cancellation; Job-Lease bleibt bis zum Ende des "
         "Orphan-Prozessors aktiv: %s",
         job_id,
     )
     task.add_done_callback(_consume_orphan_result)
-    return False
+    return False, interrupted
 
 
 async def _settle_orphaned_processor(
@@ -224,16 +238,31 @@ class Worker:
 
         finally:
             # Shutdown cancels every admitted job, not just the most recent one.
+            # Shield the join: a second cancellation must not interrupt lease
+            # hand-off, heartbeat transfer, or the worker's running-state reset.
+            current_task = asyncio.current_task()
+            initial_cancellations = (
+                current_task.cancelling() if current_task is not None else 0
+            )
             active = tuple(self._active_tasks)
             for task in active:
                 task.cancel()
+            interrupted = False
             if active:
-                await asyncio.gather(*active, return_exceptions=True)
+                join_task = asyncio.gather(*active, return_exceptions=True)
+                while not join_task.done():
+                    try:
+                        await asyncio.shield(join_task)
+                    except asyncio.CancelledError:
+                        interrupted = True
+                join_task.result()
             self._active_tasks.clear()
             self._active_job_ids.clear()
             self._refresh_active_job()
             self.running = False
             logger.info("Worker beendet: %s", self.worker_id)
+            if interrupted and initial_cancellations == 0:
+                raise asyncio.CancelledError
 
     async def _process_job(self, job: dict) -> None:
         job_id = job["id"]
@@ -257,7 +286,9 @@ class Worker:
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if lease_wait_task in done and lease_lost.is_set() and not processor_task.done():
-                await _cancel_processor_bounded(processor_task, job_id)
+                _, interrupted = await _cancel_processor_bounded(processor_task, job_id)
+                if interrupted:
+                    raise asyncio.CancelledError
                 raise database.WorkerOwnershipError(
                     "Job-Lease während der Verarbeitung verloren; Processor abgebrochen"
                 )
@@ -284,7 +315,7 @@ class Worker:
 
         except asyncio.CancelledError:
             logger.warning("Job durch Worker-Stopp unterbrochen: %s", job_id)
-            processor_stopped = await _cancel_processor_bounded(processor_task, job_id)
+            processor_stopped, _ = await _cancel_processor_bounded(processor_task, job_id)
             if processor_stopped:
                 try:
                     database.update_job(

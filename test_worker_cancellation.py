@@ -166,6 +166,53 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current["status"], "queued")
         self.assertIsNone(current["worker_id"])
 
+
+    async def test_worker_shutdown_survives_repeated_cancellation_and_releases_resources(self):
+        job_id = database.create_job(123, "Repeated worker shutdown cancellation")
+        started = asyncio.Event()
+        cancellation_seen = asyncio.Event()
+        release_orphan = asyncio.Event()
+        finished = asyncio.Event()
+
+        async def resistant_processor(_job):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancellation_seen.set()
+                await release_orphan.wait()
+                finished.set()
+                return "late-worker-shutdown-output.mp4"
+
+        worker = Worker(resistant_processor, "worker-repeated-stop")
+        with patch("engines.worker.PROCESSOR_CANCEL_GRACE_SECONDS", 0.08), patch(
+            "engines.worker.HEARTBEAT_INTERVAL", 0.01
+        ):
+            run = asyncio.create_task(worker.start())
+            await asyncio.wait_for(started.wait(), timeout=1)
+            run.cancel()
+            await asyncio.wait_for(cancellation_seen.wait(), timeout=1)
+            await asyncio.sleep(0.01)
+            run.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(run, timeout=1)
+
+        self.assertFalse(worker.running)
+        current = database.get_job(job_id)
+        self.assertEqual(current["status"], "processing")
+        self.assertEqual(current["worker_id"], "worker-repeated-stop")
+        self.assertIsNone(database.claim_next_job("replacement-after-double-stop"))
+
+        release_orphan.set()
+        await asyncio.wait_for(finished.wait(), timeout=1)
+        for _ in range(100):
+            current = database.get_job(job_id)
+            if current["status"] != "processing":
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(current["status"], "queued")
+        self.assertIsNone(current["worker_id"])
+
     async def test_cancelled_processing_job_is_requeued(self):
         job_id = database.create_job(123, "Unterbrechbarer Auftrag")
         job = database.claim_next_job("worker-test")
