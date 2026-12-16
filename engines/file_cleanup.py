@@ -118,11 +118,15 @@ def cleanup_stale_delivery_artifacts(
     """Remove orphaned UUID delivery copies after a crash, never active ones."""
     if type(max_age_seconds) is not int or max_age_seconds <= 0:
         raise ValueError("max_age_seconds muss eine positive ganze Zahl sein")
-    if now is not None and (
-        isinstance(now, bool) or not isinstance(now, (int, float))
-        or not math.isfinite(now)
-    ):
-        raise ValueError("now muss ein endlicher Zeitstempel sein")
+    if now is not None:
+        if isinstance(now, bool) or not isinstance(now, (int, float)):
+            raise ValueError("now muss ein endlicher Zeitstempel sein")
+        try:
+            finite_now = math.isfinite(float(now))
+        except (OverflowError, TypeError, ValueError):
+            finite_now = False
+        if not finite_now:
+            raise ValueError("now muss ein endlicher Zeitstempel sein")
 
     configured_root = Path(directory)
     if configured_root.is_symlink() or not configured_root.is_dir():
