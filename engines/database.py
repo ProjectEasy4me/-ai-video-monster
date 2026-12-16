@@ -439,8 +439,10 @@ def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
     # The frame counts are then unavailable, not corrupt. Accept only this
     # exact sentinel combination; all other negative/non-integer values remain
     # errors so unexpected SQLite results cannot be silently hidden.
+    integer_values = all(type(value) is int for value in values)
     unavailable_counts = (
-        busy == 1 and log_frames == -1 and checkpointed_frames == -1
+        integer_values
+        and busy == 1 and log_frames == -1 and checkpointed_frames == -1
     )
     invalid_busy = type(busy) is not int or busy not in (0, 1)
     invalid_counts = (
