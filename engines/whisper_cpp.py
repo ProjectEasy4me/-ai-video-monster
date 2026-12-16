@@ -144,6 +144,7 @@ async def _run_native_media_process(
             *command,
             stdout=asyncio.subprocess.PIPE if capture_stdout else asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=(os.name == "posix"),
         )
         stdout, stderr = await _communicate_with_limits(
             process, stage_timeout=stage_timeout, deadline=deadline, stage=stage

@@ -1,4 +1,5 @@
 import asyncio
+import os
 import unittest
 import json
 import tempfile
@@ -336,6 +337,9 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
             __import__("sys").executable, "-c", "import time; time.sleep(30)",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
+        if os.name == "posix":
+            # The shared process reaper targets the dedicated process group.
+            self.assertEqual(os.getpgid(process.pid), process.pid)
         loop = asyncio.get_running_loop()
         task = asyncio.create_task(_communicate_with_limits(
             process, stage_timeout=40, deadline=loop.time()+45, stage="cancel-test"
