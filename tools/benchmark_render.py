@@ -101,6 +101,31 @@ def _device_diagnostics() -> dict:
     return device
 
 
+def _max_thermal_temperature(zones: object) -> float | None:
+    if not isinstance(zones, list):
+        return None
+    values = []
+    for zone in zones:
+        if not isinstance(zone, dict):
+            continue
+        value = zone.get("temperature_c")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(numeric) and -50.0 <= numeric <= 200.0:
+            values.append(numeric)
+    return max(values) if values else None
+
+
+def _thermal_change(before: float | None, after: float | None) -> float | None:
+    if before is None or after is None:
+        return None
+    return round(after - before, 1)
+
+
 def _parse_psnr_stats(payload: str) -> list[float]:
     values = []
     for line in payload.splitlines():
@@ -161,7 +186,11 @@ def _profile_checks(
     }
 
 
-async def run_benchmark(width: int, height: int, fps: int, duration: int) -> dict:
+async def run_benchmark(
+    width: int, height: int, fps: int, duration: int, repeat: int = 3,
+) -> dict:
+    if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= 5:
+        raise ValueError("Benchmark-Wiederholungen müssen zwischen 1 und 5 liegen.")
     results = {
         "device": _device_diagnostics(),
         "source": {"width": width, "height": height, "fps": fps, "duration": duration},
@@ -187,72 +216,93 @@ async def run_benchmark(width: int, height: int, fps: int, duration: int) -> dic
             raise RuntimeError(error.decode(errors="replace")[-3000:])
 
         for preference in ("hardware", "software"):
-            output = root / f"{preference}.mp4"
-            started = time.perf_counter()
-            try:
-                rendered = await render_video(
-                    source, output, width=width, height=height, fps=fps, crf=19,
-                    encoder_preference=preference,
-                )
-                elapsed = time.perf_counter() - started
-                metadata = await probe_video(output)
-                video = next(
-                    item for item in metadata["streams"]
-                    if item.get("codec_type") == "video"
-                    and not item.get("disposition", {}).get("attached_pic", 0)
-                )
-                audio = next(
-                    (item for item in metadata["streams"]
-                     if item.get("codec_type") == "audio"), None,
-                )
-                stats = root / f"{preference}-psnr.log"
-                compare = await asyncio.create_subprocess_exec(
-                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                    "-i", str(source), "-i", str(output),
-                    "-lavfi", f"[0:v:0][1:v:0]psnr=stats_file={stats}",
-                    "-f", "null", "-",
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                )
-                _, compare_error = await asyncio.wait_for(compare.communicate(), timeout=180)
-                if compare.returncode != 0:
-                    raise RuntimeError(
-                        "PSNR-Vergleich fehlgeschlagen: "
-                        + compare_error.decode(errors="replace")[-800:]
+            baseline_elapsed = None
+            for repetition in range(repeat):
+                    output = root / f"{preference}-{repetition + 1}.mp4"
+                    thermal_before = _max_thermal_temperature(
+                        _device_diagnostics().get("thermal_zones", [])
                     )
-                psnr_values = _parse_psnr_stats(stats.read_text(encoding="utf-8"))
-                average_psnr = round(sum(psnr_values) / len(psnr_values), 3) if psnr_values else None
-                output_duration = float(metadata["format"]["duration"])
-                checks = _profile_checks(
-                    preference, rendered, video, audio, output_duration, duration,
-                    len(psnr_values), average_psnr, width, height, fps,
-                )
-                results["profiles"].append({
-                    "requested_encoder": preference,
-                    "average_psnr_db": average_psnr,
-                    "psnr_frames": len(psnr_values),
-                    "success": all(checks.values()),
-                    "validation": checks,
-                    "selected_encoder": rendered["encoder"],
-                    "elapsed_seconds": round(elapsed, 3),
-                    "size_bytes": output.stat().st_size,
-                    "duration_seconds": output_duration,
-                    "video_codec": video.get("codec_name"),
-                    "pixel_format": video.get("pix_fmt"),
-                    "frame_rate": video.get("avg_frame_rate"),
-                    "audio_sample_rate": audio.get("sample_rate") if audio else None,
-                    "audio_video_start_delta_seconds": (
-                        round(abs(float(video.get("start_time", 0))
-                                  - float(audio.get("start_time", 0))), 4)
-                        if audio else None
-                    ),
-                })
-            except Exception as exc:
-                results["profiles"].append({
-                    "requested_encoder": preference,
-                    "success": False,
-                    "elapsed_seconds": round(time.perf_counter() - started, 3),
-                    "error": f"{type(exc).__name__}: {exc}"[:1200],
-                })
+                    started = time.perf_counter()
+                try:
+                    rendered = await render_video(
+                        source, output, width=width, height=height, fps=fps, crf=19,
+                        encoder_preference=preference,
+                    )
+                    elapsed = time.perf_counter() - started
+                    if baseline_elapsed is None:
+                        baseline_elapsed = elapsed
+                    elapsed_vs_first = round(elapsed / baseline_elapsed, 3) if baseline_elapsed else None
+                    thermal_after = _max_thermal_temperature(
+                        _device_diagnostics().get("thermal_zones", [])
+                    )
+                    metadata = await probe_video(output)
+                    video = next(
+                        item for item in metadata["streams"]
+                        if item.get("codec_type") == "video"
+                        and not item.get("disposition", {}).get("attached_pic", 0)
+                    )
+                    audio = next(
+                        (item for item in metadata["streams"]
+                         if item.get("codec_type") == "audio"), None,
+                    )
+                    stats = root / f"{preference}-{repetition + 1}-psnr.log"
+                    compare = await asyncio.create_subprocess_exec(
+                        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                        "-i", str(source), "-i", str(output),
+                        "-lavfi", f"[0:v:0][1:v:0]psnr=stats_file={stats}",
+                        "-f", "null", "-",
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    )
+                    _, compare_error = await asyncio.wait_for(compare.communicate(), timeout=180)
+                    if compare.returncode != 0:
+                        raise RuntimeError(
+                            "PSNR-Vergleich fehlgeschlagen: "
+                            + compare_error.decode(errors="replace")[-800:]
+                        )
+                    psnr_values = _parse_psnr_stats(stats.read_text(encoding="utf-8"))
+                    average_psnr = round(sum(psnr_values) / len(psnr_values), 3) if psnr_values else None
+                    output_duration = float(metadata["format"]["duration"])
+                    checks = _profile_checks(
+                        preference, rendered, video, audio, output_duration, duration,
+                        len(psnr_values), average_psnr, width, height, fps,
+                    )
+                    results["profiles"].append({
+                        "requested_encoder": preference,
+                        "repeat_index": repetition + 1,
+                        "elapsed_vs_first_run": elapsed_vs_first,
+                        "thermal_before_c": thermal_before,
+                        "thermal_after_c": thermal_after,
+                        "thermal_delta_c": _thermal_change(thermal_before, thermal_after),
+                        "average_psnr_db": average_psnr,
+                        "psnr_frames": len(psnr_values),
+                        "success": all(checks.values()),
+                        "validation": checks,
+                        "selected_encoder": rendered["encoder"],
+                        "elapsed_seconds": round(elapsed, 3),
+                        "size_bytes": output.stat().st_size,
+                        "duration_seconds": output_duration,
+                        "video_codec": video.get("codec_name"),
+                        "pixel_format": video.get("pix_fmt"),
+                        "frame_rate": video.get("avg_frame_rate"),
+                        "audio_sample_rate": audio.get("sample_rate") if audio else None,
+                        "audio_video_start_delta_seconds": (
+                            round(abs(float(video.get("start_time", 0))
+                                      - float(audio.get("start_time", 0))), 4)
+                            if audio else None
+                        ),
+                    })
+                except Exception as exc:
+                    results["profiles"].append({
+                        "requested_encoder": preference,
+                        "repeat_index": repetition + 1,
+                        "thermal_before_c": thermal_before,
+                        "thermal_after_c": _max_thermal_temperature(
+                            _device_diagnostics().get("thermal_zones", [])
+                        ),
+                        "success": False,
+                        "elapsed_seconds": round(time.perf_counter() - started, 3),
+                        "error": f"{type(exc).__name__}: {exc}"[:1200],
+                    })
     return results
 
 
@@ -262,14 +312,18 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=1920)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--duration", type=int, default=4)
+    parser.add_argument("--repeat", type=int, default=3,
+                        help="Wiederholungen je Encoder zur Erkennung von Leistungsabfall (1–5)")
     args = parser.parse_args()
     if (args.width < 256 or args.height < 256 or args.width % 2
             or args.height % 2 or not 1 <= args.fps <= 60
-            or not 1 <= args.duration <= 30):
+            or not 1 <= args.duration <= 30 or not 1 <= args.repeat <= 5):
         parser.error("Resolution, FPS oder Dauer liegt außerhalb der erlaubten Grenzen.")
-    result = asyncio.run(run_benchmark(args.width, args.height, args.fps, args.duration))
+    result = asyncio.run(run_benchmark(
+        args.width, args.height, args.fps, args.duration, repeat=args.repeat
+    ))
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    if not any(item["success"] for item in result["profiles"]):
+    if not result["profiles"] or not all(item["success"] for item in result["profiles"]):
         raise SystemExit(1)
 
 
