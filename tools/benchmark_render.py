@@ -70,8 +70,36 @@ async def run_benchmark(width: int, height: int, fps: int, duration: int) -> dic
                      if item.get("codec_type") == "audio"),
                     None,
                 )
+                stats = root / f"{preference}-psnr.log"
+                compare = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(source), "-i", str(output),
+                    "-lavfi", f"[0:v:0][1:v:0]psnr=stats_file={stats}",
+                    "-f", "null", "-",
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                )
+                _, compare_error = await asyncio.wait_for(compare.communicate(), timeout=180)
+                if compare.returncode != 0:
+                    raise RuntimeError(
+                        "PSNR-Vergleich fehlgeschlagen: "
+                        + compare_error.decode(errors="replace")[-800:]
+                    )
+                psnr_values = []
+                for line in stats.read_text(encoding="utf-8").splitlines():
+                    for field in line.split():
+                        if field.startswith("psnr_avg:"):
+                            try:
+                                psnr_values.append(float(field.split(":", 1)[1]))
+                            except ValueError:
+                                pass
+                average_psnr = (
+                    round(sum(psnr_values) / len(psnr_values), 3)
+                    if psnr_values else None
+                )
                 results["profiles"].append({
                     "requested_encoder": preference,
+                    "average_psnr_db": average_psnr,
+                    "psnr_frames": len(psnr_values),
                     "success": True,
                     "selected_encoder": rendered["encoder"],
                     "elapsed_seconds": round(elapsed, 3),
