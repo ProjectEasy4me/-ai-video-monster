@@ -181,6 +181,9 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.words), 600)
         self.assertEqual(result.words[0].text, "word000")
         self.assertEqual(result.words[-1].text, "word099")
+        captions = self.root / "long-transcript.vtt"
+        write_word_vtt(result.words, captions)
+        self.assertEqual(captions.read_text(encoding="utf-8").count(" --> "), 600)
 
     async def test_chunking_uses_decoded_audio_duration_not_container_tail(self):
         # A 3 s video with only 2 s of audio must not schedule an empty tail
