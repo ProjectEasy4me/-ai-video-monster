@@ -1346,6 +1346,181 @@ async def render_subtitle_preview(
 
 
 MAX_TIKTOK_OUTPUT_BYTES = 45 * 1024 * 1024
+MAX_TIKTOK_AUDIO_LAYERS = 12
+
+
+async def _prepare_tiktok_audio_layers(
+    audio_layers: list[dict[str, Any]] | None,
+    timeline_duration: float,
+) -> list[dict[str, Any]]:
+    """Validate independent, offset audio sources before they enter an FFmpeg graph."""
+    if audio_layers is None:
+        return []
+    if not isinstance(audio_layers, list) or len(audio_layers) > MAX_TIKTOK_AUDIO_LAYERS:
+        raise ValueError("Es sind höchstens zwölf zusätzliche Audio-Layer erlaubt.")
+    prepared: list[dict[str, Any]] = []
+    allowed_fields = {
+        "path", "role", "start_seconds", "source_start_seconds",
+        "duration_seconds", "gain_db", "normalize", "ducking",
+    }
+    for index, layer in enumerate(audio_layers):
+        if not isinstance(layer, dict) or set(layer) - allowed_fields:
+            raise ValueError(f"Audio-Layer {index + 1} enthält ungültige Felder.")
+        raw_path = layer.get("path")
+        if not isinstance(raw_path, (str, Path)) or not str(raw_path).strip():
+            raise ValueError(f"Audio-Layer {index + 1} benötigt einen Dateipfad.")
+        path = Path(raw_path)
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Audio-Layer {index + 1} muss eine reguläre Datei sein.")
+        path = path.resolve()
+        role = layer.get("role")
+        if role not in ("music", "voice", "sfx"):
+            raise ValueError(f"Audio-Layer {index + 1} hat eine ungültige Rolle.")
+
+        def finite_number(name: str, default: float | None = None) -> float:
+            value = layer.get(name, default)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"Audio-Layer {index + 1}: {name} ist ungültig.")
+            result = float(value)
+            if not math.isfinite(result):
+                raise ValueError(f"Audio-Layer {index + 1}: {name} muss endlich sein.")
+            return result
+
+        timeline_start = finite_number("start_seconds")
+        source_start = finite_number("source_start_seconds", 0.0)
+        gain_db = finite_number("gain_db", 0.0)
+        if not 0 <= timeline_start < timeline_duration:
+            raise ValueError(f"Audio-Layer {index + 1} startet außerhalb der Timeline.")
+        if source_start < 0 or not -60 <= gain_db <= 12:
+            raise ValueError(f"Audio-Layer {index + 1} hat ungültigen Quellstart oder Gain.")
+        normalize = layer.get("normalize", True)
+        ducking = layer.get("ducking", role == "music")
+        if type(normalize) is not bool or type(ducking) is not bool:
+            raise ValueError(f"Audio-Layer {index + 1}: normalize/ducking muss boolesch sein.")
+        if role != "music" and ducking:
+            raise ValueError("Ducking ist nur für Musik-Layer vorgesehen.")
+
+        metadata = await probe_video(path)
+        streams = metadata.get("streams", [])
+        audio = [stream for stream in streams if stream.get("codec_type") == "audio"]
+        if len(audio) != 1:
+            raise ValueError(f"Audio-Layer {index + 1} muss genau eine Audiospur enthalten.")
+        raw_duration = audio[0].get("duration") or metadata.get("format", {}).get("duration")
+        if isinstance(raw_duration, bool):
+            raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.")
+        try:
+            source_duration = float(raw_duration)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.") from exc
+        if not math.isfinite(source_duration) or source_duration <= source_start:
+            raise ValueError(f"Audio-Layer {index + 1} beginnt hinter dem Quellende.")
+
+        requested_duration = layer.get("duration_seconds")
+        if requested_duration is None:
+            duration = min(source_duration - source_start, timeline_duration - timeline_start)
+        else:
+            duration = finite_number("duration_seconds")
+        if (
+            duration <= 0
+            or duration > timeline_duration - timeline_start + 0.001
+            or source_start + duration > source_duration + 0.05
+        ):
+            raise ValueError(f"Audio-Layer {index + 1} hat eine ungültige Laufzeit.")
+
+        prepared.append({
+            "path": str(path),
+            "role": role,
+            "start_seconds": timeline_start,
+            "source_start_seconds": source_start,
+            "duration_seconds": min(duration, timeline_duration - timeline_start),
+            "gain_db": gain_db,
+            "normalize": normalize,
+            "ducking": ducking,
+        })
+    return prepared
+
+
+def _append_tiktok_audio_mix(
+    filters: list[str],
+    layers: list[dict[str, Any]],
+    source_audio: bool,
+    timeline_duration: float,
+) -> str:
+    """Create one bounded stereo mix with voice-triggered music ducking."""
+    def add_bus(labels: list[str], name: str) -> str:
+        if len(labels) == 1:
+            filters.append(f"[{labels[0]}]anull[{name}]")
+        else:
+            inputs = "".join(f"[{label}]" for label in labels)
+            filters.append(
+                f"{inputs}amix=inputs={len(labels)}:duration=longest:"
+                f"dropout_transition=0:normalize=0[{name}]"
+            )
+        return name
+
+    labels_by_role: dict[str, list[str]] = {
+        "music_duck": [], "music_plain": [], "voice": [], "sfx": [],
+    }
+    for index, layer in enumerate(layers, start=1):
+        label = f"layer{index}"
+        delay_ms = int(round(layer["start_seconds"] * 1000))
+        gain = 10 ** (layer["gain_db"] / 20.0)
+        chain = (
+            f"[{index}:a:0]asetpts=PTS-STARTPTS,"
+            f"atrim=start={layer['source_start_seconds']:.6f}:"
+            f"duration={layer['duration_seconds']:.6f},aresample=48000:async=1:first_pts=0"
+        )
+        if layer["normalize"]:
+            chain += ",loudnorm=I=-18:TP=-2:LRA=11"
+        if abs(gain - 1.0) > 1e-9:
+            chain += f",volume={gain:.8f}"
+        if delay_ms:
+            chain += f",adelay={delay_ms}:all=1"
+        chain += (
+            f",apad,atrim=duration={timeline_duration:.6f},"
+            f"asetpts=PTS-STARTPTS[{label}]"
+        )
+        filters.append(chain)
+        if layer["role"] == "music":
+            key = "music_duck" if layer["ducking"] else "music_plain"
+        else:
+            key = layer["role"]
+        labels_by_role[key].append(label)
+
+    voice_bus = add_bus(labels_by_role["voice"], "voicebus") if labels_by_role["voice"] else None
+    mix_inputs: list[str] = ["aout"] if source_audio else []
+    if labels_by_role["music_duck"]:
+        music_bus = add_bus(labels_by_role["music_duck"], "musicduckbus")
+        if voice_bus:
+            filters.append(
+                f"[{music_bus}][{voice_bus}]sidechaincompress="
+                "threshold=0.03:ratio=8:attack=20:release=350[duckedmusic]"
+            )
+            mix_inputs.append("duckedmusic")
+        else:
+            mix_inputs.append(music_bus)
+    if labels_by_role["music_plain"]:
+        mix_inputs.append(add_bus(labels_by_role["music_plain"], "musicplainbus"))
+    if voice_bus:
+        mix_inputs.append(voice_bus)
+    if labels_by_role["sfx"]:
+        mix_inputs.append(add_bus(labels_by_role["sfx"], "sfxbus"))
+
+    if len(mix_inputs) == 1:
+        filters.append(f"[{mix_inputs[0]}]anull[aoutmix]")
+    else:
+        inputs = "".join(f"[{label}]" for label in mix_inputs)
+        filters.append(
+            f"{inputs}amix=inputs={len(mix_inputs)}:duration=longest:"
+            "dropout_transition=0:normalize=0,"
+            "alimiter=limit=0.95:level=0[aoutmix]"
+        )
+    fade_length = min(0.20, timeline_duration / 10)
+    filters.append(
+        f"[aoutmix]afade=t=out:st={max(0.0, timeline_duration - fade_length):.6f}:"
+        f"d={fade_length:.6f}[aoutfinal]"
+    )
+    return "aoutfinal"
 
 
 async def export_tiktok_video(
@@ -1360,6 +1535,7 @@ async def export_tiktok_video(
     subtitle_language: str = "und",
     subtitle_format: str = "auto",
     karaoke: bool = False,
+    audio_layers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Render a real 1080x1920 TikTok MP4 from the selected source intervals."""
     source_raw = Path(input_path)
@@ -1571,6 +1747,15 @@ async def export_tiktok_video(
     expected_output_duration = sum(clip_durations) - sum(actual_overlaps if len(normalized) > 1 else [])
     if expected_output_duration <= 0:
         raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
+    prepared_audio_layers = await _prepare_tiktok_audio_layers(
+        audio_layers, expected_output_duration
+    )
+    has_output_audio = bool(audio_streams or prepared_audio_layers)
+    audio_output_label = "aout"
+    if prepared_audio_layers:
+        audio_output_label = _append_tiktok_audio_mix(
+            filters, prepared_audio_layers, bool(audio_streams), expected_output_duration
+        )
 
     subtitle_ass: Path | None = None
     if subtitle_path is not None:
@@ -1603,7 +1788,7 @@ async def export_tiktok_video(
             )
         )
         subtitle_ass.write_text(ass_content, encoding="utf-8")
-    audio_target_mbps = 0.16 if audio_streams else 0.0
+    audio_target_mbps = 0.16 if has_output_audio else 0.0
     size_budget_mbps = (
         max_output_bytes * 8 * 0.86 / expected_output_duration / 1_000_000
         - audio_target_mbps
@@ -1625,11 +1810,15 @@ async def export_tiktok_video(
     command = [
         FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source_raw.resolve()),
+    ]
+    for layer in prepared_audio_layers:
+        command.extend(["-i", layer["path"]])
+    command.extend([
         "-filter_complex", ";".join(filters),
         "-map", f"[{video_output_label}]",
     ]
-    if audio_streams:
-        command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "128k" if width == 720 else "160k", "-ar", "48000"])
+    if has_output_audio:
+        command.extend(["-map", f"[{audio_output_label}]", "-c:a", "aac", "-b:a", "128k" if width == 720 else "160k", "-ar", "48000"])
     else:
         command.append("-an")
     command.extend([
@@ -1663,7 +1852,7 @@ async def export_tiktok_video(
         rendered_audio = [
             item for item in rendered_streams if item.get("codec_type") == "audio"
         ]
-        if len(rendered_video) != 1 or len(rendered_audio) != len(audio_streams):
+        if len(rendered_video) != 1 or len(rendered_audio) != (1 if has_output_audio else 0):
             raise RuntimeError("Die TikTok-Ausgabe enthält unerwartete Medienstreams.")
         video = rendered_video[0]
         if video.get("width") != width or video.get("height") != height:
@@ -1721,7 +1910,8 @@ async def export_tiktok_video(
             "width": width,
             "height": height,
             "fps": 30,
-            "audio": bool(audio_streams),
+            "audio": has_output_audio,
+            "audio_layers": len(prepared_audio_layers),
             "segments": len(normalized),
         }
     except BaseException:
