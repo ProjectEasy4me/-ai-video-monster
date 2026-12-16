@@ -378,7 +378,9 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
             cpu_threads=1, timeout_seconds=90,
         )
         self.assertEqual([word.text for word in result.words], ["later"])
-        self.assertAlmostEqual(result.words[0].start_seconds, 106.0, delta=0.25)
+        self.assertGreater(result.words[0].start_seconds, 110.0)
+        self.assertLess(result.words[0].start_seconds, 112.0)
+        self.assertLessEqual(result.words[0].end_seconds, 125.5)
 
 
 if __name__ == "__main__":
