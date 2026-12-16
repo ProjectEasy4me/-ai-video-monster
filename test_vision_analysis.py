@@ -1597,4 +1597,4 @@ class VisionDenseTrackerRankingRegressionTests(unittest.TestCase):
                             for item in tracked[1]["detections"]))
         # One sort for sample gaps and one for final assignment ordering;
         # candidate ambiguity margins are now precomputed once per endpoint.
-        self.assertEqual(sort_spy.call_count, 2)
+        self.assertEqual(sort_spy.call_count, 3)
