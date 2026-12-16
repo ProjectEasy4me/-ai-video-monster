@@ -62,5 +62,32 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
         self.assertFalse(checks["audio_video_start_sync"])
 
 
+    def test_profile_validation_rejects_missing_stream_timing_metadata(self):
+        checks = _profile_checks(
+            "software", {"encoder": "libx264"},
+            {"codec_name": "h264", "width": 1080, "height": 1920,
+             "avg_frame_rate": "30/1", "pix_fmt": "yuv420p"},
+            {"sample_rate": "48000"}, 4.0, 4.0, 120, 47.0,
+            1080, 1920, 30,
+        )
+        self.assertFalse(checks["audio_video_start_sync"])
+        self.assertFalse(checks["audio_video_duration_sync"])
+        self.assertFalse(checks["video_container_duration_sync"])
+        self.assertFalse(checks["audio_container_duration_sync"])
+
+    def test_profile_validation_rejects_equal_but_truncated_streams(self):
+        checks = _profile_checks(
+            "software", {"encoder": "libx264"},
+            {"codec_name": "h264", "width": 1080, "height": 1920,
+             "avg_frame_rate": "30/1", "pix_fmt": "yuv420p",
+             "start_time": "0", "duration": "3.5"},
+            {"start_time": "0", "duration": "3.5", "sample_rate": "48000"},
+            4.0, 4.0, 120, 47.0, 1080, 1920, 30,
+        )
+        self.assertTrue(checks["audio_video_duration_sync"])
+        self.assertFalse(checks["video_container_duration_sync"])
+        self.assertFalse(checks["audio_container_duration_sync"])
+
+
 if __name__ == "__main__":
     unittest.main()
