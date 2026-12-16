@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engines.video_engine import probe_video, render_timeline
+from engines.timeline import render_timeline
+from engines.video_engine import probe_video
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),

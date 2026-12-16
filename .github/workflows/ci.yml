@@ -124,10 +124,7 @@ jobs:
       - name: Run real FFmpeg render quality and audio E2E tests
         run: python -m unittest -v test_video_quality_e2e.py
 
-      - name: Run real multi-scene timeline and crossfade E2E tests
-        run: python -m unittest -v test_timeline_e2e.py
-
-      - name: Run shared FFmpeg process admission tests
+      - name: Run real multi-scene timeline and crossfade E2E tests\n        run: python -m unittest -v test_timeline_e2e.py\n\n      - name: Run shared FFmpeg process admission tests
         run: python -m unittest -v test_ffmpeg_resources.py
 
       - name: Run vision analysis regression tests
