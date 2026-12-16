@@ -412,6 +412,37 @@ def release_staged_upload(path: str | os.PathLike[str], user_id: int | None = No
             )
 
 
+
+def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
+    """Run a bounded SQLite WAL checkpoint outside a write transaction.
+
+    The mode is an allow-listed SQL keyword (never caller-interpolated text).
+    PASSIVE is the safe default for routine diagnostics; stronger modes are
+    available to explicit maintenance callers and may report busy readers.
+    """
+    if not isinstance(mode, str) or mode.upper() not in {
+        "PASSIVE", "FULL", "RESTART", "TRUNCATE"
+    }:
+        raise ValueError("WAL-Checkpoint-Modus muss PASSIVE, FULL, RESTART oder TRUNCATE sein")
+    checkpoint_mode = mode.upper()
+    with _connect() as connection:
+        row = connection.execute(
+            f"PRAGMA wal_checkpoint({checkpoint_mode})"
+        ).fetchone()
+    if row is None or len(row) != 3:
+        raise DatabaseError("SQLite lieferte ein ungültiges WAL-Checkpoint-Ergebnis")
+    busy, log_frames, checkpointed_frames = row
+    values = (busy, log_frames, checkpointed_frames)
+    if any(type(value) is not int or value < 0 for value in values):
+        raise DatabaseError("SQLite lieferte ungültige WAL-Checkpoint-Zähler")
+    return {
+        "busy": busy,
+        "log_frames": log_frames,
+        "checkpointed_frames": checkpointed_frames,
+    }
+
+
+
 def get_job(job_id: str) -> Optional[dict]:
     _validate_job_id(job_id)
     with _connect() as db:
