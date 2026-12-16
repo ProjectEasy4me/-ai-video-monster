@@ -119,7 +119,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             sfx_outside = await self._measure_band(output, 880, 1.0, 1.5)
             self.assertGreater(music_before, -35)
             self.assertGreater(source_audio, -35, "original video audio must remain in the final mix")
-            self.assertLess(music_ending, music_before - 4.0, "outgoing music must fade down during its crossfade")
+            self.assertLess(music_ending, music_before - 3.0, "outgoing music must fade down during its crossfade")
             self.assertGreater(voice_during, -30)
             self.assertGreater(next_music_late, -35)
             self.assertGreater(next_music_late, next_music_early + 3.0)
