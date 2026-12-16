@@ -1259,6 +1259,13 @@ class WhisperPrimaryVideoStreamSelectionTests(unittest.TestCase):
                 {"codec_type": "video", "disposition": {"attached_pic": 1}},
             ])
 
+    def test_missing_cover_art_disposition_fails_closed(self):
+        from engines.whisper_cpp import _select_primary_video_stream
+        with self.assertRaisesRegex(ValueError, "keine prüfbare Streamdisposition"):
+            _select_primary_video_stream([
+                {"codec_type": "video", "duration": "12.0"},
+            ])
+
     def test_malformed_cover_art_disposition_is_rejected(self):
         from engines.whisper_cpp import _select_primary_video_stream
         with self.assertRaisesRegex(ValueError, "Cover-Art-Disposition"):
