@@ -406,6 +406,7 @@ class StaleDeliveryArtifactCleanupTests(unittest.TestCase):
 class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_post_init_cleans_old_render_temporaries_immediately(self):
         import os
+        from contextlib import nullcontext
         from unittest.mock import AsyncMock, patch
         os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
         import bot
@@ -423,7 +424,7 @@ class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bot.database, "active_input_paths", return_value=set()),
                 patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
                 patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
-                patch.object(bot.database, "has_active_render_jobs", return_value=False),
+                patch.object(bot.database, "render_maintenance_guard", return_value=nullcontext(True)),
                 patch.object(bot, "create_worker", return_value=type("W", (), {"start": AsyncMock()})()),
                 patch.object(bot, "DeliveryWorker", return_value=type("D", (), {"start": AsyncMock()})()),
                 patch.object(bot.asyncio, "create_task", side_effect=lambda coro: coro.close()),
@@ -437,6 +438,7 @@ class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_maintenance_loop_reclaims_stale_render_files(self):
         import asyncio
         import os
+        from contextlib import nullcontext
         from unittest.mock import AsyncMock, patch
         os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
         import bot
@@ -461,7 +463,7 @@ class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bot.database, "active_input_paths", return_value=set()),
                 patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
                 patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
-                patch.object(bot.database, "has_active_render_jobs", return_value=False),
+                patch.object(bot.database, "render_maintenance_guard", return_value=nullcontext(True)),
                 patch.object(bot.asyncio, "sleep", side_effect=stop_after_one_cycle),
             ):
                 with self.assertRaises(asyncio.CancelledError):
@@ -474,6 +476,7 @@ class ActiveRenderRetentionRaceTests(unittest.IsolatedAsyncioTestCase):
     async def test_maintenance_skips_stale_render_cleanup_while_another_instance_renders(self):
         import asyncio
         import os
+        from contextlib import nullcontext
         from unittest.mock import patch
 
         os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
@@ -500,7 +503,7 @@ class ActiveRenderRetentionRaceTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bot.database, "active_input_paths", return_value=set()),
                 patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
                 patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
-                patch.object(bot.database, "has_active_render_jobs", return_value=True, create=True),
+                patch.object(bot.database, "render_maintenance_guard", return_value=nullcontext(False)),
                 patch.object(bot.asyncio, "sleep", side_effect=stop_after_cycle),
             ):
                 with self.assertRaises(asyncio.CancelledError):
