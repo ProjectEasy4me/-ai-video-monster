@@ -81,3 +81,36 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             self.assertFalse(durable, "publication succeeded but crash durability is unconfirmed")
             self.assertFalse(source.exists())
             self.assertEqual(destination.read_bytes(), b"complete-new-content")
+
+
+    def test_replace_failure_preserves_source_and_previous_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".out.tmp", root / "out.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"previous")
+            with patch(
+                "engines.atomic_files.os.replace",
+                side_effect=OSError("simulated rename failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "rename failure"):
+                    atomic_files.durable_replace(source, destination)
+            self.assertTrue(source.exists())
+            self.assertEqual(destination.read_bytes(), b"previous")
+
+    def test_source_fsync_failure_prevents_publication(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".out.tmp", root / "out.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"previous")
+            with patch(
+                "engines.atomic_files.os.fsync",
+                side_effect=OSError(errno.EIO, "simulated file fsync failure"),
+            ):
+                with self.assertRaises(OSError):
+                    atomic_files.durable_replace(source, destination)
+            self.assertTrue(source.exists())
+            self.assertEqual(destination.read_bytes(), b"previous")

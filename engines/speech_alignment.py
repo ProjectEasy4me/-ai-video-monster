@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -112,6 +113,28 @@ def align_transcript_words(
         for index, word in enumerate(spoken)
         if (normalized := _normalize_word(word.text))
     ]
+    if not caption_entries or not spoken_entries:
+        return ()
+    # If a token is repeated on one side but occurs a different number of
+    # times on the other, SequenceMatcher may choose an arbitrary occurrence.
+    # Its timestamps are then ambiguous (e.g. "go go home" vs "go home").
+    # Leave every occurrence of that token unaligned rather than assigning a
+    # plausible-looking but unsupported timestamp.
+    caption_counts = Counter(entry[2] for entry in caption_entries)
+    spoken_counts = Counter(entry[2] for entry in spoken_entries)
+    ambiguous_tokens = {
+        token
+        for token in caption_counts.keys() | spoken_counts.keys()
+        if caption_counts[token] != spoken_counts[token]
+        and max(caption_counts[token], spoken_counts[token]) > 1
+    }
+    if ambiguous_tokens:
+        caption_entries = [
+            entry for entry in caption_entries if entry[2] not in ambiguous_tokens
+        ]
+        spoken_entries = [
+            entry for entry in spoken_entries if entry[2] not in ambiguous_tokens
+        ]
     if not caption_entries or not spoken_entries:
         return ()
     left = [entry[2] for entry in caption_entries]

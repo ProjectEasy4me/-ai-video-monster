@@ -1304,3 +1304,37 @@ class TelegramDownloadPostReplaceFsyncFailureTests(unittest.IsolatedAsyncioTestC
             self.assertEqual(target.read_bytes(), b"new-complete-payload")
             self.assertEqual(list(Path(directory).glob("*.download")), [])
             self.assertEqual(list(Path(directory).glob(".*.download")), [])
+
+
+    async def test_replace_failure_preserves_previous_telegram_file_and_cleans_temp(self):
+        import errno
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "existing.mp4"
+            target.write_bytes(b"previous-valid-file")
+
+            async def write_download(**kwargs):
+                Path(kwargs["custom_path"]).write_bytes(b"new-complete-payload")
+
+            telegram_file = type("TelegramFileStub", (), {})()
+            telegram_file.download_to_drive = AsyncMock(side_effect=write_download)
+            telegram_bot = type("TelegramBotStub", (), {})()
+            telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+
+            with patch(
+                "engines.atomic_files.os.replace",
+                side_effect=OSError(errno.EIO, "simulated atomic replace failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "atomic replace failure"):
+                    await bot.download_telegram_file(telegram_bot, "file-id", target)
+
+            self.assertEqual(target.read_bytes(), b"previous-valid-file")
+            self.assertEqual(list(Path(directory).glob("*.download")), [])
+            self.assertEqual(list(Path(directory).glob(".*.download")), [])

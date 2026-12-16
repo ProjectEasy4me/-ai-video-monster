@@ -377,6 +377,7 @@ class StartupRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bot.database, "active_input_paths", return_value=set()),
                 patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
                 patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
+                patch.object(bot.database, "has_active_render_jobs", return_value=False),
                 patch.object(bot, "create_worker", return_value=type("W", (), {"start": AsyncMock()})()),
                 patch.object(bot, "DeliveryWorker", return_value=type("D", (), {"start": AsyncMock()})()),
                 patch.object(bot.asyncio, "create_task", side_effect=lambda coro: coro.close()),
@@ -414,6 +415,7 @@ class PeriodicRenderArtifactRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(bot.database, "active_input_paths", return_value=set()),
                 patch.object(bot.database, "delivered_output_paths_older_than", return_value=set()),
                 patch.object(bot.database, "active_delivery_output_paths", return_value=set()),
+                patch.object(bot.database, "has_active_render_jobs", return_value=False),
                 patch.object(bot.asyncio, "sleep", side_effect=stop_after_one_cycle),
             ):
                 with self.assertRaises(asyncio.CancelledError):

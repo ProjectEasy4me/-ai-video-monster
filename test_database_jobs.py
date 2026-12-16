@@ -1608,3 +1608,28 @@ class SQLiteRollbackFailurePreservationTests(unittest.TestCase):
                 with database.transaction():
                     pass
         self.assertTrue(connection.closed)
+
+
+class ActiveRenderRetentionLeaseTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.old_db_path = database.DB_PATH
+        self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
+        database.DB_PATH = Path(self.temp_dir.name) / "render-retention.sqlite3"
+        database.initialize()
+
+    def test_active_render_query_tracks_processing_state_across_instances(self):
+        job_id = database.create_job(991, "Cross-instance render retention")
+        self.assertFalse(database.has_active_render_jobs())
+        claimed = database.claim_next_job("render-retention-worker")
+        self.assertEqual(claimed["id"], job_id)
+        self.assertTrue(database.has_active_render_jobs())
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET status='failed', worker_id=NULL, "
+                "worker_claim_id=NULL, heartbeat_at=NULL WHERE id=?",
+                (job_id,),
+            )
+        self.assertFalse(database.has_active_render_jobs())

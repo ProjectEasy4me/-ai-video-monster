@@ -69,10 +69,25 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
 
 
 def durable_replace(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> bool:
-    """Atomically publish after syncing bytes; False means parent fsync is unsupported."""
+    """Atomically publish synced bytes; False means directory durability is unconfirmed.
+
+    Once os.replace succeeds, the destination is already published and the
+    source no longer exists. A subsequent directory-fsync I/O error cannot
+    roll that publication back. Report degraded crash durability instead of
+    raising a false publication failure that would trigger an unsafe retry.
+    """
     source_path, destination_path = Path(source), Path(destination)
     if source_path.parent.resolve() != destination_path.parent.resolve():
         raise ValueError("Durable replacement requires a same-directory temporary file")
     fsync_file(source_path)
     os.replace(source_path, destination_path)
-    return fsync_directory(destination_path.parent)
+    try:
+        return fsync_directory(destination_path.parent)
+    except OSError:
+        logger.warning(
+            "Datei wurde atomar veröffentlicht, aber Verzeichnis-fsync schlug fehl; "
+            "Crash-Dauerhaftigkeit ist nicht bestätigt: %s",
+            destination_path,
+            exc_info=True,
+        )
+        return False

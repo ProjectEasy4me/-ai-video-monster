@@ -1154,6 +1154,14 @@ def active_delivery_output_paths() -> set[str]:
     return {str(Path(row["output_path"]).resolve()) for row in rows}
 
 
+def has_active_render_jobs() -> bool:
+    """Return whether any render lease is active across all bot instances."""
+    with _connect() as connection:
+        return connection.execute(
+            "SELECT 1 FROM jobs WHERE status='processing' LIMIT 1"
+        ).fetchone() is not None
+
+
 def active_input_paths() -> set[str]:
     """Return active inputs and prune expired staged-upload leases atomically."""
     with transaction() as connection:

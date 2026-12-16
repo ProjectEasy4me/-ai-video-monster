@@ -2567,12 +2567,16 @@ class ProbeStreamTimebaseRequestTests(unittest.IsolatedAsyncioTestCase):
                 captured["command"] = command
                 return json.dumps({
                     "format": {"duration": "1"},
-                    "streams": [{
-                        "index": 2,
-                        "codec_type": "audio",
-                        "duration_ts": "48000",
-                        "time_base": "1/48000",
-                    }],
+                    "streams": [
+                        {
+                            "index": 2, "codec_type": "audio",
+                            "duration_ts": "48000", "time_base": "1/48000",
+                        },
+                        {
+                            "index": 3, "codec_type": "audio",
+                            "duration_ts": "24000", "time_base": "1/24000",
+                        },
+                    ],
                 })
 
             with patch("engines.video_engine._run", side_effect=fake_run):
@@ -2583,6 +2587,6 @@ class ProbeStreamTimebaseRequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("duration_ts", entries)
             self.assertIn("time_base", entries)
             self.assertEqual(
-                _stream_duration_seconds(metadata["streams"][0]),
-                1.0,
+                [_stream_duration_seconds(stream) for stream in metadata["streams"]],
+                [1.0, 1.0],
             )

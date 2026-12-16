@@ -14,8 +14,7 @@ from pathlib import Path
 from engines.atomic_files import durable_replace
 from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.process_control import terminate_process_tree
-from engines.file_cleanup import cleanup_stale_render_artifacts
-from typing import Any
+video importfrom typing import Any
 
 
 FFMPEG = "ffmpeg"
@@ -277,8 +276,9 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         FFPROBE, "-v", "error",
         "-show_entries",
         "format=duration,size,format_name:"
-        "stream=codec_type,codec_name,width,height,pix_fmt,"
-        "avg_frame_rate,r_frame_rate,bit_rate,duration,start_time,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
+        "stream=index,codec_type,codec_name,width,height,pix_fmt,"
+        "avg_frame_rate,r_frame_rate,bit_rate,duration,duration_ts,time_base,"
+        "start_time,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
         "-of", "json", str(source),
     ], timeout=60)
 
@@ -751,11 +751,7 @@ async def render_video(
         raise ValueError("Nicht erlaubter Audioeffekt")
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Remove UUID temp files left by abrupt process/device termination.
-    # The cleanup's conservative age window exceeds bounded FFmpeg stages.
-    cleanup_stale_render_artifacts(output.parent)
-
-    # The leaf was checked above; do not re-stat it here. Publication uses
+unsafe render cleanup    # The leaf was checked above; do not re-stat it here. Publication uses
     # os.replace on the directory entry, so a post-check symlink swap is replaced
     # atomically rather than followed. Rechecking would reopen a TOCTOU window.
 
