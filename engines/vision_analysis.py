@@ -1144,7 +1144,13 @@ async def _extract_frames_unlocked(input_path: Path, duration: float, timeout: f
         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
     ]
     process = await asyncio.create_subprocess_exec(
-        *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        *command,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        # terminate_process_tree signals the dedicated process group on POSIX.
+        # Without a new session, killpg(pid, ...) can target a nonexistent group
+        # and leave a timed-out/cancelled FFmpeg child running indefinitely.
+        start_new_session=(os.name == "posix"),
     )
     stdout_reader = getattr(process, "stdout", None)
     stderr_reader = getattr(process, "stderr", None)
