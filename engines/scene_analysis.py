@@ -1525,8 +1525,10 @@ async def export_tiktok_video(
         previous_video = "v0"
         previous_audio = "a0"
         accumulated = clip_durations[0]
+        actual_overlaps: list[float] = []
         for index in range(1, len(normalized)):
             overlap = min(transition_seconds, clip_durations[index - 1] / 3, clip_durations[index] / 3)
+            actual_overlaps.append(overlap)
             if overlap <= 0:
                 filters.append(
                     f"[{previous_video}][v{index}]concat=n=2:v=1:a=0[vx{index}]"
@@ -1566,9 +1568,7 @@ async def export_tiktok_video(
                 f"d={fade_length:.3f}[aout]"
             )
 
-    expected_output_duration = expected_timeline_start - (
-        transition_seconds * (len(normalized) - 1)
-    )
+    expected_output_duration = sum(clip_durations) - sum(actual_overlaps if len(normalized) > 1 else [])
     if expected_output_duration <= 0:
         raise ValueError("Die TikTok-Übergänge sind länger als die geplante Ausgabe.")
 
