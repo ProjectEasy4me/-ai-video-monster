@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from engines.video_engine import (
     render_video, probe_video, _run, _build_command,
-    _validate_audio_video_start_sync, _stream_duration_seconds,
+    _validate_audio_video_start_sync, _stream_duration_seconds, _stream_start_seconds,
     _hardware_video_bitrate_mbps,
 )
 
@@ -1852,6 +1852,75 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["success"])
         self.assertTrue(self.output.exists())
 
+    async def test_render_accepts_multiple_audio_tracks_with_independent_start_pts_and_timebases(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "10"},
+                "streams": [
+                    {
+                        "codec_type": "video", "width": 1080, "height": 1920,
+                        "avg_frame_rate": "30/1", "start_time": "0",
+                        "duration": "10",
+                    },
+                    {
+                        "codec_type": "audio", "start_time": "0",
+                        "duration_ts": "10000030", "time_base": "1/1000003",
+                        "sample_rate": "48000",
+                    },
+                    {
+                        "codec_type": "audio", "start_pts": "2000006",
+                        "duration_ts": "8000024", "time_base": "1/1000003",
+                        "sample_rate": "48000",
+                    },
+                ],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            result = await render_video(
+                self.source, self.output, expected_audio=True
+            )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(
+            len([s for s in result["metadata"]["streams"] if s["codec_type"] == "audio"]),
+            2,
+        )
+
+    async def test_render_rejects_audio_track_whose_offset_and_duration_overrun_video(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "10"},
+                "streams": [
+                    {
+                        "codec_type": "video", "width": 1080, "height": 1920,
+                        "avg_frame_rate": "30/1", "start_time": "0",
+                        "duration": "10",
+                    },
+                    {
+                        "codec_type": "audio", "start_time": "2",
+                        "duration": "9", "sample_rate": "48000",
+                    },
+                ],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
+                await render_video(self.source, self.output, expected_audio=True)
+
+        self.assertFalse(self.output.exists())
+
     async def test_render_rejects_missing_expected_audio_stream(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
@@ -2410,13 +2479,26 @@ class AudioVideoStartSyncTests(unittest.TestCase):
                     [{"start_time": "0"}], [{"start_time": "0"}], value
                 )
 
-    def test_rejects_audio_track_starting_outside_sync_tolerance(self):
-        with self.assertRaisesRegex(RuntimeError, "Startzeit"):
-            _validate_audio_video_start_sync(
-                [{"start_time": "0.000"}],
-                [{"start_time": "0.400"}],
-                0.25,
-            )
+    def test_accepts_intentional_audio_track_start_offset(self):
+        _validate_audio_video_start_sync(
+            [{"start_time": "0.000"}],
+            [{"start_time": "0.400"}],
+            0.25,
+        )
+
+    def test_reads_unusual_timebase_start_pts_exactly(self):
+        self.assertAlmostEqual(
+            _stream_start_seconds({"start_pts": "2000006", "time_base": "1/1000003"}),
+            2.0,
+        )
+
+    def test_reads_negative_start_pts_and_rejects_malformed_timebase(self):
+        self.assertAlmostEqual(
+            _stream_start_seconds({"start_pts": -21000, "time_base": "1/1000000"}),
+            -0.021,
+        )
+        with self.assertRaisesRegex(RuntimeError, "Timebase"):
+            _stream_start_seconds({"start_pts": "12", "time_base": "1/0"})
 
     def test_accepts_codec_delay_inside_sync_tolerance(self):
         _validate_audio_video_start_sync(

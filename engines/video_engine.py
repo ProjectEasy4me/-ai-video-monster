@@ -278,7 +278,7 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         "format=duration,size,format_name:"
         "stream=index,codec_type,codec_name,width,height,pix_fmt,"
         "avg_frame_rate,r_frame_rate,bit_rate,duration,duration_ts,time_base,"
-        "start_time,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
+        "start_time,start_pts,sample_rate,channels,channel_layout:stream_disposition=attached_pic",
         "-of", "json", str(source),
     ], timeout=60)
 
@@ -420,12 +420,56 @@ def _stream_duration_seconds(stream: dict[str, Any]) -> float | None:
     return duration if math.isfinite(duration) and duration > 0 else None
 
 
+def _stream_start_seconds(
+    stream: dict[str, Any], *, default: float | None = None
+) -> float | None:
+    """Read a stream start timestamp, preferring FFprobe's exact PTS/time-base pair."""
+    if not isinstance(stream, dict):
+        return default
+    raw_start = stream.get("start_time")
+    if raw_start is not None:
+        try:
+            if isinstance(raw_start, bool):
+                raise ValueError("boolean stream start time")
+            value = float(raw_start)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError("FFprobe-Streamstartzeit ist ungültig") from exc
+        if not math.isfinite(value):
+            raise RuntimeError("FFprobe-Streamstartzeit ist ungültig")
+        return value
+
+    raw_pts = stream.get("start_pts")
+    raw_time_base = stream.get("time_base")
+    if raw_pts is None and raw_time_base is None:
+        return default
+    if (isinstance(raw_pts, bool) or raw_pts is None
+            or isinstance(raw_time_base, bool) or raw_time_base is None):
+        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist unvollständig")
+    try:
+        if type(raw_pts) is int:
+            ticks = raw_pts
+        elif isinstance(raw_pts, str) and re.fullmatch(r"-?\\d+", raw_pts):
+            ticks = int(raw_pts)
+        else:
+            raise ValueError("invalid start PTS")
+        value = float(ticks * Fraction(str(raw_time_base)))
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
+        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist ungültig") from exc
+    if not math.isfinite(value):
+        raise RuntimeError("FFprobe-Streamstartzeit oder Timebase ist ungültig")
+    return value
+
+
 def _validate_audio_video_start_sync(
     video_streams: list[dict[str, Any]],
     audio_streams: list[dict[str, Any]],
     tolerance: float,
 ) -> None:
-    """Reject output tracks whose first presentation timestamps are visibly misaligned."""
+    """Validate timestamp metadata without rejecting intentional per-track offsets.
+
+    Separate audio tracks may legitimately begin at different presentation times.
+    Their end times are checked against the video timeline during render validation.
+    """
     if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
         raise ValueError("A/V-Synchronisationstoleranz ist ungültig")
     try:
@@ -436,37 +480,14 @@ def _validate_audio_video_start_sync(
         raise ValueError("A/V-Synchronisationstoleranz ist ungültig")
     if not video_streams:
         return
-    video_start = video_streams[0].get("start_time")
-    audio_starts = [stream.get("start_time") for stream in audio_streams]
-    # If all streams omit start_time, preserve compatibility with containers
-    # that do not expose it. If only one side exposes timestamps, do not
-    # silently claim synchronization: the offset cannot be established.
-    if video_start is None:
-        if any(value is not None for value in audio_starts):
-            raise RuntimeError("A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar")
+    starts = [_stream_start_seconds(video_streams[0], default=None)]
+    starts.extend(_stream_start_seconds(stream, default=None) for stream in audio_streams)
+    if all(value is None for value in starts):
         return
-    try:
-        if isinstance(video_start, bool):
-            raise ValueError("boolean timestamp")
-        video_start = float(video_start)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise RuntimeError("Ungültiger Startzeitpunkt der Video-Ausgabespur") from exc
-    if not math.isfinite(video_start):
-        raise RuntimeError("Ungültiger Startzeitpunkt der Video-Ausgabespur")
-    for audio_stream in audio_streams:
-        audio_start = audio_stream.get("start_time")
-        if audio_start is None:
-            raise RuntimeError("A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar")
-        try:
-            if isinstance(audio_start, bool):
-                raise ValueError("boolean timestamp")
-            audio_start = float(audio_start)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise RuntimeError("Ungültiger Startzeitpunkt der Audio-Ausgabespur") from exc
-        if not math.isfinite(audio_start):
-            raise RuntimeError("Ungültiger Startzeitpunkt der Audio-Ausgabespur")
-        if abs(audio_start - video_start) > tolerance:
-            raise RuntimeError("Audio-/Video-Startzeit der Ausgabe weicht zu stark ab")
+    if any(value is None for value in starts):
+        raise RuntimeError(
+            "A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar"
+        )
 
 
 async def _verify_render_decode(path: str | Path) -> None:
@@ -979,6 +1000,11 @@ async def render_video(
                 # percentage-of-runtime allowance. A 2% tolerance would
                 # silently accept 12 seconds of A/V drift on a 10-minute clip.
                 stream_duration_tolerance = max(0.25, 2.0 / fps)
+                video_start = _stream_start_seconds(video_streams[0], default=0.0)
+                video_duration = _stream_duration_seconds(video_streams[0])
+                if video_duration is None:
+                    video_duration = rendered_duration
+                video_end = video_start + video_duration
                 for audio_stream in audio_streams:
                     if "sample_rate" in audio_stream:
                         raw_sample_rate = audio_stream["sample_rate"]
@@ -1004,7 +1030,9 @@ async def render_video(
                         # Short legacy containers may omit all per-stream
                         # timing fields; malformed fields must never be ignored.
                         continue
-                    if abs(audio_duration - rendered_duration) > stream_duration_tolerance:
+                    audio_start = _stream_start_seconds(audio_stream, default=video_start)
+                    audio_end = audio_start + audio_duration
+                    if abs(audio_end - video_end) > stream_duration_tolerance:
                         raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
 
                 # Validate the video track itself as well as the container.

@@ -318,6 +318,20 @@ class AmbiguousRepeatedWordAlignmentTests(unittest.TestCase):
             "the lone ASR 'go' cannot safely identify which repeated caption occurrence was spoken",
         )
 
+    def test_equal_repeated_words_are_not_guessed_when_surrounding_words_were_skipped_or_reordered(self):
+        spoken = [
+            RecognizedWord("I", 0.1, 0.2),
+            RecognizedWord("go", 0.3, 0.4),
+            RecognizedWord("now", 0.5, 0.6),
+            RecognizedWord("go", 0.7, 0.8),
+            RecognizedWord("home", 0.9, 1.1),
+        ]
+        aligned = align_transcript_words("I go home go now", spoken)
+        self.assertNotIn(
+            "go", [word.text.casefold() for word in aligned],
+            "equal repeat counts do not prove which occurrence matches after omissions",
+        )
+
     def test_repeated_asr_word_with_single_caption_occurrence_is_left_unaligned(self):
         spoken = [
             RecognizedWord("wait", 0.1, 0.3, 0.9),

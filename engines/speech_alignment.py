@@ -125,8 +125,7 @@ def align_transcript_words(
     ambiguous_tokens = {
         token
         for token in caption_counts.keys() | spoken_counts.keys()
-        if caption_counts[token] != spoken_counts[token]
-        and max(caption_counts[token], spoken_counts[token]) > 1
+        if max(caption_counts[token], spoken_counts[token]) > 1
     }
     if ambiguous_tokens:
         caption_entries = [
