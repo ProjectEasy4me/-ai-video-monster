@@ -106,7 +106,7 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             create = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=6",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=6.75",
                 "-itsoffset", "1.0", "-f", "lavfi", "-i",
                 "sine=frequency=880:sample_rate=44100:duration=3",
                 "-vf", "settb=1/120,setpts=N*4+floor(N/2)",
@@ -123,7 +123,14 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
             source_metadata = await probe_video(source)
             source_video = next(s for s in source_metadata["streams"] if s.get("codec_type") == "video")
+            source_audio = next(s for s in source_metadata["streams"] if s.get("codec_type") == "audio")
             self.assertNotEqual(source_video.get("avg_frame_rate"), source_video.get("r_frame_rate"))
+            source_video_end = float(source_video.get("start_time", "0")) + float(source_video["duration"])
+            source_audio_end = float(source_audio.get("start_time", "0")) + float(source_audio["duration"])
+            self.assertLessEqual(
+                abs(source_video_end - source_audio_end), 0.15,
+                "the VFR fixture itself must start with aligned primary audio and video",
+            )
 
             result = await render_video(
                 source, output, width=360, height=640, fps=30, crf=23,
