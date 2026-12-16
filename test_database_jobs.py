@@ -856,6 +856,18 @@ class StagedUploadLeaseTests(unittest.TestCase):
         database.release_staged_upload(self.video, 1234)
         self.assertNotIn(str(self.video.resolve()), database.active_input_paths())
 
+    def test_active_input_snapshot_prunes_expired_stage_rows(self):
+        database.register_staged_upload(1234, self.video, ttl_seconds=1)
+        with patch("engines.database.time.time", return_value=time.time() + 2):
+            self.assertNotIn(str(self.video.resolve()), database.active_input_paths())
+
+        with database._connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM staged_uploads WHERE path=?",
+                (str(self.video.resolve()),),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
