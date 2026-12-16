@@ -633,7 +633,7 @@ def cancel_job_by_prefix(job_id_prefix: str, user_id: int) -> bool:
         now = time.time()
         result = db.execute(
             "UPDATE jobs SET status='cancelled', worker_id=NULL, "
-            "heartbeat_at=NULL, updated_at=?, finished_at=? "
+            "worker_claim_id=NULL, heartbeat_at=NULL, updated_at=?, finished_at=? "
             "WHERE id=? AND user_id=? AND status='queued'",
             (now, now, rows[0]["id"], user_id),
         )
