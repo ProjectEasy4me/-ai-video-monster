@@ -26,6 +26,8 @@ from telegram.ext import (
 from engines import database
 from engines.atomic_files import durable_replace
 from engines.processor import process_video_job
+from engines.audio_tracks import parse_audio_layer_caption
+from engines.video_engine import probe_video
 from engines.scene_analysis import (
     MAX_PREVIEW_SCENES,
     analyze_scenes,
@@ -81,6 +83,8 @@ VIDEO_DIR = Path("videos")
 VIDEO_DIR.mkdir(exist_ok=True)
 
 MAX_VIDEO_SIZE = 19 * 1024 * 1024
+MAX_AUDIO_SIZE = 19 * 1024 * 1024
+MAX_STAGED_AUDIO_LAYERS = 12
 MAX_PROMPT_LENGTH = 4000
 
 # Telegram's library defaults are intentionally short. Explicit budgets are
@@ -164,6 +168,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /status siehst du deine Auftragsübersicht und die letzten Aufträge.\n"
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
+        "Zusätzliche Musik, Voice-over und SFX: Audio senden, Caption z. B. „music start=0 gain=-6 fadein=0.5 fadeout=0.5“ oder „voice start=2.5“.\n"
+        "Mit /audio-clear entfernst du alle vorgemerkten Audio-Layer.\n"
         "Sende .srt- oder .vtt-Dateien für bis zu fünf Sprachfassungen; der Bot zeigt eine Textvorschau und rendert je Sprache ein Video.\n"
         "Mit /subtitles bold center word-pop de karaoke aktivierst du wortweise Karaoke-Hervorhebung.\n"
         "Mit /subtitle-align de nutzt du ein bereits lokal installiertes Whisper-Modell für echte Wortzeitmarken.\n"
@@ -254,6 +260,103 @@ async def receive_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await message.reply_text(
         f"✅ Untertitelvorschau · {language} · {len(parse_subtitles(raw, subtitle_format))} Cues\n"
         f"{preview}\n\nSende weitere Sprachfassungen oder starte /analyze."
+    )
+
+
+async def receive_audio(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Stage an independently timed music, voice-over, or SFX input for TikTok export."""
+    message = update.effective_message
+    media = message.audio or message.voice or message.document
+    if media is None:
+        await message.reply_text("Bitte sende eine Audiodatei oder Sprachnachricht.")
+        return
+    if media.file_size is not None and media.file_size > MAX_AUDIO_SIZE:
+        await message.reply_text("Audiospuren dürfen höchstens 19 MiB groß sein.")
+        return
+
+    filename = getattr(media, "file_name", None) or ""
+    suffix = Path(filename).suffix.lower()
+    supported_suffixes = {
+        ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".aiff", ".wma",
+    }
+    mime_type = getattr(media, "mime_type", None)
+    if suffix and suffix not in supported_suffixes:
+        await message.reply_text("Unterstützte Audioformate: MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AIFF und WMA.")
+        return
+    if mime_type and not mime_type.startswith("audio/") and suffix not in supported_suffixes:
+        await message.reply_text("Die Datei muss ein unterstütztes Audioformat enthalten.")
+        return
+    if not suffix:
+        suffix = ".ogg" if message.voice else ".audio"
+
+    try:
+        layer_options = parse_audio_layer_caption(message.caption)
+    except ValueError as exc:
+        await message.reply_text(
+            f"❌ {exc}\nBeispiele: music start=0 gain=-6 fadein=0.5 fadeout=0.5 · "
+            "voice start=2.5 gain=-2 · sfx start=4.2 gain=-8"
+        )
+        return
+
+    layers = context.user_data.setdefault("audio_layers", [])
+    if not isinstance(layers, list) or len(layers) >= MAX_STAGED_AUDIO_LAYERS:
+        await message.reply_text("Es sind maximal zwölf Audio-Layer pro Schnitt erlaubt.")
+        return
+
+    target = VIDEO_DIR / f"audio_{uuid.uuid4().hex}{suffix}"
+    registered = False
+    try:
+        await download_telegram_file(context.bot, media.file_id, target)
+        if target.is_symlink() or not target.is_file() or target.stat().st_size > MAX_AUDIO_SIZE:
+            raise ValueError("Die heruntergeladene Audiodatei ist ungültig oder zu groß.")
+        metadata = await probe_video(target)
+        audio_streams = [
+            stream for stream in metadata.get("streams", [])
+            if stream.get("codec_type") == "audio"
+        ]
+        if len(audio_streams) != 1:
+            raise ValueError("Jeder Audio-Layer muss genau eine Audiospur enthalten.")
+        raw_duration = audio_streams[0].get("duration") or metadata.get("format", {}).get("duration")
+        duration = float(raw_duration)
+        if not math.isfinite(duration) or not 0 < duration <= 600:
+            raise ValueError("Die Audiospur muss länger als 0 und höchstens 600 Sekunden sein.")
+
+        database.register_staged_upload(update.effective_user.id, target)
+        registered = True
+        layer = {"path": str(target), **layer_options}
+        layers.append(layer)
+        await message.reply_text(
+            f"✅ Audio-Layer {len(layers)}/{MAX_STAGED_AUDIO_LAYERS} gespeichert: "
+            f"{layer['role']} · Start {layer['start_seconds']:.2f}s · "
+            f"Gain {layer['gain_db']:+.1f} dB · "
+            f"{'Ducking aktiv' if layer['ducking'] else 'ohne Ducking'}. "
+            "Mit /analyze wird die Spur in den TikTok-Mix übernommen."
+        )
+    except asyncio.CancelledError:
+        if registered:
+            database.release_staged_upload(target, update.effective_user.id)
+        remove_temporary_upload(target, VIDEO_DIR)
+        raise
+    except (OSError, ValueError, RuntimeError, TypeError) as exc:
+        if registered:
+            database.release_staged_upload(target, update.effective_user.id)
+        remove_temporary_upload(target, VIDEO_DIR)
+        await message.reply_text(f"❌ Audio-Layer konnte nicht übernommen werden: {exc}")
+
+
+async def clear_audio_layers(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Release every staged audio input owned by this Telegram user."""
+    layers = context.user_data.pop("audio_layers", [])
+    removed = 0
+    for layer in layers if isinstance(layers, list) else []:
+        path = layer.get("path") if isinstance(layer, dict) else None
+        if not isinstance(path, str):
+            continue
+        database.release_staged_upload(path, update.effective_user.id)
+        if remove_temporary_upload(path, VIDEO_DIR):
+            removed += 1
+    await update.effective_message.reply_text(
+        f"Audio-Layer entfernt: {removed}. Du kannst neue Musik-, Voice-over- oder SFX-Spuren senden."
     )
 
 
@@ -410,6 +513,7 @@ async def analyze_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         subtitle_language=language,
                         subtitle_format=context.user_data.get("subtitle_formats", {}).get(language, "auto"),
                         karaoke=options.get("karaoke", True),
+                        audio_layers=context.user_data.get("audio_layers", []),
                     )
                     with open(rendered["output_path"], "rb") as rendered_file:
                         await context.bot.send_video(
@@ -948,6 +1052,11 @@ async def cancel(
     for staged_path in context.user_data.pop("subtitle_tracks", {}).values():
         remove_temporary_upload(staged_path, VIDEO_DIR)
     context.user_data.pop("subtitle_formats", None)
+    for layer in context.user_data.pop("audio_layers", []):
+        path = layer.get("path") if isinstance(layer, dict) else None
+        if isinstance(path, str):
+            database.release_staged_upload(path, update.effective_user.id)
+            remove_temporary_upload(path, VIDEO_DIR)
     context.user_data.pop("prompt", None)
 
     cleanup_failed = bool(old_path) and not remove_temporary_upload(old_path, VIDEO_DIR)
@@ -1187,10 +1296,14 @@ def main():
     app.add_handler(CommandHandler("subtitle-align", subtitle_align_command))
     app.add_handler(CommandHandler("subtitle-preview", subtitle_preview_command))
     app.add_handler(CommandHandler("subtitle-edit", subtitle_edit_command))
+    app.add_handler(CommandHandler("audio-clear", clear_audio_layers))
     app.add_handler(MessageHandler(
         filters.Document.FileExtension("srt") | filters.Document.FileExtension("vtt"),
         receive_subtitles,
     ))
+    app.add_handler(
+        MessageHandler(filters.AUDIO | filters.VOICE | filters.Document.AUDIO, receive_audio)
+    )
 
     app.add_handler(
         MessageHandler(
