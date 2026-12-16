@@ -2265,6 +2265,17 @@ class AudioVideoStartSyncTests(unittest.TestCase):
             0.25,
         )
 
+    def test_partial_start_timestamp_metadata_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Startzeit fehlt"):
+            _validate_audio_video_start_sync(
+                [{"start_time": "0.0"}], [{"codec_type": "audio"}], 0.25
+            )
+        with self.assertRaisesRegex(RuntimeError, "Startzeit fehlt"):
+            _validate_audio_video_start_sync(
+                [{"codec_type": "video"}],
+                [{"start_time": "0.0"}], 0.25
+            )
+
     def test_rejects_non_finite_or_boolean_start_timestamps(self):
         for value in (True, "nan", "inf", "not-a-time"):
             with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, "Startzeit"):
