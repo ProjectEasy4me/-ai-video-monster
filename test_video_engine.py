@@ -2598,6 +2598,19 @@ class StreamDurationMetadataTests(unittest.TestCase):
         )
         self.assertAlmostEqual(_stream_duration_seconds({"duration": "4.25"}), 4.25)
 
+    def test_exact_duration_ticks_take_precedence_over_rounded_decimal(self):
+        stream = {
+            "duration": "600.000001",
+            "duration_ts": "60000000",
+            "time_base": "1/100000",
+        }
+        self.assertEqual(_stream_duration_seconds(stream), 600.0)
+
+    def test_malformed_tick_metadata_falls_back_to_valid_decimal_duration(self):
+        self.assertEqual(_stream_duration_seconds({
+            "duration": "12.5", "duration_ts": "bad", "time_base": "1/90000"
+        }), 12.5)
+
     def test_rejects_missing_malformed_or_nonpositive_stream_duration(self):
         for stream in (
             {}, {"duration": "nan"}, {"duration": "0"},
