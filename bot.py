@@ -90,12 +90,13 @@ TELEGRAM_POOL_TIMEOUT = 30
 TELEGRAM_DOWNLOAD_READ_TIMEOUT = 600
 TELEGRAM_DOWNLOAD_WRITE_TIMEOUT = 60
 TELEGRAM_GET_FILE_READ_TIMEOUT = 120
+TELEGRAM_DOWNLOAD_ATTEMPTS = 3
 
 
 async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
     """Retry transient transfers from byte zero and atomically publish a complete file."""
     destination = Path(target)
-    for attempt in range(2):
+    for attempt in range(TELEGRAM_DOWNLOAD_ATTEMPTS):
         temporary = destination.with_name(
             f".{destination.name}.{uuid.uuid4().hex}.download"
         )
@@ -132,8 +133,8 @@ async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
                     temporary,
                     exc_info=True,
                 )
-            if attempt == 0:
-                await asyncio.sleep(0.5)
+            if attempt + 1 < TELEGRAM_DOWNLOAD_ATTEMPTS:
+                await asyncio.sleep(min(2.0, 0.5 * (2 ** attempt)))
                 continue
             raise
         except BaseException:

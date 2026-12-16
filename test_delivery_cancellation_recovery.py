@@ -63,5 +63,34 @@ class DeliveryCancellationRecoveryTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(sender_task_ref[0], timeout=2)
 
 
+    async def test_connection_reset_is_quarantined_across_worker_restart_without_duplicate_send(self):
+        job_id = database.create_job(54321, "network reset after Telegram upload starts")
+        render_claim = database.claim_next_job("render-worker")
+        output = self.folder / "network-reset.mp4"
+        output.write_bytes(b"test-video-artifact")
+        database.complete_job_and_queue_delivery(
+            job_id, "render-worker", str(output),
+            claim_id=render_claim["worker_claim_id"],
+        )
+        delivery_job = database.claim_next_delivery("delivery-worker")
+        sends = []
+
+        async def reset_sender(_job):
+            sends.append("started")
+            raise ConnectionResetError("socket reset after request body started")
+
+        worker = DeliveryWorker(reset_sender)
+        with patch("engines.delivery_worker.compress_for_delivery",
+                   new=AsyncMock(return_value=None)):
+            await worker._deliver(delivery_job)
+
+        row = database.get_job(job_id)
+        self.assertEqual(row["delivery_status"], "quarantined")
+        self.assertEqual(len(sends), 1)
+        self.assertEqual(database.recover_stale_deliveries(1), 0)
+        self.assertIsNone(database.claim_next_delivery("replacement-after-restart"))
+        self.assertEqual(len(sends), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

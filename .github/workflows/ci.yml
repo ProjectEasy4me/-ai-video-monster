@@ -61,7 +61,7 @@ jobs:
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py test_runtime_health.py test_job_summary.py test_job_summary_format.py test_scene_analysis.py test_vision_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py test_whisper_cpp.py test_whisper_cpp_e2e.py test_whisper_cpp_limits.py test_render_claim_fencing.py test_delivery_cancellation_recovery.py test_ffmpeg_resources.py test_video_quality_e2e.py test_timeline_e2e.py tools/benchmark_render.py test_benchmark_render.py test_worker_parallelism.py
+          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_telegram_download_recovery.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py test_runtime_health.py test_job_summary.py test_job_summary_format.py test_scene_analysis.py test_vision_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py test_whisper_cpp.py test_whisper_cpp_e2e.py test_whisper_cpp_limits.py test_render_claim_fencing.py test_delivery_cancellation_recovery.py test_ffmpeg_resources.py test_video_quality_e2e.py test_timeline_e2e.py tools/benchmark_render.py test_benchmark_render.py test_worker_parallelism.py
           python -m py_compile tests/test_visual_sample_timestamps.py tests/test_tiktok_numeric_validation.py tests/test_scene_segmentation_numeric_overflow.py
 
       - name: Run Agnes parameter validation tests
@@ -69,6 +69,9 @@ jobs:
 
       - name: Run upload validation tests
         run: python -m unittest -v test_upload_validation.py
+
+      - name: Run Telegram download retry and atomic publication tests
+        run: python -m unittest -v test_telegram_download_recovery.py
 
       - name: Run processor cleanup tests
         run: python -m unittest -v test_processor_cleanup.py

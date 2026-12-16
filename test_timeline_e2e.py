@@ -63,7 +63,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
 
             output = root / "timeline.mp4"
             result = await render_timeline(
-                scenes, output, width=320, height=180, fps=30,
+                scenes, output, width=320, height=256, fps=30,
                 transition_seconds=0.3, encoder_preference="software",
             )
             self.assertTrue(result["success"])
@@ -133,7 +133,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(scenes=scenes, overlap=overlap):
                     with self.assertRaises((ValueError, TypeError)):
                         await render_timeline(
-                            scenes, output, width=320, height=180,
+                            scenes, output, width=320, height=256,
                             transition_seconds=overlap, encoder_preference="software",
                         )
                     self.assertFalse(output.exists())
@@ -150,7 +150,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
                 await render_timeline(
                     [{"path": str(silent), "duration_seconds": 2.4},
                      {"path": str(normal), "duration_seconds": 2.4}],
-                    output, width=320, height=180, transition_seconds=0.3,
+                    output, width=320, height=256, transition_seconds=0.3,
                     encoder_preference="software",
                 )
             link = root / "scene-link.mp4"
@@ -159,7 +159,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
                 await render_timeline(
                     [{"path": str(link), "duration_seconds": 2.4},
                      {"path": str(normal), "duration_seconds": 2.4}],
-                    output, width=320, height=180, transition_seconds=0.3,
+                    output, width=320, height=256, transition_seconds=0.3,
                     encoder_preference="software",
                 )
             self.assertFalse(output.exists())
