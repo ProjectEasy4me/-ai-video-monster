@@ -747,6 +747,36 @@ class DeliveryCompressedDecodeValidationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(Path(directory).glob("*.delivery.mp4")), [])
 
 
+class DeliverySmallFileIntegrityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_small_upload_is_decode_verified_before_telegram_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "small.mp4"
+            source.write_bytes(b"small-but-corrupt")
+            verifier = AsyncMock()
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1024), patch(
+                "engines.delivery_worker._verify_render_decode", new=verifier
+            ):
+                self.assertIsNone(await compress_for_delivery(source))
+            verifier.assert_awaited_once_with(source)
+
+    async def test_corrupt_small_upload_is_rejected_without_compression(self):
+        from engines.delivery_worker import PermanentDeliveryError
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "small.mp4"
+            source.write_bytes(b"small-but-corrupt")
+            with patch("engines.delivery_worker.MAX_UPLOAD_BYTES", 1024), patch(
+                "engines.delivery_worker._verify_render_decode",
+                new=AsyncMock(side_effect=RuntimeError("decode failure")),
+            ), patch(
+                "engines.delivery_worker.asyncio.create_subprocess_exec",
+                new=AsyncMock(),
+            ) as spawn:
+                with self.assertRaisesRegex(PermanentDeliveryError, "beschädigt"):
+                    await compress_for_delivery(source)
+            spawn.assert_not_awaited()
+
+
 class DeliveryUnexpectedProcessFailureTests(unittest.IsolatedAsyncioTestCase):
     async def test_ffmpeg_pipe_error_terminates_and_reaps_encoder(self):
         class BrokenProcess:
