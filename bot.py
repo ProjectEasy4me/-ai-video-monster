@@ -651,13 +651,19 @@ async def receive_video(
     old_path = context.user_data.get("video_path")
 
     video_path = VIDEO_DIR / f"{uuid.uuid4().hex}.mp4"
+    staged_registered = False
 
     try:
         await download_telegram_file(context.bot, video.file_id, video_path)
         validate_downloaded_video(video_path, MAX_VIDEO_SIZE)
+        # user_data is local to one Application process. The durable DB lease
+        # makes this staged video visible to cleanup running in other instances.
+        database.register_staged_upload(message.from_user.id, video_path)
+        staged_registered = True
 
         context.user_data["video_path"] = str(video_path)
         if old_path and old_path != str(video_path):
+            database.release_staged_upload(old_path, message.from_user.id)
             if not remove_temporary_upload(old_path, VIDEO_DIR):
                 logger.warning("Altes temporäres Video bleibt zur Prüfung erhalten: %s", old_path)
 
@@ -669,10 +675,14 @@ async def receive_video(
     except asyncio.CancelledError:
         if context.user_data.get("video_path") == str(video_path):
             context.user_data.pop("video_path", None)
+        if staged_registered:
+            database.release_staged_upload(video_path, message.from_user.id)
         remove_temporary_upload(video_path, VIDEO_DIR)
         raise
     except Exception:
         logger.exception("Video-Download/Bestätigung fehlgeschlagen")
+        if staged_registered:
+            database.release_staged_upload(video_path, message.from_user.id)
         # Do not leave a dangling staged path if the confirmation failed.
         if context.user_data.get("video_path") == str(video_path):
             context.user_data.pop("video_path", None)
@@ -733,6 +743,7 @@ async def receive_prompt(
             user_id=message.from_user.id,
             prompt=prompt,
             input_path=video_path,
+            require_staged_upload=bool(video_path),
         )
     except database.DatabaseError as exc:
         logger.exception("Job konnte nicht erstellt werden")
@@ -913,6 +924,8 @@ async def cancel(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     old_path = context.user_data.pop("video_path", None)
+    if old_path:
+        database.release_staged_upload(old_path, update.effective_user.id)
     subtitle_path = context.user_data.pop("subtitle_path", None)
     if subtitle_path:
         remove_temporary_upload(subtitle_path, VIDEO_DIR)
