@@ -246,7 +246,11 @@ def _validate_extracted_pcm(path: str | Path) -> float:
     if size > pcm_size_limit:
         raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
     try:
-        with wave.open(str(path), "rb") as pcm:
+        pcm_file = wave.open(str(path), "rb")
+    except (wave.Error, EOFError, OSError, ValueError) as exc:
+        raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
+    try:
+        with pcm_file as pcm:
             channels, sample_width, sample_rate = (
                 pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
             )
@@ -271,9 +275,7 @@ def _validate_extracted_pcm(path: str | Path) -> float:
                     raise ValueError("PCM-WAV-Daten sind abgeschnitten (Frame-Payload unvollständig).")
                 bytes_read += len(chunk)
                 remaining_frames -= requested_frames
-    except (wave.Error, EOFError, OSError, ValueError) as exc:
-        if isinstance(exc, ValueError) and "PCM-WAV-Daten" in str(exc):
-            raise
+    except (wave.Error, EOFError, OSError) as exc:
         raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
     # Mono s16le at 16 kHz: 19.2 MB maximum decoded payload + bounded RIFF header.
     if frame_count > 600 * 16000 or size > pcm_size_limit:
