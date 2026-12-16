@@ -32,7 +32,12 @@ async def main():
 
             worker = DeliveryWorker(fake_sender)
             delivery_job = database.claim_next_delivery(worker.worker_id)
-            await worker._deliver(delivery_job)
+            # This simulation uses a synthetic non-MP4 byte fixture.
+            with patch(
+                "engines.delivery_worker._verify_render_decode",
+                new=AsyncMock(),
+            ):
+                await worker._deliver(delivery_job)
 
             result = database.get_job(job_id)
             print("VERSANDSTATUS:", result["delivery_status"])
