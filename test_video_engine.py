@@ -2520,8 +2520,8 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             audio = next(item for item in rendered["streams"] if item.get("codec_type") == "audio")
             self.assertEqual(video.get("avg_frame_rate"), "30/1")
             self.assertEqual(audio.get("sample_rate"), "48000")
-            self.assertGreaterEqual(float(video["duration"]), 59.7)
-            self.assertGreaterEqual(float(audio["duration"]), 59.7)
+            self.assertGreaterEqual(float(video["duration"]), 179.7)
+            self.assertGreaterEqual(float(audio["duration"]), 179.7)
             self.assertLessEqual(abs(float(video["duration"]) - float(audio["duration"])), 0.25)
 
 
