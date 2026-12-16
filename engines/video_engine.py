@@ -397,35 +397,34 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
 
 
 def _stream_duration_seconds(stream: dict[str, Any]) -> float | None:
-    """Read a positive stream duration, falling back to duration_ts × time_base."""
+    """Prefer exact duration ticks; use decimal duration only as a fallback."""
     if not isinstance(stream, dict):
         return None
-    raw_duration = stream.get("duration")
-    if raw_duration is not None:
-        if isinstance(raw_duration, bool):
-            return None
-        try:
-            duration = float(raw_duration)
-        except (TypeError, ValueError, OverflowError):
-            duration = math.nan
-        if math.isfinite(duration) and duration > 0:
-            return duration
     raw_ticks = stream.get("duration_ts")
     raw_time_base = stream.get("time_base")
-    if (isinstance(raw_ticks, bool) or raw_ticks is None
-            or isinstance(raw_time_base, bool) or raw_time_base is None):
+    if (not isinstance(raw_ticks, bool) and raw_ticks is not None
+            and not isinstance(raw_time_base, bool) and raw_time_base is not None):
+        try:
+            if isinstance(raw_ticks, int):
+                ticks = raw_ticks
+            elif isinstance(raw_ticks, str) and raw_ticks.isdecimal():
+                ticks = int(raw_ticks)
+            else:
+                ticks = 0
+            if ticks > 0:
+                exact_duration = float(ticks * Fraction(str(raw_time_base)))
+                if math.isfinite(exact_duration) and exact_duration > 0:
+                    return exact_duration
+        except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+            # Some containers expose a useful decimal duration but omit or
+            # corrupt their tick metadata. Preserve that safe fallback.
+            pass
+    raw_duration = stream.get("duration")
+    if raw_duration is None or isinstance(raw_duration, bool):
         return None
     try:
-        if isinstance(raw_ticks, int):
-            ticks = raw_ticks
-        elif isinstance(raw_ticks, str) and raw_ticks.isdecimal():
-            ticks = int(raw_ticks)
-        else:
-            return None
-        if ticks <= 0:
-            return None
-        duration = float(ticks * Fraction(str(raw_time_base)))
-    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        duration = float(raw_duration)
+    except (TypeError, ValueError, OverflowError):
         return None
     return duration if math.isfinite(duration) and duration > 0 else None
 
