@@ -561,6 +561,7 @@ def _build_command(
 
     command = [
         FFMPEG,
+        "-nostdin",
         "-hide_banner",
         "-loglevel", "error",
         # Bound libavfilter worker fan-out on memory-constrained Android devices.
