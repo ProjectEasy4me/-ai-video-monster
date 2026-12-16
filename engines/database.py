@@ -7,6 +7,7 @@ import stat
 import time
 import uuid
 import logging
+import math
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Optional, Any
@@ -1227,7 +1228,13 @@ def delivered_output_paths_older_than(retention_seconds: int = 7 * 24 * 60 * 60)
     """Return output files safe to remove after successful delivery retention."""
     if type(retention_seconds) is not int or retention_seconds <= 0:
         raise ValueError("retention_seconds muss eine positive ganze Zahl sein")
-    cutoff = time.time() - retention_seconds
+    try:
+        retention_value = float(retention_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("retention_seconds muss als endliche Zeitspanne darstellbar sein") from exc
+    if not math.isfinite(retention_value):
+        raise ValueError("retention_seconds muss als endliche Zeitspanne darstellbar sein")
+    cutoff = time.time() - retention_value
     with _connect() as connection:
         rows = connection.execute(
             "SELECT output_path FROM jobs "
