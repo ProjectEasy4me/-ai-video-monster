@@ -243,6 +243,31 @@ def _plan_chunk_starts(
 
 
 
+def _select_primary_video_stream(streams: Any) -> dict[str, Any]:
+    """Ignore attached cover art and require one unambiguous motion-video stream."""
+    if not isinstance(streams, list):
+        raise ValueError("ffprobe lieferte ungültige Video-Streamliste.")
+    active = []
+    for stream in streams:
+        if not isinstance(stream, dict):
+            raise ValueError("ffprobe lieferte ungültige Streammetadaten.")
+        if stream.get("codec_type") != "video":
+            continue
+        disposition = stream.get("disposition", {})
+        if not isinstance(disposition, dict):
+            raise ValueError("ffprobe lieferte ungültige Streamdisposition.")
+        attached_pic = disposition.get("attached_pic", 0)
+        if type(attached_pic) is not int or attached_pic not in (0, 1):
+            raise ValueError("ffprobe lieferte ungültige Cover-Art-Disposition.")
+        if not attached_pic:
+            active.append(stream)
+    if len(active) != 1:
+        raise ValueError(
+            "Video muss genau eine aktive Bildspur ohne Cover-Art enthalten."
+        )
+    return active[0]
+
+
 def _validate_extracted_pcm(path: str | Path) -> float:
     """Validate FFmpeg's intermediate PCM against the inference resource budget."""
     # Check the on-disk bound before readframes(): a hostile or corrupt RIFF
@@ -818,13 +843,8 @@ async def transcribe_whisper_cpp(
         try:
             probe_data = json.loads(probe_out.decode("utf-8"))
             source_duration = float(probe_data["format"]["duration"])
-            video_streams = [
-                stream for stream in probe_data["streams"]
-                if isinstance(stream, dict) and stream.get("codec_type") == "video"
-            ]
-            video_duration = (
-                _stream_duration_seconds(video_streams[0]) if video_streams else None
-            )
+            primary_video_stream = _select_primary_video_stream(probe_data["streams"])
+            video_duration = _stream_duration_seconds(primary_video_stream)
         except (KeyError, TypeError, ValueError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("ffprobe lieferte ungültige Video-Laufzeitmetadaten.") from exc
         if (not math.isfinite(source_duration) or not 0 < source_duration <= 600
