@@ -162,6 +162,25 @@ class ASSTests(unittest.TestCase):
         self.assertEqual((cues[1].start_ms, cues[1].end_ms), (2020, 2820))
         self.assertNotIn("Dropped section", remapped)
 
+    def test_remaps_short_later_clip_caption_instead_of_dropping_it_at_crossfade(self):
+        source_srt = (
+            "1\\n00:00:03,500 --> 00:00:04,000\\nPrevious word\\n\\n"
+            "2\\n00:00:10,000 --> 00:00:10,100\\nNew word\\n"
+        )
+        selections = [
+            {"source_start_seconds": 0.0, "source_end_seconds": 4.0},
+            {"source_start_seconds": 10.0, "source_end_seconds": 12.0},
+        ]
+
+        remapped = remap_srt_to_timeline(source_srt, selections, 0.18)
+        cues = parse_srt(remapped)
+
+        self.assertEqual([cue.text for cue in cues], ["Previous word", "New word"])
+        self.assertEqual(
+            [(cue.start_ms, cue.end_ms) for cue in cues],
+            [(3500, 3820), (3820, 3920)],
+        )
+
     def test_rejects_srt_without_cues_in_selected_source_ranges(self):
         with self.assertRaisesRegex(ValueError, "Keine SRT-Untertitel"):
             remap_srt_to_timeline(
