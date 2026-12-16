@@ -1136,7 +1136,7 @@ async def _extract_frames_unlocked(input_path: Path, duration: float, timeout: f
     timeout, duration = timeout_value, duration_value
     rate = MAX_FRAMES / duration
     command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1",
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
         "-filter_threads", "1", "-i", str(input_path),
         "-vf", f"fps={rate:.10f},scale={MODEL_INPUT}:{MODEL_INPUT}:force_original_aspect_ratio=decrease,"
                f"pad={MODEL_INPUT}:{MODEL_INPUT}:(ow-iw)/2:(oh-ih)/2,format=rgb24",
