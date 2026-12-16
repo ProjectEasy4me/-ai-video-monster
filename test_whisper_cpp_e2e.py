@@ -131,6 +131,57 @@ class WhisperCppEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(result.words[-1].start_seconds, 107.5, delta=0.25)
         self.assertLessEqual(result.words[-1].end_seconds, 121.52)
 
+    async def test_audio_longer_than_video_cannot_emit_out_of_picture_captions(self):
+        muxed = self.root / "video-shorter-than-audio.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=10:d=2",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=3",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", str(muxed)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,subprocess,sys\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',wav]))\\n"
+            "assert d > 2.5, 'expected audio to outlast video stream'\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':[{'text':' late','offsets':{'from':2500,'to':2800}}]}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "Audiodauer|Video"):
+            await transcribe_whisper_cpp(
+                muxed, self.model, language="en", executable=str(self.cli),
+                cpu_threads=1, timeout_seconds=90,
+            )
+
+    async def test_multi_chunk_transcript_can_exceed_500_words_with_global_cap(self):
+        long_video = self.root / "long-transcript-125s.mp4"
+        subprocess.run([
+            shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=1:d=125",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=125",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(long_video)
+        ], check=True, timeout=90)
+        self.cli.write_text(
+            "#!/usr/bin/env python3\\n"
+            "import json,pathlib,sys,wave\\n"
+            "a=sys.argv; wav=a[a.index('-f')+1]; p=pathlib.Path(a[a.index('-of')+1])\\n"
+            "with wave.open(wav,'rb') as f: duration=f.getnframes()/f.getframerate()\\n"
+            "count=500 if duration>100 else 100\\n"
+            "tokens=[{'text':f' word{i:03d}','offsets':{'from':int((0.1+i*0.1)*1000),'to':int((0.15+i*0.1)*1000)}} for i in range(count)]\\n"
+            "p.with_suffix('.json').write_text(json.dumps({'transcription':[{'tokens':tokens}]}))\\n",
+            encoding="utf-8")
+        self.cli.chmod(0o755)
+        result = await transcribe_whisper_cpp(
+            long_video, self.model, language="en", executable=str(self.cli),
+            cpu_threads=1, timeout_seconds=90,
+        )
+        self.assertEqual(len(result.words), 600)
+        self.assertEqual(result.words[0].text, "word000")
+        self.assertEqual(result.words[-1].text, "word099")
+
     async def test_chunking_uses_decoded_audio_duration_not_container_tail(self):
         # A 3 s video with only 2 s of audio must not schedule an empty tail
         # chunk based on container duration or emit timestamps past audio.
