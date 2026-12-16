@@ -420,6 +420,40 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
 
 
 
+def _stream_duration_seconds(stream: dict[str, Any]) -> float | None:
+    """Read a positive stream duration, falling back to duration_ts × time_base."""
+    if not isinstance(stream, dict):
+        return None
+    raw_duration = stream.get("duration")
+    if raw_duration is not None:
+        if isinstance(raw_duration, bool):
+            return None
+        try:
+            duration = float(raw_duration)
+        except (TypeError, ValueError, OverflowError):
+            duration = math.nan
+        if math.isfinite(duration) and duration > 0:
+            return duration
+    raw_ticks = stream.get("duration_ts")
+    raw_time_base = stream.get("time_base")
+    if (isinstance(raw_ticks, bool) or raw_ticks is None
+            or isinstance(raw_time_base, bool) or raw_time_base is None):
+        return None
+    try:
+        if isinstance(raw_ticks, int):
+            ticks = raw_ticks
+        elif isinstance(raw_ticks, str) and raw_ticks.isdecimal():
+            ticks = int(raw_ticks)
+        else:
+            return None
+        if ticks <= 0:
+            return None
+        duration = float(ticks * Fraction(str(raw_time_base)))
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+    return duration if math.isfinite(duration) and duration > 0 else None
+
+
 def _validate_audio_video_start_sync(
     video_streams: list[dict[str, Any]],
     audio_streams: list[dict[str, Any]],
@@ -996,37 +1030,19 @@ async def render_video(
                             raise RuntimeError(
                                 "Audio-Ausgabe hat nicht die erwartete Samplerate von 48000 Hz"
                             )
-                    if "duration" not in audio_stream:
-                        continue
-                    try:
-                        raw_audio_duration = audio_stream["duration"]
-                        if isinstance(raw_audio_duration, bool):
-                            raise ValueError("boolean audio duration")
-                        audio_duration = float(raw_audio_duration)
-                    except (OverflowError, TypeError, ValueError) as exc:
-                        raise RuntimeError("Ungültige Dauer der Audio-Ausgabespur") from exc
-                    if (
-                        not math.isfinite(audio_duration)
-                        or audio_duration <= 0
-                        or abs(audio_duration - rendered_duration) > stream_duration_tolerance
-                    ):
+                    audio_duration = _stream_duration_seconds(audio_stream)
+                    if audio_duration is None:
+                        raise RuntimeError("Audio-Ausgabespur enthält keine prüfbare Dauer")
+                    if abs(audio_duration - rendered_duration) > stream_duration_tolerance:
                         raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
 
                 # Validate the video track itself as well as the container.
                 # A muxed file can report a plausible overall duration while
                 # its primary video stream ends substantially earlier.
                 for video_stream in video_streams:
-                    if "duration" not in video_stream:
-                        continue
-                    try:
-                        raw_video_duration = video_stream["duration"]
-                        if isinstance(raw_video_duration, bool):
-                            raise ValueError("boolean video duration")
-                        video_duration = float(raw_video_duration)
-                    except (OverflowError, TypeError, ValueError) as exc:
-                        raise RuntimeError("Ungültige Dauer der Video-Ausgabespur") from exc
-                    if not math.isfinite(video_duration) or video_duration <= 0:
-                        raise RuntimeError("Ungültige Dauer der Video-Ausgabespur")
+                    video_duration = _stream_duration_seconds(video_stream)
+                    if video_duration is None:
+                        raise RuntimeError("Video-Ausgabespur enthält keine prüfbare Dauer")
                     if abs(video_duration - rendered_duration) > stream_duration_tolerance:
                         raise RuntimeError("Video-/Container-Dauer der Ausgabe weicht zu stark ab")
 
