@@ -97,5 +97,60 @@ class FfmpegProcessAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
 
+    async def test_whisper_native_process_uses_the_same_mobile_media_slot(self):
+        from engines.whisper_cpp import _run_native_media_process
+        active = 0
+        peak = 0
+
+        class Child:
+            returncode = 0
+
+        async def spawn(*_args, **_kwargs):
+            return Child()
+
+        async def communicate(_process, **_kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return b"", b""
+
+        with patch("engines.whisper_cpp.asyncio.create_subprocess_exec", new=spawn), patch(
+            "engines.whisper_cpp._communicate_with_limits", new=communicate
+        ):
+            results = await asyncio.gather(*[
+                _run_native_media_process(
+                    ["whisper-cli"], stage_timeout=1,
+                    deadline=asyncio.get_running_loop().time() + 5,
+                    stage="test",
+                ) for _ in range(3)
+            ])
+        self.assertEqual(peak, 1)
+        self.assertEqual([item[2] for item in results], [0, 0, 0])
+
+    async def test_vision_frame_extraction_uses_the_same_mobile_media_slot(self):
+        from pathlib import Path
+        from engines import vision_analysis
+        active = 0
+        peak = 0
+
+        async def fake_extract(*_args):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return b"bounded-frame-data"
+
+        with patch("engines.vision_analysis._extract_frames_unlocked", new=fake_extract):
+            results = await asyncio.gather(*[
+                vision_analysis._extract_frames(Path("unused.mp4"), 4.0, 5.0)
+                for _ in range(3)
+            ])
+        self.assertEqual(peak, 1)
+        self.assertEqual(results, [b"bounded-frame-data"] * 3)
+
+
 if __name__ == "__main__":
     unittest.main()
