@@ -1573,3 +1573,28 @@ class VisionSceneTransitionCoverageAndScaleTests(unittest.TestCase):
         self.assertEqual(report[0]["candidate_count"], vision_analysis.MAX_DETECTIONS)
         self.assertTrue(all(item["decision"] == "candidate_only_not_identity"
                             for item in report[0]["candidates"]))
+
+
+class VisionDenseTrackerRankingRegressionTests(unittest.TestCase):
+    def test_many_clear_track_pairs_keep_ids_without_resorting_each_candidate(self):
+        from unittest.mock import patch
+        samples = []
+        for timestamp, shift in ((0.0, 0.0), (1.0, 0.01)):
+            detections = []
+            for index in range(7):
+                left = 0.02 + index * 0.14 + shift
+                detections.append({
+                    "label": "car", "confidence": 0.95,
+                    "box": [left, 0.2, left + 0.05, 0.35],
+                })
+            samples.append({"timestamp_seconds": timestamp, "detections": detections})
+        with patch("builtins.sorted", wraps=sorted) as sort_spy:
+            tracked = vision_analysis._track_detections(samples)
+        first_ids = [item["track_id"] for item in tracked[0]["detections"]]
+        second_ids = [item["track_id"] for item in tracked[1]["detections"]]
+        self.assertEqual(second_ids, first_ids)
+        self.assertTrue(all(item["tracking_status"] == "matched"
+                            for item in tracked[1]["detections"]))
+        # One sort for sample gaps and one for final assignment ordering;
+        # candidate ambiguity margins are now precomputed once per endpoint.
+        self.assertEqual(sort_spy.call_count, 2)
