@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from engines.video_engine import _terminate_subprocess, probe_video
+from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.atomic_files import durable_replace
 
 FFMPEG = "ffmpeg"
@@ -220,6 +221,14 @@ async def _run_scene_detection(command: list[str], timeout: float) -> str:
     if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
             or not math.isfinite(timeout) or timeout <= 0):
         raise ValueError("Zeitlimit für die Szenen-Analyse muss endlich und positiv sein.")
+    # Scene analysis competes with rendering, Whisper extraction and delivery
+    # compression for decoder/filter memory. Hold the same mobile process slot
+    # for the complete native child lifetime, including cancellation/reaping.
+    async with ffmpeg_process_slot():
+        return await _run_scene_detection_unlocked(command, timeout)
+
+
+async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> str:
     process = await asyncio.create_subprocess_exec(
         *command,
         stdout=asyncio.subprocess.DEVNULL,
