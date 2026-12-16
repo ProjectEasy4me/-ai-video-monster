@@ -1539,3 +1539,37 @@ class VisionStaleTrackCapacityRegressionTests(unittest.TestCase):
         result = tracked[-1]["detections"][0]
         self.assertEqual(result["tracking_status"], "new")
         self.assertEqual(result["track_id"], "obj-041")
+
+
+class VisionSceneTransitionCoverageAndScaleTests(unittest.TestCase):
+    def test_scene_transition_rejects_cuts_outside_sampled_timeline(self):
+        samples = [
+            {"timestamp_seconds": 1.0, "detections": []},
+            {"timestamp_seconds": 2.0, "detections": []},
+        ]
+        for cut in (0.5, 2.01):
+            with self.subTest(cut=cut), self.assertRaisesRegex(ValueError, "Bildzeitstempel"):
+                vision_analysis._scene_transition_candidates(samples, [cut])
+
+    def test_scene_transition_accepts_boundary_at_last_sample(self):
+        samples = [
+            {"timestamp_seconds": 1.0, "detections": [{"track_id": "old", "label": "car", "box": [0.1, 0.1, 0.3, 0.3]}]},
+            {"timestamp_seconds": 2.0, "detections": [{"track_id": "new", "label": "car", "box": [0.1, 0.1, 0.3, 0.3]}]},
+        ]
+        report = vision_analysis._scene_transition_candidates(samples, [2.0])
+        self.assertEqual(report[0]["candidate_count"], 1)
+
+    def test_dense_scene_transition_candidates_keep_ambiguity_conservative(self):
+        left = [{"track_id": f"old-{i}", "label": "car",
+                 "box": [0.02 + i * 0.02, 0.1, 0.12 + i * 0.02, 0.3]}
+                for i in range(vision_analysis.MAX_DETECTIONS)]
+        right = [{"track_id": f"new-{i}", "label": "car",
+                  "box": [0.02 + i * 0.02, 0.1, 0.12 + i * 0.02, 0.3]}
+                 for i in range(vision_analysis.MAX_DETECTIONS)]
+        report = vision_analysis._scene_transition_candidates([
+            {"timestamp_seconds": 1.0, "detections": left},
+            {"timestamp_seconds": 2.0, "detections": right},
+        ], [2.0])
+        self.assertEqual(report[0]["candidate_count"], vision_analysis.MAX_DETECTIONS)
+        self.assertTrue(all(item["decision"] == "candidate_only_not_identity"
+                            for item in report[0]["candidates"]))
