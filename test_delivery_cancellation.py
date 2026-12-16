@@ -570,7 +570,7 @@ if __name__ == "__main__":
 
 
 
-class CancellationResistantSenderTests(unittest.IsolatedAsyncioTestCase):
+class CancellationResistantSenderLeaseTests(DeliveryWorkerCancellationLeaseTests):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
@@ -953,7 +953,7 @@ class TelegramUploadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             sender.assert_not_awaited()
 
 
-class CancellationResistantSenderLeaseTests(unittest.IsolatedAsyncioTestCase):
+class CancellationResistantSenderLeaseTests(DeliveryWorkerCancellationLeaseTests):
     async def test_cancellation_resistant_sender_is_quarantined_before_recovery(self):
         output = Path(self.temp_dir.name) / "resistant-sender.mp4"
         output.write_bytes(b"video")
