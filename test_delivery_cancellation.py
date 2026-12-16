@@ -32,6 +32,14 @@ class DeliveryWorkerCancellationLeaseTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(setattr, database, "DB_PATH", self.old_db_path)
         database.DB_PATH = Path(self.temp_dir.name) / "delivery-cancel.sqlite3"
         database.initialize()
+        # Lease/cancellation tests use synthetic byte fixtures rather than MP4
+        # files; isolate them from the new real decoder preflight.
+        self.decode_patch = patch(
+            "engines.delivery_worker._verify_render_decode",
+            new=AsyncMock(),
+        )
+        self.decode_patch.start()
+        self.addCleanup(self.decode_patch.stop)
 
     async def test_cancelled_send_requires_manual_check_to_avoid_duplicates(self):
         output = Path(self.temp_dir.name) / "ready.mp4"
