@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, normalize_word_timestamps, write_word_vtt
+from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.video_engine import _terminate_subprocess
 
 MAX_CLI_TIMEOUT_SECONDS = 600
@@ -116,6 +117,29 @@ async def _communicate_with_limits(
         await asyncio.gather(*locals().get("readers", []), return_exceptions=True)
         raise
 
+
+
+async def _run_native_media_process(
+    command: list[str],
+    *,
+    stage_timeout: float,
+    deadline: float,
+    stage: str,
+    capture_stdout: bool = True,
+) -> tuple[bytes, bytes, int | None]:
+    """Run FFmpeg/ffprobe/whisper.cpp under the shared mobile media budget."""
+    if deadline <= asyncio.get_running_loop().time():
+        raise RuntimeError(f"whisper.cpp überschritt das Gesamtzeitlimit ({stage}).")
+    async with ffmpeg_process_slot():
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.PIPE if capture_stdout else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await _communicate_with_limits(
+            process, stage_timeout=stage_timeout, deadline=deadline, stage=stage
+        )
+        return stdout, stderr, process.returncode
 
 
 def _timestamp_seconds(value: Any) -> float:
@@ -227,18 +251,34 @@ def _validate_extracted_pcm(path: str | Path) -> float:
                 pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()
             )
             frame_count = pcm.getnframes()
-            payload = pcm.readframes(frame_count)
+            if channels != 1 or sample_width != 2 or sample_rate != 16000:
+                raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
+            audio_duration = frame_count / sample_rate if sample_rate else 0.0
+            if (frame_count <= 0 or not math.isfinite(audio_duration)
+                    or not 0 < audio_duration <= 600.0):
+                raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
+            # Validate the declared payload in 64-KiB slices. The old
+            # readframes(frame_count) materialized up to 19.2 MB at once on
+            # Android before Whisper allocated its model and inference buffers.
+            remaining_frames = frame_count
+            bytes_read = 0
+            frames_per_read = 32 * 1024
+            while remaining_frames:
+                requested_frames = min(frames_per_read, remaining_frames)
+                chunk = pcm.readframes(requested_frames)
+                expected_bytes = requested_frames * channels * sample_width
+                if len(chunk) != expected_bytes:
+                    raise ValueError("PCM-WAV-Daten sind abgeschnitten (Frame-Payload unvollständig).")
+                bytes_read += len(chunk)
+                remaining_frames -= requested_frames
     except (wave.Error, EOFError, OSError, ValueError) as exc:
+        if isinstance(exc, ValueError) and "PCM-WAV-Daten" in str(exc):
+            raise
         raise ValueError("FFmpeg-Ausgabe ist keine vollständige PCM-WAV-Datei.") from exc
-    if channels != 1 or sample_width != 2 or sample_rate != 16000:
-        raise ValueError("FFmpeg-PCM muss mono, 16-bit und 16 kHz sein.")
-    audio_duration = frame_count / sample_rate if sample_rate else 0.0
-    if frame_count <= 0 or not math.isfinite(audio_duration) or not 0 < audio_duration <= 600.0:
-        raise ValueError("Extrahierte Audio-Laufzeit liegt außerhalb 0–600 Sekunden.")
     # Mono s16le at 16 kHz: 19.2 MB maximum decoded payload + bounded RIFF header.
     if frame_count > 600 * 16000 or size > pcm_size_limit:
         raise ValueError("Extrahiertes PCM überschreitet das absolute 600-s Ressourcenlimit.")
-    if len(payload) != frame_count * channels * sample_width:
+    if bytes_read != frame_count * channels * sample_width:
         raise ValueError("PCM-WAV-Daten sind abgeschnitten (Frame-Payload unvollständig).")
     return audio_duration
 
@@ -721,16 +761,14 @@ async def transcribe_whisper_cpp(
     with tempfile.TemporaryDirectory(prefix="monster-whisper-cpp-") as temp:
         audio = Path(temp) / "mono-16k.wav"
         output_prefix = Path(temp) / "result"
-        extract = await asyncio.create_subprocess_exec(
-            ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
-            "-t", "600", "-vn", "-ac", "1", "-ar", "16000",
-            "-c:a", "pcm_s16le", str(audio),
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        _, err, extract_returncode = await _run_native_media_process(
+            [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source),
+             "-t", "600", "-vn", "-ac", "1", "-ar", "16000",
+             "-c:a", "pcm_s16le", str(audio)],
+            stage_timeout=90.0, deadline=deadline, stage="Audioextraktion",
+            capture_stdout=False,
         )
-        _, err = await _communicate_with_limits(
-            extract, stage_timeout=90.0, deadline=deadline, stage="Audioextraktion"
-        )
-        if extract.returncode:
+        if extract_returncode:
             raise RuntimeError("FFmpeg konnte Audio nicht extrahieren: " + err.decode("utf-8", "replace")[-1200:])
         if not audio.is_file():
             raise ValueError("FFmpeg erzeugte keine PCM-Audiodatei.")
@@ -739,15 +777,12 @@ async def transcribe_whisper_cpp(
         # below deliberately uses the decoded PCM duration: video-only tails,
         # missing audio streams, and muxed A/V duration mismatches must not
         # create empty inference chunks or silently truncate speech.
-        probe = await asyncio.create_subprocess_exec(
-            ffprobe, "-v", "error", "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1", str(source),
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        probe_out, _probe_err, probe_returncode = await _run_native_media_process(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+            stage_timeout=20.0, deadline=deadline, stage="ffprobe",
         )
-        probe_out, _ = await _communicate_with_limits(
-            probe, stage_timeout=20.0, deadline=deadline, stage="ffprobe"
-        )
-        if probe.returncode:
+        if probe_returncode:
             raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
         try:
             source_duration = float(probe_out.decode().strip())
@@ -766,32 +801,27 @@ async def transcribe_whisper_cpp(
         for index, window_start in enumerate(starts):
             window_duration = min(window_seconds, audio_duration - window_start)
             window_audio = Path(temp) / f"window-{index:03d}.wav"
-            cut = await asyncio.create_subprocess_exec(
-                ffmpeg, "-nostdin", "-v", "error", "-y", "-ss", f"{window_start:.3f}",
-                "-i", str(audio), "-t", f"{window_duration:.3f}", "-ac", "1",
-                "-ar", "16000", "-c:a", "pcm_s16le", str(window_audio),
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            _, cut_err, cut_returncode = await _run_native_media_process(
+                [ffmpeg, "-nostdin", "-v", "error", "-y", "-ss", f"{window_start:.3f}",
+                 "-i", str(audio), "-t", f"{window_duration:.3f}", "-ac", "1",
+                 "-ar", "16000", "-c:a", "pcm_s16le", str(window_audio)],
+                stage_timeout=45.0, deadline=deadline, stage="Chunk-Erzeugung",
+                capture_stdout=False,
             )
-            _, cut_err = await _communicate_with_limits(
-                cut, stage_timeout=45.0, deadline=deadline, stage="Chunk-Erzeugung"
-            )
-            if cut.returncode or not window_audio.is_file():
+            if cut_returncode or not window_audio.is_file():
                 raise RuntimeError("FFmpeg konnte einen Audio-Chunk nicht sicher erzeugen.")
             try:
                 _validate_pcm_chunk(window_audio, window_duration)
             except ValueError as exc:
                 raise RuntimeError(f"FFmpeg erzeugte einen ungültigen Whisper-Chunk: {exc}") from exc
             prefix = Path(temp) / f"chunk-{index:03d}"
-            proc = await asyncio.create_subprocess_exec(
-                resolved, "-m", str(model.resolve()), "-f", str(window_audio), "-l", language,
-                "-t", str(cpu_threads), "-ojf", "-of", str(prefix), "-np",
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            _, stderr, inference_returncode = await _run_native_media_process(
+                [resolved, "-m", str(model.resolve()), "-f", str(window_audio), "-l", language,
+                 "-t", str(cpu_threads), "-ojf", "-of", str(prefix), "-np"],
+                stage_timeout=float(timeout_seconds), deadline=deadline,
+                stage="whisper.cpp-Inferenz", capture_stdout=False,
             )
-            _, stderr = await _communicate_with_limits(
-                proc, stage_timeout=float(timeout_seconds), deadline=deadline,
-                stage="whisper.cpp-Inferenz",
-            )
-            if proc.returncode:
+            if inference_returncode:
                 raise RuntimeError("whisper.cpp fehlgeschlagen: " + stderr.decode("utf-8", "replace")[-1200:])
             json_path = prefix.with_suffix(".json")
             if not json_path.is_file():
