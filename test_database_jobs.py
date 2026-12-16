@@ -52,6 +52,33 @@ class DatabaseConnectionLifecycleAndWalTests(unittest.TestCase):
             reader.close()
             writer.close()
 
+
+    def test_passive_wal_checkpoint_respects_reader_then_truncates_after_reader_closes(self):
+        job_id = database.create_job(1002, "WAL checkpoint")
+        reader = database._connect()
+        writer = database._connect()
+        try:
+            reader.execute("BEGIN")
+            reader.execute("SELECT prompt FROM jobs WHERE id=?", (job_id,)).fetchone()
+            with database.transaction() as connection:
+                for index in range(150):
+                    connection.execute(
+                        "UPDATE jobs SET prompt=? WHERE id=?",
+                        (f"checkpoint-{index}-" + ("x" * 256), job_id),
+                    )
+            checkpoint = writer.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            self.assertEqual(len(checkpoint), 3)
+            self.assertGreaterEqual(checkpoint[1], checkpoint[2])
+            reader.commit()
+            truncated = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            self.assertEqual(truncated[0], 0)
+            self.assertEqual(truncated[1:], (0, 0))
+        finally:
+            if reader.in_transaction:
+                reader.rollback()
+            reader.close()
+            writer.close()
+
     def test_initialize_persists_wal_journal_mode(self):
         with database._connect() as connection:
             mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
