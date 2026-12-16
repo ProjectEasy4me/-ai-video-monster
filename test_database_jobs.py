@@ -563,16 +563,29 @@ class CancelJobTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     database.recover_stale_jobs(timeout)
 
-    def test_owner_can_cancel_queued_job(self):
+    def test_owner_can_cancel_queued_job_and_clear_stale_claim_token(self):
         job_id = database.create_job(1001, "Testauftrag")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET worker_claim_id='stale-queued-claim' WHERE id=?",
+                (job_id,),
+            )
         self.assertTrue(database.cancel_job(job_id, 1001))
         job = database.get_job(job_id)
         self.assertEqual(job["status"], "cancelled")
+        self.assertIsNone(job["worker_claim_id"])
 
-    def test_displayed_short_id_can_cancel_owned_job(self):
+    def test_displayed_short_id_cancellation_clears_stale_claim_token(self):
         job_id = database.create_job(1001, "Short ID cancellation")
+        with database.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET worker_claim_id='stale-queued-claim' WHERE id=?",
+                (job_id,),
+            )
         self.assertTrue(database.cancel_job_by_prefix(job_id[:12], 1001))
-        self.assertEqual(database.get_job(job_id)["status"], "cancelled")
+        job = database.get_job(job_id)
+        self.assertEqual(job["status"], "cancelled")
+        self.assertIsNone(job["worker_claim_id"])
 
     def test_ambiguous_short_id_does_not_cancel_either_job(self):
         first_id = "abcdef12345600000000000000000001"
