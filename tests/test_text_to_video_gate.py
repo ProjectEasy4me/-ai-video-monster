@@ -64,6 +64,7 @@ class TextToVideoGateTests(unittest.IsolatedAsyncioTestCase):
             user_id=12345,
             prompt="Create a cinematic video",
             input_path=None,
+            require_staged_upload=False,
         )
         message.reply_text.assert_awaited_once()
         self.assertIn("Auftrag erfolgreich gespeichert", message.reply_text.await_args.args[0])
@@ -86,6 +87,7 @@ class TextToVideoGateTests(unittest.IsolatedAsyncioTestCase):
             user_id=12345,
             prompt="Make this video black and white",
             input_path=str(video),
+            require_staged_upload=True,
         )
         self.assertNotIn("video_path", context.user_data)
 
