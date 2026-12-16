@@ -515,6 +515,7 @@ async def _verify_render_decode(path: str | Path) -> None:
         raise RuntimeError("Render-Ausgabe ist keine reguläre Videodatei")
     await _run([
         FFMPEG,
+        "-nostdin",
         "-hide_banner",
         "-loglevel", "error",
         "-xerror",
