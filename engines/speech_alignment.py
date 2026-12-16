@@ -330,7 +330,7 @@ def _transcribe_sync(
                     )
                 )
                 if len(words) > MAX_ALIGNMENT_WORDS:
-                    raise ValueError("Die Erkennung überschreitet 500 Wörter.")
+                    raise ValueError("Die Erkennung überschreitet 4.000 Wörter.")
     if not words:
         raise RuntimeError("Die lokale Spracherkennung hat keine Wortzeitmarken geliefert.")
     detected_language = str(getattr(info, "language", language or "und"))
@@ -359,19 +359,43 @@ async def transcribe_local_words(
     if (
         isinstance(max_duration_seconds, bool)
         or not isinstance(max_duration_seconds, (int, float))
-        or not math.isfinite(float(max_duration_seconds))
-        or not 1 <= float(max_duration_seconds) <= MAX_ALIGNMENT_DURATION_SECONDS
+    ):
+        raise ValueError("Die maximale Erkennungsdauer muss zwischen 1 und 600 Sekunden liegen.")
+    try:
+        max_duration_value = float(max_duration_seconds)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Die maximale Erkennungsdauer muss zwischen 1 und 600 Sekunden liegen.") from exc
+    if (
+        not math.isfinite(max_duration_value)
+        or not 1 <= max_duration_value <= MAX_ALIGNMENT_DURATION_SECONDS
     ):
         raise ValueError("Die maximale Erkennungsdauer muss zwischen 1 und 600 Sekunden liegen.")
 
-    # Probe via ffprobe before allocating the model or decoding audio.
-    from engines.video_engine import probe_video
+    # Probe via ffprobe before allocating the model or decoding audio. Prefer
+    # exact primary-video stream ticks when a container omits format.duration.
+    from engines.video_engine import (
+        _select_primary_video_stream, _stream_duration_seconds, probe_video,
+    )
     metadata = await probe_video(source)
     try:
-        duration = float(metadata.get("format", {}).get("duration"))
-    except (TypeError, ValueError, OverflowError) as exc:
+        if not isinstance(metadata, dict):
+            raise ValueError("ffprobe root must be an object")
+        format_data = metadata.get("format")
+        if format_data is not None and not isinstance(format_data, dict):
+            raise ValueError("ffprobe format metadata must be an object")
+        raw_duration = format_data.get("duration") if format_data else None
+        if raw_duration is not None:
+            if isinstance(raw_duration, bool):
+                raise ValueError("invalid format duration")
+            duration = float(raw_duration)
+        else:
+            video_stream = _select_primary_video_stream(metadata.get("streams"))
+            duration = _stream_duration_seconds(video_stream)
+            if duration is None:
+                raise ValueError("missing verifiable video duration")
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError("Die Videodauer für die Spracherkennung ist ungültig.") from exc
-    if not math.isfinite(duration) or not 0 < duration <= float(max_duration_seconds):
+    if not math.isfinite(duration) or not 0 < duration <= max_duration_value:
         raise ValueError("Die lokale Spracherkennung ist auf maximal 10 Minuten begrenzt.")
 
     stop = threading.Event()
