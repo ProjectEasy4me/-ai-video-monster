@@ -921,11 +921,11 @@ async def render_video(
                     # Container-/AAC-Zeitstempel können geringfügig abweichen.
                     # Größere Differenzen deuten auf verlorenen Schnitt oder
                     # nicht angewandte Geschwindigkeitsänderung hin.
-                    duration_tolerance = max(
-                        0.1,
-                        2.0 / fps,
-                        expected_output_duration * 0.02,
-                    )
+                    # A percentage allowance scales into seconds on
+                    # long videos (12 s at 10 min), hiding real truncation or
+                    # drift. Keep the tolerance tied to frame cadence and a
+                    # small fixed container/encoder timestamp allowance.
+                    duration_tolerance = max(0.5, 2.0 / fps)
                     if abs(rendered_duration - expected_output_duration) > duration_tolerance:
                         raise RuntimeError("Falsche Ausgabe-Dauer nach Schnitt oder Zeitänderung")
 
