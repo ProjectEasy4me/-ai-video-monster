@@ -559,6 +559,10 @@ class CancelJobTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database.delivered_output_paths_older_than(0)
 
+    def test_output_cleanup_retention_rejects_extreme_integer_without_overflow(self):
+        with self.assertRaisesRegex(ValueError, "endliche Zeitspanne"):
+            database.delivered_output_paths_older_than(10 ** 1000)
+
     def test_stale_processing_job_without_heartbeat_is_recovered(self):
         job_id = database.create_job(1001, "Legacy processing job")
         database.claim_next_job("old-worker")
