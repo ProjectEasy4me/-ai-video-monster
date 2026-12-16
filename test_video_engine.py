@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from engines.video_engine import (
     render_video, probe_video, _run, _build_command,
-    _validate_audio_video_start_sync,
+    _validate_audio_video_start_sync, _stream_duration_seconds,
     _hardware_video_bitrate_mbps,
 )
 
@@ -2258,6 +2258,25 @@ class VideoPixelFormatCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     await probe_video(source)
 
 
+class StreamDurationMetadataTests(unittest.TestCase):
+    def test_reads_duration_ticks_when_ffprobe_omits_decimal_duration(self):
+        self.assertAlmostEqual(
+            _stream_duration_seconds({"duration_ts": "28800000", "time_base": "1/48000"}),
+            600.0,
+        )
+        self.assertAlmostEqual(_stream_duration_seconds({"duration": "4.25"}), 4.25)
+
+    def test_rejects_missing_malformed_or_nonpositive_stream_duration(self):
+        for stream in (
+            {}, {"duration": "nan"}, {"duration": "0"},
+            {"duration_ts": "bad", "time_base": "1/90000"},
+            {"duration_ts": "90000", "time_base": "0/1"},
+            {"duration_ts": True, "time_base": "1/90000"},
+        ):
+            with self.subTest(stream=stream):
+                self.assertIsNone(_stream_duration_seconds(stream))
+
+
 class AudioVideoStartSyncTests(unittest.TestCase):
     def test_rejects_invalid_sync_tolerance_without_type_or_overflow_leaks(self):
         for value in (True, False, "0.25", None, float("nan"),
@@ -2359,6 +2378,29 @@ class AudioVideoStartSyncTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
                 await render_video(self.source, self.output, expected_audio=True)
 
+        self.assertFalse(self.output.exists())
+
+
+    async def test_render_rejects_missing_stream_durations_even_when_container_is_long(self):
+        async def fake_run(command, timeout=1800):
+            Path(command[-1]).write_bytes(b"x" * 2048)
+            return ""
+
+        async def fake_probe(_path):
+            return {
+                "format": {"duration": "600"},
+                "streams": [
+                    {"codec_type": "video", "width": 1080, "height": 1920,
+                     "avg_frame_rate": "30/1", "start_time": "0"},
+                    {"codec_type": "audio", "start_time": "0", "sample_rate": "48000"},
+                ],
+            }
+
+        with patch("engines.video_engine._run", side_effect=fake_run), patch(
+            "engines.video_engine.probe_video", side_effect=fake_probe
+        ):
+            with self.assertRaisesRegex(RuntimeError, "prüfbare Dauer"):
+                await render_video(self.source, self.output, expected_audio=True)
         self.assertFalse(self.output.exists())
 
 
