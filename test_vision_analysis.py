@@ -1598,3 +1598,90 @@ class VisionDenseTrackerRankingRegressionTests(unittest.TestCase):
         # One sort each for sample ordering, sample-gap statistics, and final
         # assignment ordering; ambiguity margins are precomputed per endpoint.
         self.assertEqual(sort_spy.call_count, 3)
+
+
+class VisionInferenceMemoryAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_jobs_never_hold_multiple_onnx_sessions(self):
+        import threading
+        import time
+
+        active = 0
+        peak = 0
+        guard = threading.Lock()
+
+        def fake_inference(*_args):
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            try:
+                time.sleep(0.04)
+                return []
+            finally:
+                with guard:
+                    active -= 1
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.onnx"
+            model.write_bytes(b"fixture")
+            with patch.dict(os.environ, {"MONSTER_VISION_MODEL": str(model)}), patch(
+                "engines.vision_analysis._extract_frames", new=AsyncMock(return_value=b"frames")
+            ), patch(
+                "engines.vision_analysis._load_session",
+                return_value=(object(), "input", "output"),
+            ), patch(
+                "engines.vision_analysis._infer_frames", side_effect=fake_inference
+            ):
+                results = await asyncio.gather(*[
+                    vision_analysis.analyze_local_objects("unused.mp4", 4.0)
+                    for _ in range(3)
+                ])
+        self.assertEqual(peak, 1)
+        self.assertEqual([item["status"] for item in results],
+                         ["onnx_yolov8_coco"] * 3)
+
+    async def test_cancellation_drains_native_inference_before_releasing_slot(self):
+        import threading
+        import time
+
+        finished = threading.Event()
+
+        def slow_inference(*_args):
+            time.sleep(0.08)
+            finished.set()
+            return []
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.onnx"
+            model.write_bytes(b"fixture")
+            with patch.dict(os.environ, {"MONSTER_VISION_MODEL": str(model)}), patch(
+                "engines.vision_analysis._extract_frames", new=AsyncMock(return_value=b"frames")
+            ), patch(
+                "engines.vision_analysis._load_session",
+                return_value=(object(), "input", "output"),
+            ), patch(
+                "engines.vision_analysis._infer_frames", side_effect=slow_inference
+            ):
+                task = asyncio.create_task(
+                    vision_analysis.analyze_local_objects("unused.mp4", 4.0)
+                )
+                await asyncio.sleep(0.01)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        self.assertTrue(finished.is_set())
+
+
+class VisionSparseSamplingIdentityGuardTests(unittest.TestCase):
+    def test_tracker_does_not_reuse_identity_after_prediction_horizon(self):
+        first = {"label": "car", "confidence": 0.9,
+                 "box": [0.2, 0.2, 0.4, 0.4]}
+        later_same_position = {"label": "car", "confidence": 0.9,
+                               "box": [0.2, 0.2, 0.4, 0.4]}
+        tracked = vision_analysis._track_detections([
+            {"timestamp_seconds": 0.0, "detections": [first]},
+            {"timestamp_seconds": 2.01, "detections": [later_same_position]},
+        ])
+        self.assertEqual(tracked[0]["detections"][0]["track_id"], "obj-001")
+        self.assertEqual(tracked[1]["detections"][0]["track_id"], "obj-002")
+        self.assertEqual(tracked[1]["detections"][0]["tracking_status"], "new")
