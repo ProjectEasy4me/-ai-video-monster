@@ -332,6 +332,16 @@ async def probe_video(path: str | Path) -> dict[str, Any]:
         if size < 0:
             raise RuntimeError("FFprobe-Dateigröße ist ungültig")
     for stream in metadata["streams"]:
+        if "time_base" in stream:
+            raw_time_base = stream["time_base"]
+            if not isinstance(raw_time_base, str) or not raw_time_base or len(raw_time_base) > 64:
+                raise RuntimeError("FFprobe-Timebase ist ungültig")
+            try:
+                parsed_time_base = Fraction(raw_time_base)
+            except (TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
+                raise RuntimeError("FFprobe-Timebase ist ungültig") from exc
+            if parsed_time_base <= 0:
+                raise RuntimeError("FFprobe-Timebase muss positiv sein")
         if "start_time" in stream:
             raw_start_time = stream["start_time"]
             try:
