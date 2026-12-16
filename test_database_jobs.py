@@ -1216,11 +1216,11 @@ class SchemaVersionIntegrityTests(unittest.TestCase):
             row = db.execute("SELECT * FROM jobs WHERE id='v2-preserved'").fetchone()
             version = db.execute("SELECT version FROM schema_version").fetchone()[0]
             columns = {item["name"] for item in db.execute("PRAGMA table_info(jobs)")}
+            ambiguous = db.execute("SELECT * FROM jobs WHERE id='v2-ambiguous'").fetchone()
         self.assertEqual(version, 4)
         self.assertEqual(row["delivery_status"], "failed")
         self.assertEqual(row["delivery_attempts"], 2)
         self.assertEqual(row["delivery_error"], "review")
-        ambiguous = db.execute("SELECT * FROM jobs WHERE id='v2-ambiguous'").fetchone()
         self.assertEqual(ambiguous["delivery_status"], "quarantined")
         self.assertIsNotNone(ambiguous["delivery_quarantined_at"])
         self.assertIn("manuelle Prüfung", ambiguous["delivery_quarantine_reason"])
