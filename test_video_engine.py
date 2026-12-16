@@ -2072,6 +2072,7 @@ class VideoAttachedPictureMappingTests(unittest.TestCase):
             fps=30, speed=1.0, remove_audio=False, encoder="libx264",
             crf=19, trim_start_seconds=0.0, trim_duration_seconds=None,
         )
+        self.assertIn("-nostdin", command)
         self.assertIn("0:V:0", command)
         self.assertNotIn("0:v:0", command)
 
