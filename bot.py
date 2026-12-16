@@ -82,6 +82,31 @@ VIDEO_DIR.mkdir(exist_ok=True)
 MAX_VIDEO_SIZE = 19 * 1024 * 1024
 MAX_PROMPT_LENGTH = 4000
 
+# Telegram's library defaults are intentionally short. Explicit budgets are
+# required for multi-megabyte uploads on mobile connections.
+TELEGRAM_CONNECT_TIMEOUT = 30
+TELEGRAM_POOL_TIMEOUT = 30
+TELEGRAM_DOWNLOAD_READ_TIMEOUT = 600
+TELEGRAM_DOWNLOAD_WRITE_TIMEOUT = 60
+TELEGRAM_GET_FILE_READ_TIMEOUT = 120
+
+
+async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
+    """Download a Telegram file with bounded, mobile-network-safe timeouts."""
+    telegram_file = await bot.get_file(
+        file_id,
+        connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
+        read_timeout=TELEGRAM_GET_FILE_READ_TIMEOUT,
+        pool_timeout=TELEGRAM_POOL_TIMEOUT,
+    )
+    await telegram_file.download_to_drive(
+        custom_path=str(target),
+        connect_timeout=TELEGRAM_CONNECT_TIMEOUT,
+        read_timeout=TELEGRAM_DOWNLOAD_READ_TIMEOUT,
+        write_timeout=TELEGRAM_DOWNLOAD_WRITE_TIMEOUT,
+        pool_timeout=TELEGRAM_POOL_TIMEOUT,
+    )
+
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ai_video_help = format_text_to_video_availability(
@@ -162,8 +187,7 @@ async def receive_subtitles(update: Update, context: ContextTypes.DEFAULT_TYPE):
     language = options.get("language", "de")
     target = VIDEO_DIR / f"subtitles_{update.effective_user.id}_{language}_{uuid.uuid4().hex}{suffix}"
     try:
-        telegram_file = await document.get_file()
-        await telegram_file.download_to_drive(custom_path=target)
+        await download_telegram_file(context.bot, document.file_id, target)
         if target.is_symlink() or not target.is_file() or target.stat().st_size > 1024 * 1024:
             raise ValueError("Die Untertiteldatei ist ungültig oder zu groß.")
         raw = target.read_bytes()
@@ -603,11 +627,7 @@ async def receive_video(
     video_path = VIDEO_DIR / f"{uuid.uuid4().hex}.mp4"
 
     try:
-        telegram_file = await context.bot.get_file(video.file_id)
-
-        await telegram_file.download_to_drive(
-            custom_path=str(video_path)
-        )
+        await download_telegram_file(context.bot, video.file_id, video_path)
         validate_downloaded_video(video_path, MAX_VIDEO_SIZE)
 
         context.user_data["video_path"] = str(video_path)
