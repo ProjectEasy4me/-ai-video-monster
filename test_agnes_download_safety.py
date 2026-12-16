@@ -200,6 +200,67 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         )
         self.assertEqual(redirected.full_url, "https://api.example/v2/status")
 
+    def test_dns_resolution_rejects_private_addresses_even_in_mixed_answers(self):
+        records = [
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443)),
+        ]
+        with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records) as resolve:
+            with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
+                agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+        resolve.assert_called_once_with("cdn.example", 443, type=agnes_engine.socket.SOCK_STREAM)
+
+    def test_dns_resolution_returns_only_validated_socket_addresses(self):
+        records = [
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+        ]
+        with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records) as resolve:
+            addresses = agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+        self.assertEqual(len(addresses), 1)
+        self.assertEqual(addresses[0][3], ("8.8.8.8", 443))
+        resolve.assert_called_once()
+
+    def test_pinned_https_connection_uses_validated_ip_and_original_tls_hostname(self):
+        class FakeSocket:
+            def __init__(self):
+                self.connected_to = None
+                self.closed = False
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                self.connected_to = address
+
+            def close(self):
+                self.closed = True
+
+        class FakeTLSContext:
+            def __init__(self):
+                self.server_hostname = None
+
+            def wrap_socket(self, raw_socket, server_hostname):
+                self.server_hostname = server_hostname
+                return ("tls", raw_socket)
+
+        raw_socket = FakeSocket()
+        tls_context = FakeTLSContext()
+        pinned = ((
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            ("8.8.8.8", 443),
+        ),)
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pinned, timeout=5, context=tls_context
+        )
+        with patch.object(agnes_engine.socket, "socket", return_value=raw_socket):
+            connection.connect()
+        self.assertEqual(raw_socket.connected_to, ("8.8.8.8", 443))
+        self.assertEqual(tls_context.server_hostname, "cdn.example")
+        self.assertEqual(connection.sock, ("tls", raw_socket))
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
