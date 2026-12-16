@@ -1290,3 +1290,13 @@ class WhisperChunkCueResourceBoundTests(unittest.TestCase):
         words = tuple(RecognizedWord("word", i * 0.1, i * 0.1 + 0.05)
                       for i in range(MAX_WORD_CUES))
         _validate_chunk_word_bounds(words, 120.0)
+
+
+class WhisperSilentChunkRegressionTests(unittest.TestCase):
+    def test_silent_chunk_can_be_represented_without_weakening_default_parser(self):
+        payload = json.dumps({"result": {"language": "en"}, "transcription": [{"tokens": []}]})
+        with self.assertRaisesRegex(ValueError, "keine verwertbaren Wortzeitmarken"):
+            parse_whisper_cpp_full_json(payload, "en")
+        result = parse_whisper_cpp_full_json(payload, "en", allow_empty=True)
+        self.assertEqual(result.words, ())
+        self.assertEqual(result.language, "en")
