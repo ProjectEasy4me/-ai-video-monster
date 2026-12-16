@@ -103,7 +103,7 @@ One two three
     def test_rejects_webvtt_header_prefix_without_delimiter(self):
         for header in ("WEBVTTmalformed", "WEBVTTX", " WEBVTTjunk "): 
             with self.subTest(header=header), self.assertRaisesRegex(ValueError, "WEBVTT"):
-                parse_vtt(header + "\\n\\n00:00:00.000 --> 00:00:01.000\\nCaption")
+                parse_vtt(header + "\n\n00:00:00.000 --> 00:00:01.000\nCaption")
 
     def test_rejects_bad_webvtt_header_overlap_and_size(self):
         with self.assertRaisesRegex(ValueError, "WEBVTT"):
@@ -164,8 +164,8 @@ class ASSTests(unittest.TestCase):
 
     def test_remaps_short_later_clip_caption_instead_of_dropping_it_at_crossfade(self):
         source_srt = (
-            "1\\n00:00:03,500 --> 00:00:04,000\\nPrevious word\\n\\n"
-            "2\\n00:00:10,000 --> 00:00:10,100\\nNew word\\n"
+            "1\n00:00:03,500 --> 00:00:04,000\nPrevious word\n\n"
+            "2\n00:00:10,000 --> 00:00:10,100\nNew word\n"
         )
         selections = [
             {"source_start_seconds": 0.0, "source_end_seconds": 4.0},
