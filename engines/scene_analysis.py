@@ -1909,7 +1909,9 @@ async def export_tiktok_video(
             rendered_duration = float(rendered.get("format", {}).get("duration"))
         except (TypeError, ValueError, OverflowError) as exc:
             raise RuntimeError("Die TikTok-Ausgabe hat keine gültige Laufzeit.") from exc
-        duration_tolerance = max(0.25, expected_timeline_start * 0.03)
+        # A percentage allowance grows into whole seconds on long exports and can
+        # silently accept audible A/V drift. Keep one bounded packet/frame tolerance.
+        duration_tolerance = 0.25
         if (
             not math.isfinite(rendered_duration)
             or abs(rendered_duration - expected_output_duration) > duration_tolerance

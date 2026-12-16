@@ -36,14 +36,17 @@ class AdversarialAudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
     async def test_loudness_normalization_reduces_large_source_level_difference(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td); src=root/"src.mp4"; quiet=root/"quiet.wav"; loud=root/"loud.wav"; out=root/"norm.mp4"
-            await self.video(src,8); await self.tone(quiet,440,4,.015); await self.tone(loud,440,4,.75)
-            layers=[{"path":str(quiet),"role":"sfx","start_seconds":0.0,"duration_seconds":4.0,"normalize":True,"ducking":False},{"path":str(loud),"role":"sfx","start_seconds":4.0,"duration_seconds":4.0,"normalize":True,"ducking":False}]
-            result=await scene_analysis.export_tiktok_video(src,self.plan(8),out,audio_layers=layers); self.assertTrue(result["success"])
-            values=[]
-            for start,end in ((.8,3.2),(4.8,7.2)):
-                report=await self.run_cmd("ffmpeg","-nostdin","-hide_banner","-nostats","-i",str(out),"-vn","-af",f"atrim=start={start}:end={end},volumedetect","-f","null","-")
-                m=re.search(r"mean_volume:\s*(-?[0-9.]+) dB",report); self.assertIsNotNone(m,report[-1000:]); values.append(float(m.group(1)))
-            self.assertLess(abs(values[0]-values[1]),3.0)
+            await self.video(src,4); await self.tone(quiet,440,4,.015); await self.tone(loud,880,4,.75)
+            layers=[
+                {"path":str(quiet),"role":"sfx","start_seconds":0.0,"duration_seconds":4.0,"normalize":True,"ducking":False},
+                {"path":str(loud),"role":"sfx","start_seconds":0.0,"duration_seconds":4.0,"normalize":True,"ducking":False},
+            ]
+            result=await scene_analysis.export_tiktok_video(src,self.plan(4),out,audio_layers=layers); self.assertTrue(result["success"])
+            levels=[]
+            for frequency in (440,880):
+                report=await self.run_cmd("ffmpeg","-nostdin","-hide_banner","-nostats","-i",str(out),"-vn","-af",f"bandpass=f={frequency}:width_type=h:width=80,volumedetect","-f","null","-")
+                match=re.search(r"mean_volume:\s*(-?[0-9.]+) dB",report); self.assertIsNotNone(match,report[-1000:]); levels.append(float(match.group(1)))
+            self.assertLess(abs(levels[0]-levels[1]),3.0)
 
     async def test_empty_and_corrupt_audio_segments_fail_without_publishing(self):
         with tempfile.TemporaryDirectory() as td:

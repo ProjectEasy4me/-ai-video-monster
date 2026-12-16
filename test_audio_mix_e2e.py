@@ -197,5 +197,123 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                         await export_tiktok_video(source, plan, output, audio_layers=[layer])
 
 
+    async def test_twelve_overlapping_tracks_are_peak_limited_to_one_delivery_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "twelve-track.mp4", root / "twelve-track-mix.mp4"
+            await self._make_silent_video(source, 4)
+            layers = []
+            for index in range(12):
+                track = root / f"track-{index}.wav"
+                await self._tone(track, 260 + index * 55, 4)
+                layers.append({
+                    "path": str(track), "role": "music", "start_seconds": 0.0,
+                    "duration_seconds": 4.0, "gain_db": 12.0,
+                    "normalize": False, "ducking": False,
+                })
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 4.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 4.0, "duration_seconds": 4.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 4.0,
+                }],
+            }
+            result = await export_tiktok_video(source, plan, output, audio_layers=layers)
+            self.assertTrue(result["success"])
+            self.assertEqual(result["audio_layers"], 12)
+            metadata = await probe_video(output)
+            audio_streams = [item for item in metadata["streams"]
+                             if item.get("codec_type") == "audio"]
+            self.assertEqual(len(audio_streams), 1)
+            peak_log = await self._run(
+                "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(output),
+                "-vn", "-af", "volumedetect", "-f", "null", "-",
+            )
+            peak = re.search(r"max_volume:\s*(-?[0-9.]+) dB", peak_log)
+            self.assertIsNotNone(peak, peak_log[-1200:])
+            self.assertLessEqual(
+                float(peak.group(1)), -0.1,
+                "the AAC delivery mix must remain below full scale after twelve hot inputs",
+            )
+
+    async def test_empty_and_corrupt_audio_sources_are_rejected_before_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source.mp4", root / "invalid-audio.mp4"
+            await self._make_silent_video(source, 3)
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 3.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 3.0, "duration_seconds": 3.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 3.0,
+                }],
+            }
+            for name, payload in (("empty.wav", b""), ("corrupt.wav", b"not-audio")):
+                path = root / name
+                path.write_bytes(payload)
+                with self.subTest(source=name):
+                    with self.assertRaises((ValueError, RuntimeError)):
+                        await export_tiktok_video(
+                            source, plan, output,
+                            audio_layers=[{
+                                "path": str(path), "role": "music",
+                                "start_seconds": 0.0,
+                            }],
+                        )
+                    self.assertFalse(output.exists())
+
+    async def test_long_export_rejects_audio_tail_drift_hidden_by_percentage_tolerance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source.mp4", root / "drift.mp4"
+            source.write_bytes(b"source-placeholder")
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 60.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 60.0, "duration_seconds": 60.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 60.0,
+                }],
+            }
+            source_metadata = {
+                "format": {"duration": "60"},
+                "streams": [
+                    {"codec_type": "video", "duration": "60"},
+                    {"codec_type": "audio", "duration": "60"},
+                ],
+            }
+            rendered_metadata = {
+                "format": {"duration": "60", "format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
+                "streams": [
+                    {"codec_type": "video", "width": 720, "height": 1280,
+                     "avg_frame_rate": "30/1", "duration": "60"},
+                    {"codec_type": "audio", "sample_rate": "48000", "duration": "58.5"},
+                ],
+            }
+
+            async def fake_render(command, timeout=900):
+                Path(command[-1]).write_bytes(b"rendered-placeholder")
+
+            from unittest.mock import patch
+            with patch(
+                "engines.scene_analysis.probe_video",
+                side_effect=[source_metadata, rendered_metadata],
+            ), patch(
+                "engines.scene_analysis._run_scene_detection",
+                side_effect=fake_render,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Laufzeit der TikTok-Audiospur"):
+                    await export_tiktok_video(source, plan, output)
+            self.assertFalse(output.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

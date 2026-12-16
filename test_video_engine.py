@@ -2609,7 +2609,7 @@ class StreamDurationMetadataTests(unittest.TestCase):
                 self.assertIsNone(_stream_duration_seconds(stream))
 
 
-class AudioVideoStartSyncTests(unittest.TestCase):
+class AudioVideoStartSyncTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_invalid_sync_tolerance_without_type_or_overflow_leaks(self):
         for value in (True, False, "0.25", None, float("nan"),
                       float("inf"), -0.01, 10 ** 1000):
