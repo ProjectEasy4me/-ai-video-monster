@@ -2203,9 +2203,9 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             create = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=8",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
                 "-vf", "setpts=if(eq(mod(N,2),0),N/(30*TB),N/(24*TB))",
                 "-fps_mode", "vfr",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
