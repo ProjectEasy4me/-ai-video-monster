@@ -1114,3 +1114,61 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             write_timeout=60,
             pool_timeout=30,
         )
+
+    async def test_partial_download_is_removed_after_connection_failure(self):
+        import os
+        from unittest.mock import AsyncMock
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "partial.mp4"
+
+            async def write_partial_then_fail(**_kwargs):
+                target.write_bytes(b"truncated")
+                raise ConnectionError("simulated connection reset")
+
+            telegram_file = type("TelegramFileStub", (), {})()
+            telegram_file.download_to_drive = AsyncMock(
+                side_effect=write_partial_then_fail
+            )
+            telegram_bot = type("TelegramBotStub", (), {})()
+            telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+
+            with self.assertRaisesRegex(ConnectionError, "connection reset"):
+                await bot.download_telegram_file(telegram_bot, "file-id", target)
+
+            self.assertFalse(target.exists(), "a failed download must not leave a partial upload")
+
+    async def test_partial_download_is_removed_when_task_is_cancelled(self):
+        import os
+        from unittest.mock import AsyncMock
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "cancelled.mp4"
+            started = asyncio.Event()
+
+            async def write_partial_then_wait(**_kwargs):
+                target.write_bytes(b"partial-before-cancel")
+                started.set()
+                await asyncio.Event().wait()
+
+            telegram_file = type("TelegramFileStub", (), {})()
+            telegram_file.download_to_drive = AsyncMock(
+                side_effect=write_partial_then_wait
+            )
+            telegram_bot = type("TelegramBotStub", (), {})()
+            telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+
+            task = asyncio.create_task(
+                bot.download_telegram_file(telegram_bot, "file-id", target)
+            )
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+            self.assertFalse(target.exists(), "cancellation must remove the partial download")
+
