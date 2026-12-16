@@ -2193,6 +2193,42 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
 
 
 
+    async def test_vfr_input_with_resampled_audio_renders_cfr_without_long_drift(self):
+        import json
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("FFmpeg/FFprobe required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "vfr-source.mp4", root / "cfr-output.mp4"
+            create = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=8",
+                "-vf", "setpts=if(eq(mod(N,2),0),N/(30*TB),N/(24*TB))",
+                "-fps_mode", "vfr",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
+                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            _, create_error = await asyncio.wait_for(create.communicate(), timeout=90)
+            self.assertEqual(create.returncode, 0, create_error.decode(errors="replace")[-2000:])
+            probe = await probe_video(source)
+            source_video = next(item for item in probe["streams"] if item.get("codec_type") == "video")
+            self.assertNotEqual(source_video.get("avg_frame_rate"), source_video.get("r_frame_rate"),
+                                "synthetic source must exercise variable frame timing")
+            result = await render_video(
+                source, output, width=360, height=640, fps=30, crf=23,
+                encoder_preference="software", expected_audio=True,
+            )
+            self.assertTrue(result["success"])
+            rendered = await probe_video(output)
+            video = next(item for item in rendered["streams"] if item.get("codec_type") == "video")
+            audio = next(item for item in rendered["streams"] if item.get("codec_type") == "audio")
+            self.assertEqual(video.get("avg_frame_rate"), "30/1")
+            self.assertEqual(audio.get("sample_rate"), "48000")
+            self.assertLessEqual(abs(float(video["duration"]) - float(audio["duration"])), 0.25)
+
+
 class VideoEncoderResourceBoundTests(unittest.TestCase):
     def _command(self, encoder):
         from pathlib import Path
