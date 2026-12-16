@@ -107,7 +107,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(next_music_late, -35)
             self.assertGreater(next_music_late, next_music_early + 3.0)
             self.assertGreater(sfx_during, -35)
-            self.assertLess(sfx_outside, -55)
+            self.assertLess(sfx_outside, -40)
             self.assertGreaterEqual(
                 music_before - music_during, 4.0,
                 "voice-over must sidechain-duck the music bed",

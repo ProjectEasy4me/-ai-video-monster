@@ -1430,6 +1430,7 @@ async def _prepare_tiktok_audio_layers(
             or duration > timeline_duration - timeline_start + 0.001
             or source_start + duration > source_duration + 0.05
             or fade_in > duration or fade_out > duration
+            or fade_in + fade_out > duration
         ):
             raise ValueError(f"Audio-Layer {index + 1} hat eine ungültige Laufzeit.")
 
@@ -1835,7 +1836,7 @@ async def export_tiktok_video(
         video_output_label = "vsub"
 
     command = [
-        FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+        FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "2", "-y",
         "-i", str(source_raw.resolve()),
     ]
     for layer in prepared_audio_layers:
@@ -1922,7 +1923,10 @@ async def export_tiktok_video(
                 except (TypeError, ValueError, OverflowError) as exc:
                     raise RuntimeError("Die TikTok-Audiospur hat eine ungültige Laufzeit.") from exc
                 if not math.isfinite(audio_duration) or abs(audio_duration - rendered_duration) > duration_tolerance:
-                    raise RuntimeError("Die Laufzeit der TikTok-Audiospur stimmt nicht.")
+                    raise RuntimeError(
+                        "Die Laufzeit der TikTok-Audiospur stimmt nicht "
+                        f"({audio_duration:.3f}s statt {rendered_duration:.3f}s)."
+                    )
         if temporary.stat().st_size > max_output_bytes:
             raise RuntimeError("Die TikTok-Ausgabe überschreitet das Dateilimit.")
 
