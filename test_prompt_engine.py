@@ -2265,5 +2265,20 @@ class PromptEngineTests(unittest.TestCase):
         self.assertTrue(any("relative Lautstärkeänderung" in item for item in conflict["unsupported"]))
 
 
+
+    def test_multiple_crossfades_and_overlapping_scene_transitions_are_explicitly_unsupported(self):
+        prompts = (
+            "drei Crossfades zwischen überlappenden Szenen",
+            "three xfade transitions across overlapping scenes",
+            "multiple acrossfade transitions between scenes",
+            "Schwarz-Weiß und mehrere Crossfades zwischen Szenen",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt if "Schwarz-Weiß" in prompt else "Schwarz-Weiß und " + prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn("Automatische Szenenübergänge", result["unsupported"])
+                self.assertIn("hue=s=0", result["video_filters"])
+
 if __name__ == "__main__":
     unittest.main()

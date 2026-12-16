@@ -96,6 +96,57 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(sum(values) / len(values), 30.0)
 
 
+
+    async def test_real_vfr_render_preserves_two_independent_offset_audio_tracks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "vfr-two-audio-source.mp4"
+            output = root / "vfr-two-audio-rendered.mp4"
+
+            create = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=6",
+                "-itsoffset", "1.0", "-f", "lavfi", "-i",
+                "sine=frequency=880:sample_rate=44100:duration=3",
+                "-vf", "settb=1/120,setpts=N*4+floor(N/2)",
+                "-fps_mode", "vfr",
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                str(source),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, error = await asyncio.wait_for(create.communicate(), timeout=120)
+            self.assertEqual(create.returncode, 0, error.decode(errors="replace")[-2000:])
+
+            source_metadata = await probe_video(source)
+            source_video = next(s for s in source_metadata["streams"] if s.get("codec_type") == "video")
+            self.assertNotEqual(source_video.get("avg_frame_rate"), source_video.get("r_frame_rate"))
+
+            result = await render_video(
+                source, output, width=360, height=640, fps=30, crf=23,
+                encoder_preference="software", expected_audio=True,
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            videos = [s for s in metadata["streams"] if s.get("codec_type") == "video"]
+            audios = [s for s in metadata["streams"] if s.get("codec_type") == "audio"]
+            self.assertEqual(len(videos), 1)
+            self.assertEqual(len(audios), 2)
+            self.assertEqual(videos[0].get("avg_frame_rate"), "30/1")
+            self.assertTrue(all(s.get("sample_rate") == "48000" for s in audios))
+
+            video_start = float(videos[0].get("start_time", "0"))
+            video_end = video_start + float(videos[0]["duration"])
+            first_end = float(audios[0].get("start_time", "0")) + float(audios[0]["duration"])
+            second_start = float(audios[1].get("start_time", "0"))
+            second_end = second_start + float(audios[1]["duration"])
+            self.assertLessEqual(abs(first_end - video_end), 0.35)
+            self.assertGreater(second_start, video_start + 0.75)
+            self.assertLess(second_end, video_end - 1.0)
+
     async def test_real_render_preserves_two_offset_audio_tracks_and_checks_each_end(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
