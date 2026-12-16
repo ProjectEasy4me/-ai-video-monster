@@ -624,8 +624,11 @@ def _tracking_preview(
 
 # Tracking is deliberately conservative: IDs are temporary within one scene/video.
 MAX_TRACKS = 40
-MAX_TRACK_GAP_SECONDS = 120.0
 MAX_PREDICTION_SECONDS = 2.0
+# Never preserve an identity longer than the constant-velocity model can
+# reasonably extrapolate. Sparse sampling must prefer a fresh ID over a
+# visually plausible but unverified reacquisition after a long blind interval.
+MAX_TRACK_GAP_SECONDS = MAX_PREDICTION_SECONDS
 MAX_TRACK_SPEED = 0.75  # normalized image widths/heights per second
 TRACK_MATCH_SCORE = 0.52
 MAX_TRACKING_COMPARISONS = MAX_FRAMES * MAX_DETECTIONS * MAX_TRACKS
@@ -877,9 +880,7 @@ def _track_detections(
     ordered = [item[1] for item in validated_samples]
     if checked_cuts and timestamps and checked_cuts[-1] > timestamps[-1]:
         raise ValueError("Ein Tracking-Szenenwechsel liegt außerhalb der Bildzeitstempel.")
-    gaps = [right - left for left, right in zip(timestamps, timestamps[1:])]
-    sample_gap = sorted(gaps)[len(gaps) // 2] if gaps else 1.0
-    max_gap = min(MAX_TRACK_GAP_SECONDS, max(2.0, sample_gap * 1.75))
+    max_gap = MAX_TRACK_GAP_SECONDS
 
     active: list[dict[str, Any]] = []
     next_id = 1
@@ -1239,6 +1240,16 @@ async def _extract_frames(input_path: Path, duration: float, timeout: float) -> 
         return await _extract_frames_unlocked(input_path, duration, timeout)
 
 
+def _vision_inference_lock() -> asyncio.Lock:
+    """Allow only one large ONNX session/inference per event loop on mobile."""
+    loop = asyncio.get_running_loop()
+    lock = getattr(loop, "_monster_vision_inference_lock", None)
+    if lock is None:
+        lock = asyncio.Lock()
+        setattr(loop, "_monster_vision_inference_lock", lock)
+    return lock
+
+
 def _load_session(model_path: Path, cpu_threads: int):
     try:
         import onnxruntime as ort
@@ -1337,12 +1348,29 @@ async def analyze_local_objects(
         raise ValueError("Die Videodauer für die lokale Objekterkennung ist ungültig.") from exc
     if not math.isfinite(duration_value) or not 0 < duration_value <= 600:
         raise ValueError("Die Videodauer für die lokale Objekterkennung ist ungültig.")
-    frames = await _extract_frames(Path(input_path), duration_value, timeout=120.0)
-    session, input_name, output_name = _load_session(model, int(raw_threads))
-    samples = await asyncio.to_thread(
-        _infer_frames, frames, float(duration), session, input_name, output_name,
-        scene_changes,
-    )
+    # A model may occupy hundreds of MiB. Keep model creation and inference
+    # inside one per-loop slot so parallel jobs cannot multiply that footprint.
+    async with _vision_inference_lock():
+        frames = await _extract_frames(Path(input_path), duration_value, timeout=120.0)
+        session, input_name, output_name = _load_session(model, int(raw_threads))
+        inference = asyncio.create_task(asyncio.to_thread(
+            _infer_frames, frames, duration_value, session, input_name, output_name,
+            scene_changes,
+        ))
+        try:
+            try:
+                samples = await asyncio.shield(inference)
+            except asyncio.CancelledError:
+                # Cancelling asyncio.to_thread does not stop its native worker
+                # thread. Drain it before releasing the model slot, otherwise
+                # a replacement job can start a second ONNX session in parallel.
+                try:
+                    await inference
+                finally:
+                    raise
+        finally:
+            # Drop the raw frame buffer and ONNX session before building reports.
+            del session, frames, inference
     tracked_ids = {detection["track_id"] for sample in samples
                    for detection in sample["detections"]
                    if isinstance(detection.get("track_id"), str)}
