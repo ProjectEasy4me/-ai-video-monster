@@ -2496,8 +2496,8 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             source, output = root / "vfr-source.mp4", root / "cfr-output.mp4"
             create = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=8",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
+                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=60",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=60",
                 "-vf", "settb=1/120,setpts=N*4+floor(N/2)",
                 "-fps_mode", "vfr",
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
@@ -2520,6 +2520,8 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             audio = next(item for item in rendered["streams"] if item.get("codec_type") == "audio")
             self.assertEqual(video.get("avg_frame_rate"), "30/1")
             self.assertEqual(audio.get("sample_rate"), "48000")
+            self.assertGreaterEqual(float(video["duration"]), 59.7)
+            self.assertGreaterEqual(float(audio["duration"]), 59.7)
             self.assertLessEqual(abs(float(video["duration"]) - float(audio["duration"])), 0.25)
 
 
