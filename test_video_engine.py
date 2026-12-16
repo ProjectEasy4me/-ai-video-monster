@@ -184,6 +184,87 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.killed)
         self.assertTrue(child.reaped)
 
+
+class RealProcessTreeTerminationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_grandchild_ignoring_sigterm_is_killed_after_leader_exits(self):
+        import os
+        import sys
+        from engines.process_control import terminate_process_tree
+
+        if os.name != "posix" or not Path("/proc").is_dir():
+            self.skipTest("Linux /proc process-state inspection is required")
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "grandchild.pid"
+            grandchild_code = (
+                "import os,signal,time; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+                "time.sleep(60)"
+            )
+            parent_code = (
+                "import subprocess,sys,time; "
+                f"subprocess.Popen([sys.executable, '-c', {grandchild_code!r}]); "
+                "time.sleep(60)"
+            )
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", parent_code,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            try:
+                deadline = asyncio.get_running_loop().time() + 5
+                while not pid_file.exists():
+                    if process.returncode is not None:
+                        self.fail("process-group leader exited before grandchild became ready")
+                    if asyncio.get_running_loop().time() >= deadline:
+                        self.fail("grandchild did not publish its PID")
+                    await asyncio.sleep(0.01)
+                grandchild_pid = int(pid_file.read_text(encoding="ascii"))
+                await terminate_process_tree(process, grace_seconds=0.1)
+                self.assertIsNotNone(process.returncode)
+
+                deadline = asyncio.get_running_loop().time() + 2
+                while True:
+                    stat_path = Path(f"/proc/{grandchild_pid}/stat")
+                    if not stat_path.exists():
+                        break
+                    fields = stat_path.read_text(encoding="ascii").split()
+                    if len(fields) > 2 and fields[2] == "Z":
+                        break
+                    if asyncio.get_running_loop().time() >= deadline:
+                        self.fail("SIGTERM-ignoring grandchild survived process-tree termination")
+                    await asyncio.sleep(0.02)
+            finally:
+                if process.returncode is None:
+                    await terminate_process_tree(process, grace_seconds=0.1)
+
+    async def test_process_group_signal_retries_eintr_before_reaping_leader(self):
+        import errno
+        import signal
+        from engines.process_control import terminate_process_tree
+
+        class Child:
+            pid = 43212
+            returncode = None
+            async def wait(self):
+                self.returncode = -signal.SIGTERM
+                return self.returncode
+
+        child = Child()
+        calls = []
+        def interrupted_then_gone(pgid, sig):
+            calls.append((pgid, sig))
+            if len(calls) == 1:
+                raise InterruptedError(errno.EINTR, "interrupted signal")
+            raise ProcessLookupError
+
+        with patch("engines.process_control.os.killpg", side_effect=interrupted_then_gone):
+            await terminate_process_tree(child, grace_seconds=0.1)
+        self.assertEqual(calls, [(43212, signal.SIGTERM), (43212, signal.SIGTERM)])
+        self.assertIsNotNone(child.returncode)
+
+
 class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()

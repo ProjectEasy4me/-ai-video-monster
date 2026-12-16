@@ -1720,3 +1720,60 @@ class ActiveRenderRetentionLeaseTests(unittest.TestCase):
                 (job_id,),
             )
         self.assertFalse(database.has_active_render_jobs())
+
+
+def _concurrent_wal_writer(db_path, job_id, worker_index, barrier, result_queue):
+    try:
+        database.DB_PATH = Path(db_path)
+        barrier.wait(timeout=10)
+        for _ in range(12):
+            with database.transaction() as connection:
+                connection.execute(
+                    "UPDATE jobs SET priority=priority+1 WHERE id=?",
+                    (job_id,),
+                )
+        result_queue.put(("ok", worker_index))
+    except BaseException as exc:
+        result_queue.put(("error", f"worker {worker_index}: {type(exc).__name__}: {exc}"))
+
+
+class MultiprocessWalWriterStressTests(unittest.TestCase):
+    def test_parallel_process_writers_commit_every_update_without_lost_writes(self):
+        original_db_path = database.DB_PATH
+        with tempfile.TemporaryDirectory() as directory:
+            database.DB_PATH = Path(directory) / "parallel-wal.sqlite3"
+            database.initialize()
+            job_id = database.create_job(887767, "parallel WAL writers")
+            context = multiprocessing.get_context("spawn")
+            barrier = context.Barrier(4)
+            results = context.Queue()
+            processes = [
+                context.Process(
+                    target=_concurrent_wal_writer,
+                    args=(str(database.DB_PATH), job_id, index, barrier, results),
+                )
+                for index in range(4)
+            ]
+            try:
+                for process in processes:
+                    process.start()
+                for process in processes:
+                    process.join(timeout=30)
+                self.assertTrue(
+                    all(not process.is_alive() for process in processes),
+                    "parallel SQLite writers exceeded the bounded completion window",
+                )
+                self.assertEqual([process.exitcode for process in processes], [0] * 4)
+                received = [results.get(timeout=5) for _ in processes]
+                errors = [value for status, value in received if status != "ok"]
+                self.assertEqual(errors, [])
+                self.assertEqual(database.get_job(job_id)["priority"], 48)
+            finally:
+                for process in processes:
+                    if process.is_alive():
+                        process.terminate()
+                        process.join(timeout=5)
+                results.close()
+                results.join_thread()
+                database.DB_PATH = original_db_path
+

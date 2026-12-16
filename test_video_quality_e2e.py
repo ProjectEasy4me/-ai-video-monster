@@ -96,5 +96,51 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(sum(values) / len(values), 30.0)
 
 
+    async def test_real_render_preserves_two_offset_audio_tracks_and_checks_each_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "two-audio-tracks.mp4"
+            output = root / "two-audio-tracks-rendered.mp4"
+
+            create = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=360x640:rate=30:duration=3",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+                "-itsoffset", "0.25", "-f", "lavfi", "-i",
+                "sine=frequency=880:sample_rate=48000:duration=2.75",
+                "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                str(source),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, error = await asyncio.wait_for(create.communicate(), timeout=120)
+            self.assertEqual(create.returncode, 0, error.decode(errors="replace")[-2000:])
+
+            result = await render_video(
+                source, output, width=360, height=640, fps=30, crf=19,
+                encoder_preference="software", expected_audio=True,
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            videos = [s for s in metadata["streams"] if s.get("codec_type") == "video"]
+            audios = [s for s in metadata["streams"] if s.get("codec_type") == "audio"]
+            self.assertEqual(len(videos), 1)
+            self.assertEqual(len(audios), 2)
+            video_start = float(videos[0].get("start_time", "0"))
+            video_duration = float(videos[0]["duration"])
+            video_end = video_start + video_duration
+            audio_ends = []
+            for stream in audios:
+                self.assertEqual(stream.get("sample_rate"), "48000")
+                audio_start = float(stream.get("start_time", "0"))
+                audio_duration = float(stream["duration"])
+                audio_end = audio_start + audio_duration
+                audio_ends.append(audio_end)
+                self.assertLessEqual(abs(audio_end - video_end), 0.25)
+            self.assertLessEqual(abs(audio_ends[0] - audio_ends[1]), 0.05)
+
+
 if __name__ == "__main__":
     unittest.main()

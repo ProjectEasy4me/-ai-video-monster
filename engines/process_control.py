@@ -2,15 +2,28 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import signal
 
+
+
+
+def _kill_process_group(pgid: int, sig: int) -> None:
+    """Retry group signals interrupted by a POSIX signal handler."""
+    while True:
+        try:
+            os.killpg(pgid, sig)
+            return
+        except InterruptedError as exc:
+            if exc.errno not in (None, errno.EINTR):
+                raise
 
 def _signal_process_tree(process, sig: int) -> None:
     """Signal a dedicated process group, falling back for test/platform adapters."""
     pid = getattr(process, "pid", None)
     if os.name == "posix" and type(pid) is int and pid > 0:
-        os.killpg(pid, sig)
+        _kill_process_group(pid, sig)
     elif sig == signal.SIGTERM:
         # Some compatible subprocess adapters expose kill() but not
         # terminate(); preserve that supported fallback for Whisper callers.
@@ -29,7 +42,7 @@ async def _wait_for_process_group_exit(pgid: int, timeout: float) -> bool:
     deadline = loop.time() + timeout
     while True:
         try:
-            os.killpg(pgid, 0)
+            _kill_process_group(pgid, 0)
         except ProcessLookupError:
             return True
         except PermissionError:
