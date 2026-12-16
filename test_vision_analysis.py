@@ -429,7 +429,7 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual(result[2]["detections"][0]["tracking_status"], "ambiguous")
         self.assertNotIn(result[2]["detections"][0]["track_id"], first_ids)
 
-    def test_crossing_objects_keep_ids_after_one_ambiguous_occlusion_sample(self):
+    def test_crossing_objects_are_not_misidentified_after_ambiguous_occlusion(self):
         samples = [
             {"timestamp_seconds": 0.0, "detections": [
                 self._detection(box=[0.20, 0.2, 0.50, 0.5]),
@@ -454,11 +454,16 @@ class VisionTrackingTests(unittest.TestCase):
         self.assertEqual({item["track_id"] for item in first}, {"obj-001", "obj-002"})
         self.assertIsNone(crossing["track_id"])
         self.assertEqual(crossing["tracking_status"], "ambiguous")
-        self.assertEqual(
-            {item["track_id"] for item in after},
-            {item["track_id"] for item in first},
+        # When both objects reappear at each other's previous locations,
+        # geometry alone cannot prove which identity crossed. Fail closed
+        # rather than silently swapping IDs between the two objects.
+        self.assertEqual({item["track_id"] for item in after}, {None})
+        self.assertTrue(all(item["tracking_status"] == "ambiguous" for item in after))
+        self.assertTrue(
+            {item["track_id"] for item in first}.isdisjoint(
+                {item["track_id"] for item in after}
+            )
         )
-        self.assertTrue(all(item["tracking_status"] == "matched" for item in after))
 
     def test_expires_tracks_after_long_gaps_and_caps_active_tracks(self):
         first = {"timestamp_seconds": 0.0,
