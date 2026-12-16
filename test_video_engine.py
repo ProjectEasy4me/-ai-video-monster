@@ -1931,7 +1931,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
                             )
                         self.assertFalse(self.output.exists())
 
-    async def test_render_rejects_audio_stream_with_truncated_duration(self):
+    async def test_render_accepts_audio_track_that_ends_before_video(self):
         async def fake_run(command, timeout=1800):
             Path(command[-1]).write_bytes(b"x" * 2048)
             return ""
@@ -1953,14 +1953,14 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         with patch("engines.video_engine._run", side_effect=fake_run), patch(
             "engines.video_engine.probe_video", side_effect=fake_probe
         ):
-            with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
-                await render_video(
-                    self.source,
-                    self.output,
-                    expected_audio=True,
-                )
+            result = await render_video(
+                self.source,
+                self.output,
+                expected_audio=True,
+            )
 
-        self.assertFalse(self.output.exists())
+        self.assertTrue(result["success"])
+        self.assertTrue(self.output.exists())
 
     async def test_render_accepts_audio_stream_duration_within_muxing_tolerance(self):
         async def fake_run(command, timeout=1800):
@@ -2057,7 +2057,7 @@ class VideoFilterSafetyTests(unittest.IsolatedAsyncioTestCase):
         with patch("engines.video_engine._run", side_effect=fake_run), patch(
             "engines.video_engine.probe_video", side_effect=fake_probe
         ):
-            with self.assertRaisesRegex(RuntimeError, "Audio-/Video-Dauer"):
+            with self.assertRaisesRegex(RuntimeError, "Audio-Ausgabespur endet nach dem Videoende"):
                 await render_video(self.source, self.output, expected_audio=True)
 
         self.assertFalse(self.output.exists())
