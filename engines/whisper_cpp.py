@@ -14,7 +14,7 @@ from typing import Any
 
 from engines.speech_alignment import AlignmentResult, RecognizedWord, _validate_video, normalize_word_timestamps, write_word_vtt
 from engines.ffmpeg_resources import ffmpeg_process_slot
-from engines.video_engine import _terminate_subprocess
+from engines.video_engine import _terminate_subprocess, _stream_duration_seconds
 
 MAX_CLI_TIMEOUT_SECONDS = 600
 MAX_TOTAL_RUNTIME_SECONDS = 900
@@ -808,18 +808,29 @@ async def transcribe_whisper_cpp(
         # missing audio streams, and muxed A/V duration mismatches must not
         # create empty inference chunks or silently truncate speech.
         probe_out, _probe_err, probe_returncode = await _run_native_media_process(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+            [ffprobe, "-v", "error", "-show_entries",
+             "format=duration:stream=codec_type,duration,duration_ts,time_base",
+             "-of", "json", str(source)],
             stage_timeout=20.0, deadline=deadline, stage="ffprobe",
         )
         if probe_returncode:
             raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
         try:
-            source_duration = float(probe_out.decode().strip())
-        except (ValueError, UnicodeError) as exc:
-            raise ValueError("ffprobe lieferte eine ungültige Quelldauer.") from exc
-        if not math.isfinite(source_duration) or not 0 < source_duration <= 600:
-            raise ValueError("Video muss eine Laufzeit zwischen 0 und 600 Sekunden haben.")
+            probe_data = json.loads(probe_out.decode("utf-8"))
+            source_duration = float(probe_data["format"]["duration"])
+            video_streams = [
+                stream for stream in probe_data["streams"]
+                if isinstance(stream, dict) and stream.get("codec_type") == "video"
+            ]
+            video_duration = (
+                _stream_duration_seconds(video_streams[0]) if video_streams else None
+            )
+        except (KeyError, TypeError, ValueError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("ffprobe lieferte ungültige Video-Laufzeitmetadaten.") from exc
+        if (not math.isfinite(source_duration) or not 0 < source_duration <= 600
+                or video_duration is None or not math.isfinite(video_duration)
+                or not 0 < video_duration <= 600):
+            raise ValueError("Video muss eine verifizierbare Laufzeit zwischen 0 und 600 Sekunden haben.")
 
         audio_duration = _validate_extracted_pcm(audio)
 
@@ -895,9 +906,15 @@ async def transcribe_whisper_cpp(
         merged.sort(key=lambda word: (word.start_seconds, word.end_seconds))
         if not merged:
             raise ValueError("whisper.cpp lieferte keine verwertbaren Wortzeitmarken.")
-        result = AlignmentResult(normalize_word_timestamps(merged, duration_seconds=audio_duration), language, None, backend="whisper.cpp-local")
-        if any(word.end_seconds > audio_duration + 0.05 for word in result.words):
-            raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der ffprobe-Quelldauer.")
+        # Captions must fit both decoded audio and the actual video stream.
+        # Container duration alone can be dominated by a longer audio stream.
+        media_duration = min(audio_duration, video_duration)
+        result = AlignmentResult(
+            normalize_word_timestamps(merged, duration_seconds=media_duration),
+            language, None, backend="whisper.cpp-local",
+        )
+        if any(word.end_seconds > media_duration + 0.02 for word in result.words):
+            raise ValueError("whisper.cpp-Wortzeitmarken liegen außerhalb der Video-/Audiodauer.")
         return result
 
 
