@@ -87,13 +87,22 @@ def _connect() -> sqlite3.Connection:
         isolation_level=None,
         factory=_ClosingConnection,
     )
-    connection.row_factory = sqlite3.Row
-    # SQLite's default is FULL, but make the durability contract explicit for
-    # every short-lived connection instead of depending on build defaults.
-    connection.execute("PRAGMA synchronous = FULL")
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 5000")
-    return connection
+    try:
+        connection.row_factory = sqlite3.Row
+        # SQLite's default is FULL, but make the durability contract explicit for
+        # every short-lived connection instead of depending on build defaults.
+        connection.execute("PRAGMA synchronous = FULL")
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        return connection
+    except BaseException:
+        # A disk-full/read-only/I/O failure can occur while applying connection
+        # pragmas. The handle is already open at that point and must not leak.
+        try:
+            connection.close()
+        except sqlite3.Error:
+            logger.exception("SQLite-Verbindung nach Setup-Fehler konnte nicht geschlossen werden")
+        raise
 
 
 def _enable_wal() -> None:
