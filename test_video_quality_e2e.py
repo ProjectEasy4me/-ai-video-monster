@@ -47,6 +47,30 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(audios), 1)
             self.assertEqual(audios[0].get("sample_rate"), "48000")
             self.assertEqual(videos[0].get("pix_fmt"), "yuv420p")
+            video_start = float(videos[0].get("start_time", "0"))
+            audio_start = float(audios[0].get("start_time", "0"))
+            self.assertLessEqual(abs(video_start - audio_start), 0.1)
+            video_duration = float(videos[0].get("duration", metadata["format"]["duration"]))
+            audio_duration = float(audios[0].get("duration", metadata["format"]["duration"]))
+            self.assertLessEqual(abs(video_duration - audio_duration), 0.1)
+
+            audio_check = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-nostats", "-i", str(output),
+                "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, audio_error = await asyncio.wait_for(audio_check.communicate(), timeout=60)
+            self.assertEqual(audio_check.returncode, 0, audio_error.decode(errors="replace")[-1200:])
+            audio_report = audio_error.decode(errors="replace")
+            mean_line = next(
+                (line for line in audio_report.splitlines() if "mean_volume:" in line),
+                None,
+            )
+            self.assertIsNotNone(mean_line, audio_report[-1200:])
+            mean_volume = float(mean_line.split("mean_volume:", 1)[1].split("dB", 1)[0].strip())
+            self.assertGreater(mean_volume, -40.0)
+            self.assertLess(mean_volume, -3.0)
             self.assertEqual((videos[0].get("width"), videos[0].get("height")), (360, 640))
 
             compare = await asyncio.create_subprocess_exec(
