@@ -162,6 +162,10 @@ class VisionFFmpegStdinIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result), vision_analysis.FRAME_BYTES)
         command = spawn.await_args.args
         self.assertIn("-nostdin", command)
+        self.assertEqual(
+            spawn.await_args.kwargs.get("start_new_session"),
+            os.name == "posix",
+        )
 
 
 class VisionResourceLimitTests(unittest.IsolatedAsyncioTestCase):
