@@ -1148,6 +1148,39 @@ class IncomingTelegramDownloadTimeoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(target.exists(), "a failed download must not publish a partial upload")
             self.assertEqual(list(Path(directory).glob("*.download")), [])
 
+    async def test_transient_connection_reset_restarts_download_before_atomic_publish(self):
+        import os
+        from unittest.mock import AsyncMock
+        os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN")
+        import bot
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "resumed.mp4"
+            attempts = 0
+
+            async def write_then_retry(**kwargs):
+                nonlocal attempts
+                attempts += 1
+                temporary = Path(kwargs["custom_path"])
+                if attempts == 1:
+                    temporary.write_bytes(b"partial")
+                    self.assertFalse(target.exists())
+                    raise ConnectionError("simulated transient reset")
+                temporary.write_bytes(b"complete payload")
+
+            telegram_file = type("TelegramFileStub", (), {})()
+            telegram_file.download_to_drive = AsyncMock(side_effect=write_then_retry)
+            telegram_bot = type("TelegramBotStub", (), {})()
+            telegram_bot.get_file = AsyncMock(return_value=telegram_file)
+
+            await bot.download_telegram_file(telegram_bot, "file-id", target)
+
+            self.assertEqual(attempts, 2)
+            self.assertEqual(telegram_bot.get_file.await_count, 2)
+            self.assertEqual(target.read_bytes(), b"complete payload")
+            self.assertEqual(list(Path(directory).glob("*.download")), [])
+            self.assertEqual(list(Path(directory).glob(".*.download")), [])
+
     async def test_partial_download_is_removed_when_task_is_cancelled(self):
         import os
         from unittest.mock import AsyncMock
