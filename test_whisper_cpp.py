@@ -930,6 +930,90 @@ class WhisperNoCapturedStreamTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result, (b"", b""))
 
+    async def test_single_devnull_pipe_keeps_the_captured_pipe_bounded(self):
+        from engines.whisper_cpp import _communicate_with_limits
+        loop = asyncio.get_running_loop()
+
+        class Reader:
+            def __init__(self, payload):
+                self.payload = payload
+                self.offset = 0
+                self.max_requested = 0
+
+            async def read(self, size):
+                self.max_requested = max(self.max_requested, size)
+                chunk = self.payload[self.offset:self.offset + size]
+                self.offset += len(chunk)
+                return chunk
+
+        class Child:
+            stdout = None  # FFmpeg/Whisper launched with stdout=DEVNULL.
+            returncode = None
+
+            def __init__(self, stderr):
+                self.stderr = Reader(stderr)
+                self.reaped = False
+
+            async def communicate(self):
+                raise AssertionError("communicate() would buffer the captured stderr without a limit")
+
+            def terminate(self):
+                self.returncode = -15
+
+            def kill(self):
+                self.returncode = -9
+
+            async def wait(self):
+                self.reaped = True
+                return self.returncode
+
+        child = Child(b"x" * (8 * 1024**2 + 1))
+        with self.assertRaisesRegex(RuntimeError, "stderr.*8-MiB"):
+            await _communicate_with_limits(
+                child, stage_timeout=10, deadline=loop.time() + 20,
+                stage="single-devnull-pipe",
+            )
+        self.assertTrue(child.reaped)
+        self.assertLessEqual(child.stderr.max_requested, 64 * 1024 + 1)
+
+    async def test_single_captured_pipe_with_devnull_sibling_returns_bounded_output(self):
+        from engines.whisper_cpp import _communicate_with_limits
+        loop = asyncio.get_running_loop()
+
+        class Reader:
+            async def read(self, size):
+                return b"ok"[:size] if not hasattr(self, "read_once") else b""
+                self.read_once = True
+
+        class Child:
+            stdout = None
+            returncode = 0
+
+            def __init__(self):
+                self.stderr = Reader()
+                self.reaped = False
+
+            async def wait(self):
+                self.reaped = True
+                return 0
+
+            async def communicate(self):
+                raise AssertionError("bounded stream reader must be used")
+
+            def terminate(self):
+                self.returncode = -15
+
+            def kill(self):
+                self.returncode = -9
+
+        child = Child()
+        result = await _communicate_with_limits(
+            child, stage_timeout=5, deadline=loop.time() + 10,
+            stage="single-devnull-success",
+        )
+        self.assertEqual(result, (b"", b"ok"))
+        self.assertTrue(child.reaped)
+
 
 class WhisperClockMagnitudeBoundaryTests(unittest.TestCase):
     def test_rejects_extreme_clock_fields_before_overflowing_arithmetic(self):
