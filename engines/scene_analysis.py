@@ -233,6 +233,7 @@ async def _run_scene_detection_unlocked(command: list[str], timeout: float) -> s
         *command,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=(os.name == "posix"),
     )
     reader_task = asyncio.create_task(
         _read_scene_stderr_bounded(process.stderr, MAX_SCENE_ANALYSIS_LOG_BYTES)
