@@ -82,6 +82,23 @@ class ExtractedPcmGuardTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "erwartete Chunk-Laufzeit"):
                         _validate_pcm_chunk(path, value)
 
+    def test_120_second_chunk_is_validated_in_bounded_frame_reads(self):
+        from engines.whisper_cpp import _validate_pcm_chunk
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "chunk.wav"
+            path.write_bytes(b"RIFF" + b"x" * 100)
+            fake = self._fake_wave(frames=120 * 16000)
+            reader = fake.__enter__.return_value
+            requested = []
+            reader.readframes.side_effect = lambda count: (
+                requested.append(count) or bytes(count * 2)
+            )
+            with patch("engines.whisper_cpp.wave.open", return_value=fake):
+                self.assertEqual(_validate_pcm_chunk(path, 120.0), 120.0)
+            self.assertEqual(sum(requested), 120 * 16000)
+            self.assertLessEqual(max(requested), 32 * 1024)
+            self.assertGreater(len(requested), 1)
+
     def test_real_wav_truncated_payload_is_rejected_even_when_header_declares_full_frames(self):
         import wave
         from engines.whisper_cpp import _validate_extracted_pcm, _validate_pcm_chunk
