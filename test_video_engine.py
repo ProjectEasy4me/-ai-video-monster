@@ -2194,7 +2194,7 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
 
 
     async def test_vfr_input_with_resampled_audio_renders_cfr_without_long_drift(self):
-        import json
+        import shutil
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
             self.skipTest("FFmpeg/FFprobe required")
         with tempfile.TemporaryDirectory() as directory:
