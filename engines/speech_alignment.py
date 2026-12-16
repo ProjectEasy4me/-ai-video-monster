@@ -70,19 +70,28 @@ def align_transcript_words(
     for item in spoken:
         if not isinstance(item, RecognizedWord) or not isinstance(item.text, str) or not item.text.strip() or len(item.text) > 120:
             raise ValueError("Die Erkennung lieferte einen ungültigen Wortdatensatz (maximal 120 Zeichen).")
-        if any(isinstance(value, bool) or not isinstance(value, (int, float))
-               or not math.isfinite(value) for value in (item.start_seconds, item.end_seconds)):
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in (item.start_seconds, item.end_seconds)
+        ):
             raise ValueError("Erkannte Wortzeitmarken müssen endliche Zahlen sein.")
-        start, end = float(item.start_seconds), float(item.end_seconds)
+        try:
+            start, end = float(item.start_seconds), float(item.end_seconds)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Erkannte Wortzeitmarken müssen endliche Zahlen sein.") from exc
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError("Erkannte Wortzeitmarken müssen endliche Zahlen sein.")
         if start < 0 or end <= start or start < previous_start:
             raise ValueError("Erkannte Wortzeitmarken sind ungültig oder nicht chronologisch.")
-        if item.probability is not None and (
-            isinstance(item.probability, bool)
-            or not isinstance(item.probability, (int, float))
-            or not math.isfinite(item.probability)
-            or not 0 <= item.probability <= 1
-        ):
-            raise ValueError("Die erkannte Wortwahrscheinlichkeit ist ungültig.")
+        if item.probability is not None:
+            if isinstance(item.probability, bool) or not isinstance(item.probability, (int, float)):
+                raise ValueError("Die erkannte Wortwahrscheinlichkeit ist ungültig.")
+            try:
+                probability = float(item.probability)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError("Die erkannte Wortwahrscheinlichkeit ist ungültig.") from exc
+            if not math.isfinite(probability) or not 0 <= probability <= 1:
+                raise ValueError("Die erkannte Wortwahrscheinlichkeit ist ungültig.")
         previous_start = start
     if isinstance(minimum_similarity, bool) or not isinstance(minimum_similarity, (int, float)) or not 0 <= minimum_similarity <= 1:
         raise ValueError("Die Mindestähnlichkeit muss zwischen 0 und 1 liegen.")
