@@ -1386,7 +1386,10 @@ async def _prepare_tiktok_audio_layers(
             value = layer.get(name, default)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"Audio-Layer {index + 1}: {name} ist ungültig.")
-            result = float(value)
+            try:
+                result = float(value)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError(f"Audio-Layer {index + 1}: {name} ist ungültig.") from exc
             if not math.isfinite(result):
                 raise ValueError(f"Audio-Layer {index + 1}: {name} muss endlich sein.")
             return result
