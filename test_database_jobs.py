@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -811,7 +812,13 @@ class StagedUploadLeaseTests(unittest.TestCase):
             require_staged_upload=True,
         )
         self.assertEqual(database.get_job(job_id)["input_path"], str(self.video.resolve()))
-        self.assertNotIn(str(self.video.resolve()), database.active_input_paths())
+        with database._connect() as connection:
+            remaining = connection.execute(
+                "SELECT COUNT(*) FROM staged_uploads WHERE path=?",
+                (str(self.video.resolve()),),
+            ).fetchone()[0]
+        self.assertEqual(remaining, 0)
+        self.assertIn(str(self.video.resolve()), database.active_input_paths())
         self.assertEqual(database.get_job(job_id)["status"], "queued")
 
     def test_staged_upload_cannot_be_consumed_by_another_user_or_after_expiry(self):
