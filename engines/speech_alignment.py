@@ -14,7 +14,8 @@ from typing import Iterable
 
 MAX_ALIGNMENT_VIDEO_BYTES = 512 * 1024 * 1024
 MAX_ALIGNMENT_DURATION_SECONDS = 600.0
-MAX_ALIGNMENT_WORDS = 500
+MAX_ALIGNMENT_WORDS = 4000
+MAX_TRANSCRIPT_ALIGNMENT_WORDS = 500
 MAX_LOCAL_MODEL_BYTES = 2 * 1024 * 1024 * 1024
 MAX_LOCAL_MODEL_FILES = 128
 DEFAULT_CPU_THREADS = 2
@@ -56,11 +57,11 @@ def align_transcript_words(
     if not isinstance(transcript, str) or len(transcript) > 20_000:
         raise ValueError("Der Transkripttext muss eine Zeichenkette mit höchstens 20.000 Zeichen sein.")
     caption_words = re.findall(r"\S+", transcript)
-    if len(caption_words) > MAX_ALIGNMENT_WORDS:
+    if len(caption_words) > MAX_TRANSCRIPT_ALIGNMENT_WORDS:
         raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
     spoken: list[RecognizedWord] = []
     for item in recognized_words:
-        if len(spoken) >= MAX_ALIGNMENT_WORDS:
+        if len(spoken) >= MAX_TRANSCRIPT_ALIGNMENT_WORDS:
             raise ValueError("Für die Wortausrichtung sind höchstens 500 Wörter erlaubt.")
         spoken.append(item)
     # Validate the recognizer boundary explicitly: malformed plugin/model output
@@ -157,7 +158,7 @@ def normalize_word_timestamps(
     for word in words:
         input_count += 1
         if input_count > MAX_ALIGNMENT_WORDS:
-            raise ValueError("Die Wortausrichtung überschreitet 500 Wörter.")
+            raise ValueError("Die Wortausrichtung überschreitet 4.000 Wörter.")
         if not isinstance(word, RecognizedWord):
             raise ValueError("Wortdatensatz ist ungültig.")
         if not isinstance(word.text, str) or not word.text.strip():
@@ -379,7 +380,7 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
             if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
                 raise ValueError("Die Wortwahrscheinlichkeit muss endlich zwischen 0 und 1 liegen.")
         if count >= MAX_ALIGNMENT_WORDS:
-            raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
+            raise ValueError("Die Ausgabe überschreitet 4.000 Wörter.")
         if (
             start_seconds < 0
             or end_seconds <= start_seconds
