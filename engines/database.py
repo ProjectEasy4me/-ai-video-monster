@@ -70,11 +70,22 @@ class WorkerOwnershipError(DatabaseError):
     pass
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Make context-managed reads release their SQLite file descriptor."""
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 def _connect() -> sqlite3.Connection:
     connection = sqlite3.connect(
         DB_PATH,
         timeout=5,
         isolation_level=None,
+        factory=_ClosingConnection,
     )
     connection.row_factory = sqlite3.Row
     # SQLite's default is FULL, but make the durability contract explicit for
@@ -83,6 +94,17 @@ def _connect() -> sqlite3.Connection:
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA busy_timeout = 5000")
     return connection
+
+
+def _enable_wal() -> None:
+    """Enable persistent WAL mode before migrations/transactions begin."""
+    with _connect() as connection:
+        row = connection.execute("PRAGMA journal_mode = WAL").fetchone()
+        mode = str(row[0]).lower() if row else ""
+        if mode != "wal":
+            raise DatabaseError(
+                f"SQLite konnte WAL-Modus nicht aktivieren (journal_mode={mode or 'unknown'})."
+            )
 
 
 @contextmanager
@@ -102,6 +124,9 @@ def transaction():
 
 
 def initialize() -> None:
+    # WAL allows status readers to continue while a worker commits. Set it
+    # outside BEGIN IMMEDIATE because journal mode cannot change in a transaction.
+    _enable_wal()
     with transaction() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS jobs (
