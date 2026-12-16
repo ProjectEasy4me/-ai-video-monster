@@ -118,6 +118,30 @@ class DatabaseConnectionLifecycleAndWalTests(unittest.TestCase):
             "busy": 0, "log_frames": 0, "checkpointed_frames": 0
         })
 
+    def test_wal_checkpoint_accepts_sqlite_busy_checkpoint_sentinel(self):
+        with patch("engines.database._connect") as connect:
+            connection = connect.return_value.__enter__.return_value
+            connection.execute.return_value.fetchone.return_value = (1, -1, -1)
+            result = database.wal_checkpoint("PASSIVE")
+        self.assertEqual(result, {
+            "busy": 1, "log_frames": -1, "checkpointed_frames": -1
+        })
+
+    def test_wal_checkpoint_rejects_negative_counts_without_busy_sentinel(self):
+        for row in ((0, -1, -1), (1, -1, 0), (1, 0, -1)):
+            with self.subTest(row=row), patch("engines.database._connect") as connect:
+                connection = connect.return_value.__enter__.return_value
+                connection.execute.return_value.fetchone.return_value = row
+                with self.assertRaises(database.DatabaseError):
+                    database.wal_checkpoint("PASSIVE")
+
+    def test_wal_checkpoint_rejects_invalid_busy_flag(self):
+        with patch("engines.database._connect") as connect:
+            connection = connect.return_value.__enter__.return_value
+            connection.execute.return_value.fetchone.return_value = (2, 0, 0)
+            with self.assertRaises(database.DatabaseError):
+                database.wal_checkpoint("PASSIVE")
+
     def test_wal_checkpoint_rejects_untrusted_modes(self):
         for mode in ("", "DELETE", "PASSIVE); DROP TABLE jobs;--", None, 1):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
