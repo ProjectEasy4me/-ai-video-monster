@@ -50,26 +50,72 @@ def _consume_orphan_result(task: asyncio.Task) -> None:
         logger.exception("Abgebrochener Processor endete später mit einem Fehler")
 
 
-async def _cancel_processor_bounded(task: asyncio.Task, job_id: str) -> None:
-    """Request cancellation but never let cancellation-resistant code wedge the worker.
+_ORPHANED_PROCESSOR_SETTLERS: set[asyncio.Task] = set()
 
-    Processor outputs are per-attempt UUID paths; a late task cannot overwrite a
-    successor's artifact. A task that ignores cancellation is detached and its
-    eventual exception is consumed.
-    """
+
+async def _cancel_processor_bounded(task: asyncio.Task, job_id: str) -> bool:
+    """Request cancellation and report whether the processor actually stopped."""
     if task.done():
         await asyncio.gather(task, return_exceptions=True)
-        return
+        return True
     task.cancel()
     done, _ = await asyncio.wait({task}, timeout=PROCESSOR_CANCEL_GRACE_SECONDS)
     if done:
         await asyncio.gather(task, return_exceptions=True)
-        return
+        return True
     logger.error(
-        "Processor ignoriert Cancellation; Worker entkoppelt ihn nach Grace-Timeout: %s",
+        "Processor ignoriert Cancellation; Job-Lease bleibt bis zum Ende des "
+        "Orphan-Prozessors aktiv: %s",
         job_id,
     )
     task.add_done_callback(_consume_orphan_result)
+    return False
+
+
+async def _settle_orphaned_processor(
+    processor_task: asyncio.Task,
+    heartbeat_task: asyncio.Task,
+    job_id: str,
+    worker_id: str,
+    claim_id: str,
+) -> None:
+    """Keep renewing the lease until a cancellation-resistant processor exits."""
+    try:
+        outcome = (await asyncio.gather(processor_task, return_exceptions=True))[0]
+        if isinstance(outcome, BaseException) and not isinstance(
+            outcome, asyncio.CancelledError
+        ):
+            logger.warning(
+                "Abgebrochener Processor endete nach dem Shutdown mit %s: %s",
+                type(outcome).__name__,
+                job_id,
+            )
+        try:
+            database.update_job(
+                job_id=job_id,
+                worker_id=worker_id,
+                error="Verarbeitung nach Worker-Stopp und verspäteter Cancellation beendet",
+                retry_on_error=True,
+                claim_id=claim_id,
+            )
+        except database.WorkerOwnershipError:
+            logger.warning(
+                "Orphan-Processor beendete sich nach Verlust seiner Lease: %s",
+                job_id,
+            )
+        except Exception:
+            logger.exception(
+                "Job-Lease konnte nach Ende des Orphan-Processors nicht freigegeben werden: %s",
+                job_id,
+            )
+    finally:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+
+def _discard_orphaned_settler(task: asyncio.Task) -> None:
+    _ORPHANED_PROCESSOR_SETTLERS.discard(task)
+    _consume_orphan_result(task)
 
 
 class Worker:
@@ -202,6 +248,7 @@ class Worker:
         processor_task = asyncio.create_task(self.processor(job))
         lease_wait_task = asyncio.create_task(lease_lost.wait())
 
+        heartbeat_transferred = False
         try:
             logger.info("Job gestartet: %s", job_id)
 
@@ -237,27 +284,42 @@ class Worker:
 
         except asyncio.CancelledError:
             logger.warning("Job durch Worker-Stopp unterbrochen: %s", job_id)
-            await _cancel_processor_bounded(processor_task, job_id)
-            try:
-                database.update_job(
-                    job_id=job_id,
-                    worker_id=self.worker_id,
-                    error="Verarbeitung durch Worker-Stopp unterbrochen",
-                    retry_on_error=True,
-                    claim_id=claim_id,
+            processor_stopped = await _cancel_processor_bounded(processor_task, job_id)
+            if processor_stopped:
+                try:
+                    database.update_job(
+                        job_id=job_id,
+                        worker_id=self.worker_id,
+                        error="Verarbeitung durch Worker-Stopp unterbrochen",
+                        retry_on_error=True,
+                        claim_id=claim_id,
+                    )
+                except database.WorkerOwnershipError:
+                    logger.warning(
+                        "Job-Zuständigkeit beim Abbruch bereits verloren: %s",
+                        job_id,
+                    )
+                except Exception:
+                    # Ein DB-Ausfall darf die Cancellation nicht in einen
+                    # normalen Fehler umwandeln oder den Shutdown verschlucken.
+                    logger.exception(
+                        "Job konnte beim Abbruch nicht freigegeben werden: %s",
+                        job_id,
+                    )
+            else:
+                # The orphan may still consume CPU/network resources or call a
+                # provider. Keep renewing its lease so another worker cannot
+                # start the same job while the old processor is still alive.
+                settler = asyncio.create_task(
+                    _settle_orphaned_processor(
+                        processor_task, heartbeat_task, job_id,
+                        self.worker_id, claim_id,
+                    ),
+                    name=f"monster-orphan-settler-{job_id}",
                 )
-            except database.WorkerOwnershipError:
-                logger.warning(
-                    "Job-Zuständigkeit beim Abbruch bereits verloren: %s",
-                    job_id,
-                )
-            except Exception:
-                # Ein DB-Ausfall darf die Cancellation nicht in einen
-                # normalen Fehler umwandeln oder den Shutdown verschlucken.
-                logger.exception(
-                    "Job konnte beim Abbruch nicht freigegeben werden: %s",
-                    job_id,
-                )
+                _ORPHANED_PROCESSOR_SETTLERS.add(settler)
+                settler.add_done_callback(_discard_orphaned_settler)
+                heartbeat_transferred = True
             raise
 
         except PermanentJobError as exc:
@@ -298,11 +360,9 @@ class Worker:
         finally:
             lease_wait_task.cancel()
             await asyncio.gather(lease_wait_task, return_exceptions=True)
-            heartbeat_task.cancel()
-            try:
-                await heartbeat_task
-            except asyncio.CancelledError:
-                pass
+            if not heartbeat_transferred:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
 
     async def _heartbeat_loop(
         self, job_id: str, claim_id: str | None = None,
