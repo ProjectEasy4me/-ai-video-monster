@@ -354,7 +354,7 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
     for word in words:
         input_count += 1
         if input_count > MAX_ALIGNMENT_WORDS:
-            raise ValueError("Die Ausgabe überschreitet 500 Wörter.")
+            raise ValueError("Die Ausgabe überschreitet 4.000 Wörter.")
         if not isinstance(word, RecognizedWord):
             raise ValueError("Der Wortdatensatz ist ungültig.")
         if not isinstance(word.text, str):
