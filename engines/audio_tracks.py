@@ -7,10 +7,12 @@ from typing import Any
 
 def parse_audio_layer_caption(caption: str | None) -> dict[str, Any]:
     """Parse a deliberately small, shell-free caption grammar for staged audio layers."""
-    if caption is None or not caption.strip():
+    if caption is None:
         tokens: list[str] = []
     elif not isinstance(caption, str):
         raise ValueError("Die Audio-Beschriftung muss Text sein.")
+    elif not caption.strip():
+        tokens = []
     else:
         try:
             tokens = shlex.split(caption)
