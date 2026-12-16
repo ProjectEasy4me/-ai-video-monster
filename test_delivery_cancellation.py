@@ -998,6 +998,52 @@ class CancellationResistantSenderLeaseTests(DeliveryWorkerCancellationLeaseTests
             release.set()
             await asyncio.wait_for(task, timeout=3)
 
+
+    async def test_compressed_upload_file_lives_until_orphaned_sender_exits(self):
+        original = Path(self.temp_dir.name) / "original.mp4"
+        compressed = Path(self.temp_dir.name) / "orphaned-upload.delivery.mp4"
+        original.write_bytes(b"original")
+        compressed.write_bytes(b"compressed")
+        job_id = database.create_job(125, "Orphaned sender retains upload file")
+        database.claim_next_job("render-worker")
+        database.complete_job_and_queue_delivery(job_id, "render-worker", str(original))
+
+        started = asyncio.Event()
+        cancellation_seen = asyncio.Event()
+        release = asyncio.Event()
+
+        async def resistant_sender(_job):
+            self.assertTrue(compressed.is_file())
+            started.set()
+            while not release.is_set():
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    cancellation_seen.set()
+                    continue
+
+        worker = DeliveryWorker(resistant_sender)
+        job = database.claim_next_delivery(worker.worker_id)
+
+        async def force_lease_loss(_job_id, _owner, lease_lost):
+            await started.wait()
+            lease_lost.set()
+
+        with patch("engines.delivery_worker.compress_for_delivery", new=AsyncMock(return_value=compressed)), patch.object(
+            worker, "_heartbeat_loop", side_effect=force_lease_loss
+        ):
+            await worker._deliver(job)
+
+        self.assertTrue(cancellation_seen.is_set())
+        self.assertTrue(compressed.exists(), "active sender must retain its upload file")
+        self.assertEqual(database.get_job(job_id)["delivery_status"], "quarantined")
+        release.set()
+        for _ in range(100):
+            if not compressed.exists():
+                break
+            await asyncio.sleep(0.01)
+        self.assertFalse(compressed.exists(), "orphan callback must clean the file after sender exit")
+
     async def _wait_until_quarantined(self, job_id):
         while database.get_job(job_id)["delivery_status"] != "quarantined":
             await asyncio.sleep(0.01)
