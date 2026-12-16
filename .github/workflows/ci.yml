@@ -130,6 +130,9 @@ jobs:
       - name: Run real multi-scene timeline and crossfade E2E tests
         run: python -m unittest -v test_timeline_e2e.py
 
+      - name: Run real FFmpeg layered audio mix E2E tests
+        run: python -m unittest -v test_audio_mix_e2e.py
+
       - name: Run shared FFmpeg process admission tests
         run: python -m unittest -v test_ffmpeg_resources.py
 
