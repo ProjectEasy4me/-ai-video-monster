@@ -60,16 +60,13 @@ async def _communicate_with_limits(
 
     try:
         stdout_reader, stderr_reader = getattr(process, "stdout", None), getattr(process, "stderr", None)
-        if stdout_reader is None or stderr_reader is None:
-            # Compatibility adapters may not expose StreamReaders, but must
-            # still honor the same post-communication output ceilings.
+        if stdout_reader is None and stderr_reader is None:
+            # Compatibility adapters without StreamReaders can only be checked
+            # after communicate(); real subprocesses with one DEVNULL stream
+            # still use the bounded reader for the captured pipe below.
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=effective)
-            # asyncio.Process.communicate() returns None for streams explicitly
-            # redirected to DEVNULL; normalize that legitimate no-output case.
-            if stdout is None:
-                stdout = b""
-            if stderr is None:
-                stderr = b""
+            stdout = b"" if stdout is None else stdout
+            stderr = b"" if stderr is None else stderr
             if not isinstance(stdout, bytes) or not isinstance(stderr, bytes):
                 raise RuntimeError("whisper.cpp lieferte ungültige Prozessausgabedaten.")
             if len(stdout) > 16 * 1024**2:
@@ -77,8 +74,19 @@ async def _communicate_with_limits(
             if len(stderr) > 8 * 1024**2:
                 raise RuntimeError("whisper.cpp stderr überschreitet das 8-MiB-Limit.")
             return stdout, stderr
-        readers = [asyncio.create_task(read_bounded(stdout_reader, 16 * 1024**2, "stdout")),
-                   asyncio.create_task(read_bounded(stderr_reader, 8 * 1024**2, "stderr"))]
+        # asyncio subprocesses expose None for DEVNULL. Do not fall back to
+        # communicate() when only one pipe is captured: it would buffer that
+        # pipe without a bound before checking its output ceiling.
+        readers = [
+            asyncio.create_task(
+                read_bounded(stdout_reader, 16 * 1024**2, "stdout")
+                if stdout_reader is not None else asyncio.sleep(0, result=b"")
+            ),
+            asyncio.create_task(
+                read_bounded(stderr_reader, 8 * 1024**2, "stderr")
+                if stderr_reader is not None else asyncio.sleep(0, result=b"")
+            ),
+        ]
         done, _ = await asyncio.wait(readers, timeout=effective, return_when=asyncio.FIRST_EXCEPTION)
         # Preserve a completed reader's real error when its sibling remains
         # blocked; otherwise output-limit failures are mislabeled as timeouts.
