@@ -287,15 +287,18 @@ def remap_srt_to_timeline(
             output_cursor -= overlap
         previous_duration = clip_duration
     mapped.sort(key=lambda cue: (cue.start_ms, cue.end_ms))
-    # ASS can overlap, but deterministic trimming prevents duplicate stacked captions
-    # at a crossfade boundary from obscuring the screen.
+    # A crossfade can place cues from adjacent source clips on top of each
+    # other. Give the later-starting cue the visible tail of the overlap:
+    # shorten the earlier cue instead of silently deleting a short word cue
+    # that is completely covered by it.
     normalized: list[Cue] = []
-    previous_end = -1
     for cue in mapped:
-        start = max(cue.start_ms, previous_end)
-        if start < cue.end_ms:
-            normalized.append(Cue(start, cue.end_ms, cue.text))
-            previous_end = cue.end_ms
+        while normalized and normalized[-1].end_ms > cue.start_ms:
+            previous = normalized.pop()
+            if previous.start_ms < cue.start_ms:
+                normalized.append(Cue(previous.start_ms, cue.start_ms, previous.text))
+        if cue.start_ms < cue.end_ms:
+            normalized.append(cue)
     if not normalized:
         raise ValueError("Keine SRT-Untertitel liegen innerhalb der ausgewählten Szenen.")
     blocks = [
