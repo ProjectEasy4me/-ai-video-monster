@@ -127,12 +127,17 @@ def _profile_checks(
     except (ValueError, ZeroDivisionError, OverflowError):
         actual_fps = math.nan
     try:
-        video_start = float(video.get("start_time", 0))
-        audio_start = float(audio.get("start_time", 0)) if audio else math.nan
-        audio_rate = int(audio.get("sample_rate", 0)) if audio else 0
-        video_duration = float(video.get("duration", output_duration))
-        audio_duration = float(audio.get("duration", output_duration)) if audio else math.nan
-    except (TypeError, ValueError, OverflowError):
+        # Missing stream timing must not be silently replaced with container
+        # values: that would make an unverified A/V stream look synchronized.
+        video_start = float(video["start_time"])
+        audio_start = float(audio["start_time"]) if audio else math.nan
+        raw_rate = audio["sample_rate"] if audio else 0
+        if isinstance(raw_rate, bool) or str(int(raw_rate)) != str(raw_rate):
+            raise ValueError("invalid audio sample rate")
+        audio_rate = int(raw_rate)
+        video_duration = float(video["duration"])
+        audio_duration = float(audio["duration"]) if audio else math.nan
+    except (KeyError, TypeError, ValueError, OverflowError):
         video_start = audio_start = video_duration = audio_duration = math.nan
         audio_rate = 0
     sync_delta = abs(video_start - audio_start)
@@ -149,6 +154,8 @@ def _profile_checks(
         "audio_video_start_sync": math.isfinite(sync_delta) and sync_delta <= duration_tolerance,
         "duration_preserved": math.isfinite(output_duration) and abs(output_duration - expected_duration) <= duration_tolerance,
         "audio_video_duration_sync": math.isfinite(video_duration) and math.isfinite(audio_duration) and abs(video_duration - audio_duration) <= duration_tolerance,
+        "video_container_duration_sync": math.isfinite(video_duration) and abs(video_duration - output_duration) <= duration_tolerance,
+        "audio_container_duration_sync": math.isfinite(audio_duration) and abs(audio_duration - output_duration) <= duration_tolerance,
         "psnr_measured": psnr_frames >= expected_frames,
         "psnr_quality_floor": average_psnr is not None and average_psnr >= 30.0,
     }
