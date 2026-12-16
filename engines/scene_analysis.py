@@ -1362,6 +1362,7 @@ async def _prepare_tiktok_audio_layers(
     allowed_fields = {
         "path", "role", "start_seconds", "source_start_seconds",
         "duration_seconds", "gain_db", "normalize", "ducking",
+        "fade_in_seconds", "fade_out_seconds",
     }
     for index, layer in enumerate(audio_layers):
         if not isinstance(layer, dict) or set(layer) - allowed_fields:
@@ -1389,10 +1390,14 @@ async def _prepare_tiktok_audio_layers(
         timeline_start = finite_number("start_seconds")
         source_start = finite_number("source_start_seconds", 0.0)
         gain_db = finite_number("gain_db", 0.0)
+        fade_in = finite_number("fade_in_seconds", 0.0)
+        fade_out = finite_number("fade_out_seconds", 0.0)
         if not 0 <= timeline_start < timeline_duration:
             raise ValueError(f"Audio-Layer {index + 1} startet außerhalb der Timeline.")
         if source_start < 0 or not -60 <= gain_db <= 12:
             raise ValueError(f"Audio-Layer {index + 1} hat ungültigen Quellstart oder Gain.")
+        if fade_in < 0 or fade_out < 0 or fade_in > 5 or fade_out > 5:
+            raise ValueError(f"Audio-Layer {index + 1} hat ungültige Fade-Zeiten.")
         normalize = layer.get("normalize", True)
         ducking = layer.get("ducking", role == "music")
         if type(normalize) is not bool or type(ducking) is not bool:
@@ -1424,6 +1429,7 @@ async def _prepare_tiktok_audio_layers(
             duration <= 0
             or duration > timeline_duration - timeline_start + 0.001
             or source_start + duration > source_duration + 0.05
+            or fade_in > duration or fade_out > duration
         ):
             raise ValueError(f"Audio-Layer {index + 1} hat eine ungültige Laufzeit.")
 
@@ -1436,6 +1442,8 @@ async def _prepare_tiktok_audio_layers(
             "gain_db": gain_db,
             "normalize": normalize,
             "ducking": ducking,
+            "fade_in_seconds": fade_in,
+            "fade_out_seconds": fade_out,
         })
     return prepared
 
@@ -1476,6 +1484,20 @@ def _append_tiktok_audio_mix(
             chain += f",volume={gain:.8f}"
         if delay_ms:
             chain += f",adelay={delay_ms}:all=1"
+        if layer["fade_in_seconds"]:
+            chain += (
+                f",afade=t=in:st={layer['start_seconds']:.6f}:"
+                f"d={layer['fade_in_seconds']:.6f}"
+            )
+        if layer["fade_out_seconds"]:
+            fade_start = (
+                layer["start_seconds"] + layer["duration_seconds"]
+                - layer["fade_out_seconds"]
+            )
+            chain += (
+                f",afade=t=out:st={fade_start:.6f}:"
+                f"d={layer['fade_out_seconds']:.6f}"
+            )
         chain += (
             f",apad,atrim=duration={timeline_duration:.6f},"
             f"asetpts=PTS-STARTPTS[{label}]"
@@ -1507,7 +1529,7 @@ def _append_tiktok_audio_mix(
         mix_inputs.append(add_bus(labels_by_role["sfx"], "sfxbus"))
 
     if len(mix_inputs) == 1:
-        filters.append(f"[{mix_inputs[0]}]anull[aoutmix]")
+        filters.append(f"[{mix_inputs[0]}]alimiter=limit=0.95:level=0[aoutmix]")
     else:
         inputs = "".join(f"[{label}]" for label in mix_inputs)
         filters.append(
@@ -1816,7 +1838,7 @@ async def export_tiktok_video(
     command.extend([
         "-filter_complex", ";".join(filters),
         "-map", f"[{video_output_label}]",
-    ]
+    ])
     if has_output_audio:
         command.extend(["-map", f"[{audio_output_label}]", "-c:a", "aac", "-b:a", "128k" if width == 720 else "160k", "-ar", "48000"])
     else:
