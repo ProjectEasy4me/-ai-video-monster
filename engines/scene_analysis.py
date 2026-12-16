@@ -189,7 +189,7 @@ def _visual_segment_scores(segments: list[dict[str, float | int]],
 
 async def _run_visual_metrics(input_path: Path, duration: float, timeout: float) -> list[dict[str, float]]:
     """Collect one tiny local frame sample per second; no network or model required."""
-    command = [FFMPEG, "-hide_banner", "-loglevel", "info", "-i", str(input_path),
+    command = [FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "info", "-i", str(input_path),
                "-vf", "fps=1,scale=64:36:flags=area,signalstats,metadata=print",
                "-an", "-sn", "-dn", "-t", f"{duration:.3f}", "-f", "null", "-"]
     log = await _run_scene_detection(command, timeout)
@@ -330,7 +330,7 @@ async def analyze_scenes(
 
     threshold_value = f"{float(threshold):.3f}"
     command = [
-        FFMPEG, "-hide_banner", "-loglevel", "info",
+        FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "info",
         "-i", str(source),
         "-vf", f"blackdetect=d=0.12:pix_th=0.10,select='gt(scene,{threshold_value})',showinfo",
         "-an", "-sn", "-dn",
@@ -1001,7 +1001,7 @@ async def render_tracking_timeline_preview(
             )
             image_path = temp / f"frame_{index:03d}.jpg"
             command = [
-                FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-threads", "1", "-filter_threads", "1",
                 "-ss", f"{frame['timestamp_seconds']:.3f}", "-i", str(source),
                 "-frames:v", "1", "-an", "-sn", "-dn", "-vf", ",".join(filters),
@@ -1018,7 +1018,7 @@ async def render_tracking_timeline_preview(
             f".{target.stem}.{uuid.uuid4().hex}.processing.mp4"
         )
         encode = [
-            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-threads", "1", "-filter_threads", "1",
             "-framerate", "2", "-start_number", "0",
             "-i", str(temp / "frame_%03d.jpg"),
@@ -1165,7 +1165,7 @@ async def create_scene_previews(
                 )
         thumbnail = output / f"scene_{int(segment['index']):03d}.jpg"
         command = [
-            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-threads", "1", "-filter_threads", "1",
             "-ss", f"{preview_time:.3f}", "-i", str(source),
             "-frames:v", "1", "-an", "-sn", "-dn",
@@ -1315,7 +1315,7 @@ async def render_subtitle_preview(
     try:
         ass_path.write_text(ass_content, encoding="utf-8")
         command = [
-            FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
             "-i", str(source.resolve()),
             "-vf", (
                 f"scale=540:-2,subtitles=filename='{escaped_ass}',"
@@ -1623,7 +1623,7 @@ async def export_tiktok_video(
         video_output_label = "vsub"
 
     command = [
-        FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+        FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source_raw.resolve()),
         "-filter_complex", ";".join(filters),
         "-map", f"[{video_output_label}]",
