@@ -434,9 +434,22 @@ def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
         raise DatabaseError("SQLite lieferte ein ungültiges WAL-Checkpoint-Ergebnis")
     busy, log_frames, checkpointed_frames = row
     values = (busy, log_frames, checkpointed_frames)
-    if any(type(value) is not int or value < 0 for value in values):
-        # Keep strict validation, but expose the observed row and journal mode
-        # so Android/multiprocess anomalies can be diagnosed precisely.
+    # SQLite documents (1, -1, -1) as the result when this connection
+    # cannot obtain the checkpoint lock because another checkpoint is active.
+    # The frame counts are then unavailable, not corrupt. Accept only this
+    # exact sentinel combination; all other negative/non-integer values remain
+    # errors so unexpected SQLite results cannot be silently hidden.
+    unavailable_counts = (
+        busy == 1 and log_frames == -1 and checkpointed_frames == -1
+    )
+    invalid_busy = type(busy) is not int or busy not in (0, 1)
+    invalid_counts = (
+        not unavailable_counts
+        and any(type(value) is not int or value < 0 for value in (log_frames, checkpointed_frames))
+    )
+    if invalid_busy or invalid_counts:
+        # Keep strict validation, but expose the observed values and journal
+        # mode so Android/multiprocess anomalies can be diagnosed precisely.
         try:
             with _connect() as diagnostic_connection:
                 journal_mode = diagnostic_connection.execute(
@@ -446,7 +459,9 @@ def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
             journal_mode = ("diagnostic-error", repr(diagnostic_error))
         raise DatabaseError(
             "SQLite lieferte ungültige WAL-Checkpoint-Zähler "
-            f"(row={row!r}, journal_mode={journal_mode!r})"
+            f"(values={tuple(row)!r}, "
+            f"types={tuple(type(value).__name__ for value in row)!r}, "
+            f"journal_mode={tuple(journal_mode) if journal_mode is not None else None!r})"
         )
     return {
         "busy": busy,
