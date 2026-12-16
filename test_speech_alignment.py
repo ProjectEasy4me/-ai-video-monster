@@ -256,6 +256,36 @@ class LocalModelDirectoryTests(unittest.TestCase):
 
 
 class LocalBackendGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_extreme_maximum_duration_is_rejected_before_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.mp4"
+            source.write_bytes(b"video")
+            with patch("engines.video_engine.probe_video", new=AsyncMock()) as probe:
+                with self.assertRaisesRegex(ValueError, "maximale Erkennungsdauer"):
+                    await transcribe_local_words(source, directory, max_duration_seconds=10 ** 1000)
+                probe.assert_not_awaited()
+
+    async def test_missing_container_duration_uses_exact_video_stream_ticks(self):
+        from engines.speech_alignment import AlignmentResult
+        metadata = {
+            "format": {},
+            "streams": [{
+                "codec_type": "video", "duration_ts": "1800000",
+                "time_base": "1/90000", "disposition": {"attached_pic": 0},
+            }],
+        }
+        result = AlignmentResult((RecognizedWord("hello", 0.1, 0.3),), "en", 0.99)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.mp4"
+            source.write_bytes(b"video")
+            with (
+                patch("engines.video_engine.probe_video", new=AsyncMock(return_value=metadata)),
+                patch("engines.speech_alignment.asyncio.to_thread", new=AsyncMock(return_value=result)) as run,
+            ):
+                actual = await transcribe_local_words(source, directory, max_duration_seconds=30)
+        self.assertEqual(actual, result)
+        run.assert_awaited_once()
+
     async def test_rejects_missing_or_oversized_source_before_model_load(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "empty.mp4"
@@ -299,6 +329,18 @@ class TranscriptInputBoundTests(unittest.TestCase):
     def test_alignment_rejects_extreme_asr_token_length(self):
         with self.assertRaisesRegex(ValueError, "120 Zeichen"):
             align_transcript_words("x", [RecognizedWord("x" * 121, 0.0, 0.2)])
+
+    def test_alignment_keeps_short_words_and_leaves_skipped_caption_words_unaligned(self):
+        spoken = [
+            RecognizedWord("I", 0.1, 0.2, 0.99),
+            RecognizedWord("go", 0.3, 0.5, 0.95),
+            RecognizedWord("home", 0.7, 1.0, 0.96),
+        ]
+        aligned = align_transcript_words("I go missing home", spoken)
+        self.assertEqual([word.text for word in aligned], ["I", "go", "home"])
+        self.assertEqual(
+            [word.start_seconds for word in aligned], [0.1, 0.3, 0.7]
+        )
 
 
 if __name__ == "__main__":
