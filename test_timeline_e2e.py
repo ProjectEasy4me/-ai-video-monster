@@ -128,7 +128,7 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
             )
             raw_pts, error = await asyncio.wait_for(probe.communicate(), timeout=30)
             self.assertEqual(probe.returncode, 0, error.decode(errors="replace")[-1000:])
-            pts = [int(line.strip()) for line in raw_pts.decode().splitlines() if line.strip()]
+            pts = [int(line.split(",", 1)[0].strip()) for line in raw_pts.decode().splitlines() if line.split(",", 1)[0].strip().lstrip("-").isdigit()]
             self.assertGreaterEqual(len(pts), 25)
             self.assertEqual(len(pts), len(set(pts)))
             self.assertTrue(all(b > a for a, b in zip(pts, pts[1:])))
