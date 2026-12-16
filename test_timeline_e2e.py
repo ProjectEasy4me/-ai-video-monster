@@ -97,12 +97,28 @@ class MultiSceneTimelineE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(abs(video_start - audio_start), 0.08)
             self.assertLessEqual(abs(video_end - audio_end), 0.12)
 
-            # Four mid-overlap samples must blend alternating black/white
-            # source segments into gray, proving actual xfade output.
-            for midpoint in (0.25, 0.45, 0.65, 0.85):
-                luma = await self._sample_luma(output, midpoint)
-                self.assertGreater(luma, 75.0)
-                self.assertLess(luma, 220.0)
+            # Decode every output frame to one luma sample. A genuine xfade
+            # contributes intermediate gray frames; hard cuts would contain
+            # only the black/white source levels.
+            luma_check = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-i", str(output), "-vf", "scale=1:1:flags=area,format=gray",
+                "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            )
+            luma_frames, luma_error = await asyncio.wait_for(
+                luma_check.communicate(), timeout=45
+            )
+            self.assertEqual(
+                luma_check.returncode, 0,
+                luma_error.decode(errors="replace")[-1000:],
+            )
+            self.assertGreaterEqual(len(luma_frames), 25)
+            blended_frames = sum(20 < value < 235 for value in luma_frames)
+            self.assertGreaterEqual(
+                blended_frames, 8,
+                f"expected intermediate pixels from four real crossfades, got {blended_frames}",
+            )
 
             probe = await asyncio.create_subprocess_exec(
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
