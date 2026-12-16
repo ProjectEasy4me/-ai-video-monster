@@ -2204,7 +2204,7 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=8",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
-                "-vf", "setpts=if(eq(mod(N,2),0),N/(30*TB),N/(24*TB))",
+                "-vf", "settb=1/120,setpts=N*4+floor(N/2)",
                 "-fps_mode", "vfr",
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source),
