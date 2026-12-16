@@ -336,6 +336,7 @@ class WhisperCppJsonTests(unittest.IsolatedAsyncioTestCase):
         process = await asyncio.create_subprocess_exec(
             __import__("sys").executable, "-c", "import time; time.sleep(30)",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=(os.name == "posix"),
         )
         if os.name == "posix":
             # The shared process reaper targets the dedicated process group.
