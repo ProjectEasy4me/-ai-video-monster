@@ -855,10 +855,22 @@ async def transcribe_whisper_cpp(
             raise RuntimeError("ffprobe konnte die Quelldauer nicht bestimmen.")
         try:
             probe_data = json.loads(probe_out.decode("utf-8"))
-            source_duration = float(probe_data["format"]["duration"])
+            if not isinstance(probe_data, dict):
+                raise ValueError("ffprobe root must be an object")
             primary_video_stream = _select_primary_video_stream(probe_data["streams"])
             video_duration = _stream_duration_seconds(primary_video_stream)
-        except (KeyError, TypeError, ValueError, UnicodeError, json.JSONDecodeError) as exc:
+            format_data = probe_data.get("format")
+            if format_data is not None and not isinstance(format_data, dict):
+                raise ValueError("ffprobe format metadata must be an object")
+            raw_source_duration = format_data.get("duration") if format_data else None
+            # Finite containers can omit format.duration while still exposing
+            # exact video duration_ts/time_base. Do not reject those valid
+            # files: use the primary motion-video stream as the duration bound.
+            source_duration = (
+                video_duration if raw_source_duration is None
+                else float(raw_source_duration)
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("ffprobe lieferte ungültige Video-Laufzeitmetadaten.") from exc
         if (not math.isfinite(source_duration) or not 0 < source_duration <= 600
                 or video_duration is None or not math.isfinite(video_duration)
