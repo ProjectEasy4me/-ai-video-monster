@@ -435,7 +435,19 @@ def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
     busy, log_frames, checkpointed_frames = row
     values = (busy, log_frames, checkpointed_frames)
     if any(type(value) is not int or value < 0 for value in values):
-        raise DatabaseError("SQLite lieferte ungültige WAL-Checkpoint-Zähler")
+        # Keep strict validation, but expose the observed row and journal mode
+        # so Android/multiprocess anomalies can be diagnosed precisely.
+        try:
+            with _connect() as diagnostic_connection:
+                journal_mode = diagnostic_connection.execute(
+                    "PRAGMA journal_mode"
+                ).fetchone()
+        except Exception as diagnostic_error:
+            journal_mode = ("diagnostic-error", repr(diagnostic_error))
+        raise DatabaseError(
+            "SQLite lieferte ungültige WAL-Checkpoint-Zähler "
+            f"(row={row!r}, journal_mode={journal_mode!r})"
+        )
     return {
         "busy": busy,
         "log_frames": log_frames,

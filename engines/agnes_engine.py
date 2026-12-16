@@ -67,9 +67,40 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
         return
 
     libc = ctypes.CDLL(None, use_errno=True)
+
+    def rename_without_overwrite(original_error: int) -> None:
+        # Android filesystems may deny hard links even when renameat2 is
+        # supported. RENAME_NOREPLACE (1) atomically publishes and consumes
+        # the source without replacing a destination created by another job.
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is None:
+            raise OSError(
+                original_error or errno.ENOSYS,
+                os.strerror(original_error or errno.ENOSYS),
+                str(destination),
+            )
+        renameat2.argtypes = (
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
+            ctypes.c_uint,
+        )
+        renameat2.restype = ctypes.c_int
+        while True:
+            result = renameat2(
+                -100, os.fsencode(source), -100, os.fsencode(destination), 1
+            )
+            if result == 0:
+                return
+            rename_error = ctypes.get_errno()
+            if rename_error == errno.EINTR:
+                continue
+            raise OSError(
+                rename_error, os.strerror(rename_error), str(destination)
+            )
+
     linkat = getattr(libc, "linkat", None)
     if linkat is None:
-        raise OSError(errno.ENOSYS, "atomic no-replace link is unavailable", str(destination))
+        rename_without_overwrite(errno.ENOSYS)
+        return
     linkat.argtypes = (
         ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int
     )
@@ -83,6 +114,9 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
         # ctypes bypasses Python's PEP 475 syscall retry wrapper.
         if error_number == errno.EINTR:
             continue
+        if error_number in (errno.EPERM, errno.EACCES):
+            rename_without_overwrite(error_number)
+            return
         raise OSError(error_number, os.strerror(error_number), str(destination))
 
 
@@ -406,7 +440,7 @@ def _download(url: str, destination: Path):
             # Preserve no-overwrite publication while persisting the new directory entry.
             fsync_file(temporary)
             _link_without_overwrite(temporary, destination)
-            temporary.unlink()
+            temporary.unlink(missing_ok=True)
             fsync_directory(destination.parent)
 
     except BaseException:
