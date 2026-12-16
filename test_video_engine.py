@@ -115,13 +115,55 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
 
         child = GroupChild()
         sent = []
+        group_alive = True
         def signal_group(pgid, sig):
+            nonlocal group_alive
             sent.append((pgid, sig))
-            child.stopped.set()
+            if sig == signal.SIGTERM:
+                group_alive = False
+                child.stopped.set()
+            elif sig == 0 and not group_alive:
+                raise ProcessLookupError
+            elif sig == signal.SIGKILL:
+                raise ProcessLookupError
 
         with patch("engines.process_control.os.killpg", side_effect=signal_group):
             await terminate_process_tree(child, grace_seconds=0.1)
-        self.assertEqual(sent, [(43210, signal.SIGTERM)])
+        self.assertEqual(sent, [(43210, signal.SIGTERM), (43210, 0)])
+        self.assertTrue(child.reaped)
+
+    async def test_leader_exit_does_not_skip_kill_for_ignoring_descendant(self):
+        import signal
+        from engines.process_control import terminate_process_tree
+
+        class GroupChild:
+            pid = 43211
+            returncode = None
+            def __init__(self):
+                self.stopped = asyncio.Event()
+                self.reaped = False
+            async def wait(self):
+                await self.stopped.wait()
+                self.reaped = True
+                self.returncode = -signal.SIGTERM
+                return self.returncode
+
+        child = GroupChild()
+        sent = []
+        def signal_group(pgid, sig):
+            sent.append((pgid, sig))
+            if sig == signal.SIGTERM:
+                # The leader exits, but a simulated descendant keeps the group alive.
+                child.stopped.set()
+            elif sig == 0:
+                return
+            elif sig == signal.SIGKILL:
+                raise ProcessLookupError
+
+        with patch("engines.process_control.os.killpg", side_effect=signal_group):
+            await terminate_process_tree(child, grace_seconds=0.01)
+        self.assertEqual(sent[0], (43211, signal.SIGTERM))
+        self.assertIn((43211, signal.SIGKILL), sent)
         self.assertTrue(child.reaped)
 
     async def test_shared_reaper_supports_kill_only_process_adapter(self):
