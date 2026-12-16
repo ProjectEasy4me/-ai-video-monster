@@ -1239,3 +1239,16 @@ class TikTokExportDanglingSymlinkRaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(output.is_symlink())
             self.assertFalse(victim.exists())
             render.assert_not_awaited()
+
+
+class SceneSegmentRoundedTailRegressionTests(unittest.TestCase):
+    def test_cut_near_fractional_duration_cannot_create_zero_length_tail(self):
+        segments = scene_analysis.build_scene_segments(10.0004, [2.0, 10.0002])
+        self.assertEqual(len(segments), 2)
+        self.assertGreater(segments[-1]["duration_seconds"], 0)
+        self.assertEqual(segments[-1]["end_seconds"], 10.0)
+
+    def test_cut_with_minimum_final_gap_is_retained(self):
+        segments = scene_analysis.build_scene_segments(10.0, [9.949])
+        self.assertEqual(len(segments), 2)
+        self.assertGreater(segments[-1]["duration_seconds"], 0)
