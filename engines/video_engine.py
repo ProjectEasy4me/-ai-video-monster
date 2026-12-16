@@ -489,6 +489,20 @@ def _validate_audio_video_start_sync(
             "A/V-Startzeit fehlt für eine der Ausgabespuren; Synchronisation nicht prüfbar"
         )
 
+    # Later audio starts are valid (music cues / voice-over), but they must
+    # remain inside the video's presentation window.
+    video_start = starts[0]
+    video_duration = _stream_duration_seconds(video_streams[0])
+    video_end = (
+        video_start + video_duration if video_start is not None
+        and video_duration is not None else None
+    )
+    for audio_start in starts[1:]:
+        if video_start is not None and audio_start < video_start - tolerance:
+            raise RuntimeError("Audio-Ausgabespur beginnt vor der Video-Zeitachse")
+        if video_end is not None and audio_start > video_end + tolerance:
+            raise RuntimeError("Audio-Ausgabespur beginnt nach dem Videoende")
+
 
 async def _verify_render_decode(path: str | Path) -> None:
     """Decode every output stream before publishing the rendered artifact.
@@ -1032,8 +1046,10 @@ async def render_video(
                         continue
                     audio_start = _stream_start_seconds(audio_stream, default=video_start)
                     audio_end = audio_start + audio_duration
-                    if abs(audio_end - video_end) > stream_duration_tolerance:
-                        raise RuntimeError("Audio-/Video-Dauer der Ausgabe weicht zu stark ab")
+                    # Shorter voice/music tracks are valid; only audio that
+                    # extends beyond the video timeline is an A/V duration error.
+                    if audio_end > video_end + stream_duration_tolerance:
+                        raise RuntimeError("Audio-Ausgabespur endet nach dem Videoende")
 
                 # Validate the video track itself as well as the container.
                 # A muxed file can report a plausible overall duration while

@@ -185,6 +185,66 @@ class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.reaped)
 
 
+
+    async def test_repeated_cancellation_still_kills_real_process_group_descendants(self):
+        import os
+        import sys
+        from engines.process_control import terminate_process_tree
+
+        if os.name != "posix" or not Path("/proc").is_dir():
+            self.skipTest("Linux /proc process-state inspection is required")
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "repeated-cancel-grandchild.pid"
+            grandchild_code = (
+                "import os,signal,time; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+                "time.sleep(60)"
+            )
+            parent_code = (
+                "import subprocess,sys,time; "
+                f"subprocess.Popen([sys.executable, '-c', {grandchild_code!r}]); "
+                "time.sleep(60)"
+            )
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", parent_code,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            try:
+                deadline = asyncio.get_running_loop().time() + 5
+                while not pid_file.exists():
+                    if asyncio.get_running_loop().time() >= deadline:
+                        self.fail("grandchild did not publish its PID")
+                    await asyncio.sleep(0.01)
+                grandchild_pid = int(pid_file.read_text(encoding="ascii"))
+                cleanup = asyncio.create_task(
+                    terminate_process_tree(process, grace_seconds=0.25)
+                )
+                await asyncio.sleep(0.03)
+                cleanup.cancel()
+                await asyncio.sleep(0.03)
+                cleanup.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(cleanup, timeout=3)
+                self.assertIsNotNone(process.returncode)
+
+                deadline = asyncio.get_running_loop().time() + 2
+                while True:
+                    stat_path = Path(f"/proc/{grandchild_pid}/stat")
+                    if not stat_path.exists():
+                        break
+                    fields = stat_path.read_text(encoding="ascii").split()
+                    if len(fields) > 2 and fields[2] == "Z":
+                        break
+                    if asyncio.get_running_loop().time() >= deadline:
+                        self.fail("grandchild survived repeated cancellation during cleanup")
+                    await asyncio.sleep(0.02)
+            finally:
+                if process.returncode is None:
+                    await terminate_process_tree(process, grace_seconds=0.1)
+
 class RealProcessTreeTerminationTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_grandchild_ignoring_sigterm_is_killed_after_leader_exits(self):
         import os
@@ -2564,6 +2624,21 @@ class AudioVideoStartSyncTests(unittest.TestCase):
         _validate_audio_video_start_sync(
             [{"start_time": "0.000"}],
             [{"start_time": "0.400"}],
+            0.25,
+        )
+
+    def test_rejects_audio_start_outside_known_video_timeline(self):
+        with self.assertRaisesRegex(RuntimeError, "nach dem Videoende"):
+            _validate_audio_video_start_sync(
+                [{"start_time": "0.0", "duration": "3.0"}],
+                [{"start_time": "3.5", "duration": "0.5"}],
+                0.25,
+            )
+
+    def test_allows_delayed_short_audio_track_inside_video_timeline(self):
+        _validate_audio_video_start_sync(
+            [{"start_time": "0.0", "duration": "3.0"}],
+            [{"start_time": "0.5", "duration": "1.5"}],
             0.25,
         )
 

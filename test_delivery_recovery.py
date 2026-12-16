@@ -419,6 +419,64 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
         finally:
             recovered.close()
 
+
+    def test_cross_process_wal_checkpoint_reports_busy_then_truncates_after_reader_exit(self):
+        reader_script = chr(10).join((
+            "import sqlite3,sys",
+            "connection=sqlite3.connect(sys.argv[1],timeout=10)",
+            "connection.execute('BEGIN')",
+            "connection.execute('SELECT prompt FROM jobs LIMIT 1').fetchone()",
+            "print('SNAPSHOT',flush=True)",
+            "sys.stdin.readline()",
+            "connection.rollback()",
+            "connection.close()",
+        ))
+        job_id = database.create_job(77, "cross-process checkpoint")
+        reader = subprocess.Popen(
+            [sys.executable, "-c", reader_script, str(database.DB_PATH)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            self.assertTrue(select.select([reader.stdout], [], [], 10)[0])
+            self.assertEqual(reader.stdout.readline().strip(), "SNAPSHOT")
+            for index in range(24):
+                with database.transaction() as connection:
+                    connection.execute(
+                        "UPDATE jobs SET prompt=? WHERE id=?",
+                        (f"checkpoint-frame-{index}-" + "x" * 2048, job_id),
+                    )
+            checkpoint = database._connect()
+            try:
+                blocked = checkpoint.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                self.assertEqual(blocked[0], 1, "active cross-process snapshot must block TRUNCATE")
+                self.assertGreaterEqual(blocked[1], blocked[2])
+            finally:
+                checkpoint.close()
+            reader.stdin.write("release\n")
+            reader.stdin.flush()
+            self.assertEqual(reader.wait(timeout=10), 0)
+            checkpoint = database._connect()
+            try:
+                completed = checkpoint.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                self.assertEqual(completed[0], 0)
+                self.assertEqual(completed[1:], (0, 0))
+                self.assertEqual(
+                    checkpoint.execute("PRAGMA integrity_check").fetchone()[0], "ok"
+                )
+            finally:
+                checkpoint.close()
+        finally:
+            if reader.poll() is None:
+                reader.kill()
+                reader.wait(timeout=5)
+            if reader.stdin:
+                reader.stdin.close()
+            if reader.stdout:
+                reader.stdout.close()
+            if reader.stderr:
+                reader.stderr.close()
+
     def test_delivery_recovery_rejects_invalid_timeouts(self):
         for timeout in (0, -1, True, 1.5, "120", None):
             with self.subTest(timeout=timeout):

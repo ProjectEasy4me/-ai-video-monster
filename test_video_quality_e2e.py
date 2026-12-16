@@ -106,8 +106,8 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=360x640:rate=30:duration=3",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
-                "-itsoffset", "0.25", "-f", "lavfi", "-i",
-                "sine=frequency=880:sample_rate=48000:duration=2.75",
+                "-itsoffset", "0.5", "-f", "lavfi", "-i",
+                "sine=frequency=880:sample_rate=48000:duration=1.5",
                 "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
@@ -138,8 +138,11 @@ class RealRenderQualityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 audio_duration = float(stream["duration"])
                 audio_end = audio_start + audio_duration
                 audio_ends.append(audio_end)
-                self.assertLessEqual(abs(audio_end - video_end), 0.25)
-            self.assertLessEqual(abs(audio_ends[0] - audio_ends[1]), 0.05)
+            self.assertLessEqual(abs(audio_ends[0] - video_end), 0.25)
+            self.assertLess(
+                audio_ends[1], video_end - 0.5,
+                "a deliberately shorter second audio track must remain shorter",
+            )
 
 
 if __name__ == "__main__":

@@ -1154,6 +1154,18 @@ def active_delivery_output_paths() -> set[str]:
     return {str(Path(row["output_path"]).resolve()) for row in rows}
 
 
+@contextmanager
+def render_maintenance_guard():
+    """Serialize render-artifact cleanup against every new render claim."""
+    with transaction() as connection:
+        active = connection.execute(
+            "SELECT 1 FROM jobs WHERE status='processing' LIMIT 1"
+        ).fetchone() is not None
+        # Keep BEGIN IMMEDIATE open while the caller performs filesystem cleanup:
+        # another worker cannot claim a render between this check and deletion.
+        yield not active
+
+
 def has_active_render_jobs() -> bool:
     """Return whether any render lease is active across all bot instances."""
     with _connect() as connection:

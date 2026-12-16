@@ -1063,12 +1063,13 @@ async def maintenance_loop(app: Application):
                 protected_paths=database.active_delivery_output_paths(),
             )
             removed_render_artifacts = 0
-            if database.has_active_render_jobs():
-                logger.debug(
-                    "Render-Artefakt-Bereinigung übersprungen: andere Bot-Instanz rendert aktiv"
-                )
-            else:
-                removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+            with database.render_maintenance_guard() as render_idle:
+                if render_idle:
+                    removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+                else:
+                    logger.debug(
+                        "Render-Artefakt-Bereinigung übersprungen: andere Bot-Instanz rendert aktiv"
+                    )
             if (
                 removed_uploads or removed_outputs or removed_delivery_copies
                 or removed_render_artifacts
@@ -1101,13 +1102,14 @@ async def post_init(app: Application):
     removed_delivery_copies = cleanup_stale_delivery_artifacts(
         output_dir, protected_paths=database.active_delivery_output_paths()
     )
-    if database.has_active_render_jobs():
-        removed_render_artifacts = 0
-        logger.info(
-            "Startup-Renderbereinigung übersprungen: andere Bot-Instanz rendert aktiv"
-        )
-    else:
-        removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+    with database.render_maintenance_guard() as render_idle:
+        if render_idle:
+            removed_render_artifacts = cleanup_stale_render_artifacts(output_dir)
+        else:
+            removed_render_artifacts = 0
+            logger.info(
+                "Startup-Renderbereinigung übersprungen: andere Bot-Instanz rendert aktiv"
+            )
     if removed_outputs or removed_delivery_copies or removed_render_artifacts:
         logger.info(
             "%s zugestellte Videos, %s verwaiste Versandkopien und "

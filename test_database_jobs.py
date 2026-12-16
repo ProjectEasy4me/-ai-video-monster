@@ -1093,6 +1093,70 @@ class SQLiteCrashRollbackAndCancelClaimRaceTests(unittest.TestCase):
                 self.assertEqual(state["worker_id"], claimed["worker_id"])
 
 
+class RenderMaintenanceClaimFenceTests(unittest.TestCase):
+    def setUp(self):
+        self.original_db_path = database.DB_PATH
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database.DB_PATH = Path(self.temp_dir.name) / "render-maintenance.sqlite3"
+        database.initialize()
+
+    def tearDown(self):
+        database.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_idle_cleanup_guard_blocks_cross_process_render_claim_until_cleanup_finishes(self):
+        import select
+        import subprocess
+        import sys
+        from concurrent.futures import ThreadPoolExecutor
+
+        job_id = database.create_job(13002, "claim must wait for retention")
+        script = chr(10).join((
+            "import sys",
+            "from pathlib import Path",
+            "from engines import database",
+            "database.DB_PATH = Path(sys.argv[1])",
+            "with database.render_maintenance_guard() as idle:",
+            "    print('IDLE' if idle else 'ACTIVE', flush=True)",
+            "    sys.stdin.readline()",
+        ))
+        holder = subprocess.Popen(
+            [sys.executable, "-c", script, str(database.DB_PATH)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            self.assertTrue(select.select([holder.stdout], [], [], 10)[0])
+            self.assertEqual(holder.stdout.readline().strip(), "IDLE")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                claim = pool.submit(database.claim_next_job, "render-after-cleanup")
+                time.sleep(0.15)
+                self.assertFalse(claim.done(), "render claim crossed the active cleanup guard")
+                holder.stdin.write("finish\n")
+                holder.stdin.flush()
+                claimed = claim.result(timeout=10)
+            self.assertEqual(claimed["id"], job_id)
+            self.assertEqual(holder.wait(timeout=10), 0)
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait(timeout=5)
+            if holder.stdin:
+                holder.stdin.close()
+            if holder.stdout:
+                holder.stdout.close()
+            if holder.stderr:
+                holder.stderr.close()
+
+    def test_cleanup_guard_reports_existing_render_lease_as_active(self):
+        job_id = database.create_job(13003, "already rendering")
+        database.claim_next_job("active-render-worker")
+        with database.render_maintenance_guard() as idle:
+            self.assertFalse(idle)
+            self.assertEqual(database.get_job(job_id)["status"], "processing")
+
+
+
 class SQLiteCrashAndBusyTimeoutRegressionTests(unittest.TestCase):
     def setUp(self):
         self.original_db_path = database.DB_PATH
