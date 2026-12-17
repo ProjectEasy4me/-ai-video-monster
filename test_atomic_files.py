@@ -949,6 +949,30 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 (),
             )
 
+    def test_writer_lease_excludes_a_separate_process(self):
+        import subprocess
+        import sys
+        import textwrap
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            child = textwrap.dedent("""
+                import sys
+                from pathlib import Path
+                from engines.atomic_files import destination_writer_lease
+                try:
+                    with destination_writer_lease(Path(sys.argv[1]), blocking=False):
+                        print("acquired")
+                except BlockingIOError:
+                    print("busy")
+            """)
+            with atomic_files.destination_writer_lease(destination):
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(destination)],
+                    cwd=os.getcwd(), capture_output=True, text=True, check=False,
+                )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "busy")
+
     def test_writer_lease_excludes_second_process_descriptor(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
