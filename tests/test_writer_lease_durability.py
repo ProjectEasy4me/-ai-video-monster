@@ -437,13 +437,16 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                         original_identity,
                     )
             finally:
-                if holder.poll() is None:
-                    holder.kill()
-                    holder.wait(timeout=5)
-                for waiter in waiters:
-                    if waiter.poll() is None:
-                        waiter.kill()
-                        waiter.wait(timeout=5)
+                for process in (holder, *waiters):
+                    if process.poll() is None:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        process.wait(timeout=5)
+                    for stream in (process.stdout, process.stderr):
+                        if stream is not None and not stream.closed:
+                            stream.close()
 
 
 if __name__ == "__main__":
