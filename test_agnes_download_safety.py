@@ -262,6 +262,47 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         self.assertEqual(tls_context.server_hostname, "cdn.example")
         self.assertEqual(connection.sock, ("tls", raw_socket))
 
+    def test_safe_urlopen_disables_ambient_proxies_and_uses_pinned_handler(self):
+        class FakeOpener:
+            def open(self, request, timeout):
+                return ("opened", request.full_url, timeout)
+
+        opener = FakeOpener()
+        request = Request("https://cdn.example/video.mp4")
+        with patch.object(agnes_engine, "build_opener", return_value=opener) as build:
+            result = agnes_engine._safe_urlopen(request, timeout=7)
+
+        self.assertEqual(result, ("opened", request.full_url, 7))
+        handlers = build.call_args.args
+        proxy_handlers = [
+            handler for handler in handlers
+            if isinstance(handler, agnes_engine.ProxyHandler)
+        ]
+        self.assertEqual(len(proxy_handlers), 1)
+        self.assertEqual(proxy_handlers[0].proxies, {})
+        self.assertTrue(any(
+            isinstance(handler, agnes_engine._PinnedHTTPSHandler)
+            for handler in handlers
+        ))
+
+    def test_rejects_https_port_zero_instead_of_using_default_port(self):
+        with self.assertRaisesRegex(ValueError, "Port 0"):
+            agnes_engine._validate_public_https_url(
+                "https://cdn.example:0/video.mp4", "Video-URL"
+            )
+
+    def test_dns_resolution_rejects_ipv4_mapped_private_ipv6(self):
+        records = [(
+            agnes_engine.socket.AF_INET6,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            "",
+            ("::ffff:10.0.0.8", 443, 0, 0),
+        )]
+        with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records):
+            with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
+                agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
