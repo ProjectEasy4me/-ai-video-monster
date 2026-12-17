@@ -376,14 +376,19 @@ class ASSTests(unittest.TestCase):
                 "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
                 encoding="utf-8",
             )
+            # Two writer-lease directory syncs, one SRT publication sync,
+            # then the VTT-removal sync which this test intentionally fails.
             with patch(
                 "engines.subtitle_engine._fsync_directory_fd",
-                return_value=False,
-            ), self.assertLogs("engines.subtitle_engine", level="WARNING") as captured:
+                side_effect=[True, True, True, False],
+            ) as directory_sync, self.assertLogs(
+                "engines.subtitle_engine", level="WARNING"
+            ) as captured:
                 edited = edit_subtitle_cue(
                     source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
                 )
 
+            self.assertEqual(directory_sync.call_count, 4)
             self.assertFalse(source.exists(), "VTT removal was committed before its directory fsync")
             self.assertTrue(edited.is_file(), "the previously synced SRT publication must remain")
             self.assertIn("Hallo", edited.read_text(encoding="utf-8"))
