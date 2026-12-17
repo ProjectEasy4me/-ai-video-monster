@@ -465,6 +465,7 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
     )
     destination_existed = existing is not None
     temporary_name = f".{destination.name}.{uuid.uuid4().hex}.part"
+    temporary_created = False
 
     try:
         with _safe_urlopen(request, timeout=600) as response:
@@ -570,6 +571,7 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                 0o600,
                 dir_fd=directory_fd,
             )
+            temporary_created = True
             with os.fdopen(temporary_fd, "wb") as output:
                 while True:
                     chunk = response.read(1024 * 1024)
@@ -654,10 +656,11 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
             )
 
     except BaseException:
-        try:
-            os.unlink(temporary_name, dir_fd=directory_fd)
-        except OSError:
-            pass
+        if temporary_created:
+            try:
+                os.unlink(temporary_name, dir_fd=directory_fd)
+            except OSError:
+                pass
         raise
 
 
