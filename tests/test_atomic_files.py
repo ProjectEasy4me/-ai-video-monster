@@ -42,7 +42,7 @@ class DurablePublicationTests(unittest.TestCase):
             source.write_bytes(b"leased")
             with atomic_files.destination_writer_lease(destination):
                 with self.assertRaises(BlockingIOError):
-                    atomic_files.durable_replace_with_lease(source, destination)
+                    atomic_files.durable_replace_with_lease(source, destination, blocking=False)
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
             self.assertTrue(atomic_files.durable_replace_with_lease(source, destination))
