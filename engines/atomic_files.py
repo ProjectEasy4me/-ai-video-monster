@@ -249,7 +249,7 @@ def linkat_without_overwrite(
     source = os.fsencode(source_name)
     destination = os.fsencode(destination_name)
     for name in (source, destination):
-        if not name or name in (b".", b"..") or b"/" in name or b"\\x00" in name:
+        if not name or name in (b".", b"..") or b"/" in name or b"\x00" in name:
             raise ValueError("Descriptor-relative publication requires plain file names")
     fallback_errors = {errno.EPERM, errno.EACCES, errno.ENOSYS}
     fallback_errors.update(
@@ -815,5 +815,16 @@ def durable_replace_with_lease(
             expected_destination_identity=expected_destination_identity,
             directory_fd=directory_fd,
         )
-        _assert_pinned_directory_path(destination_path.parent, directory_fd)
+        try:
+            _assert_pinned_directory_path(destination_path.parent, directory_fd)
+        except OSError:
+            # Publication is already committed to the pinned directory inode.
+            # Do not turn a post-commit path exchange into a false failure that
+            # callers may retry as though no output had been published.
+            logger.warning(
+                "File was published, but its parent pathname no longer resolves "
+                "to the pinned directory: %s",
+                destination_path,
+                exc_info=True,
+            )
         return result
