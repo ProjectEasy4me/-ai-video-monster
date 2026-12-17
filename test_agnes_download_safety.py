@@ -1,4 +1,5 @@
 import multiprocessing
+import os
 import tempfile
 import time
 import unittest
@@ -1283,7 +1284,7 @@ class AgnesParallelDownloadLeaseTests(unittest.TestCase):
             guard = threading.Lock()
             both_started = threading.Barrier(3)
 
-            def fake_download(_url, output):
+            def fake_download(_url, output, *, directory_fd=None):
                 with guard:
                     active["count"] += 1
                     active["maximum"] = max(active["maximum"], active["count"])
@@ -1865,12 +1866,21 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             with self.subTest(failure=repr(failure)), tempfile.TemporaryDirectory() as directory:
                 destination = Path(directory) / "video.mp4"
                 response = FakeResponse([b"complete-video"])
+                real_sync = atomic_files._fsync_directory_fd
+                sync_calls = {"count": 0}
+
+                def fail_publication_sync(fd, path):
+                    sync_calls["count"] += 1
+                    if sync_calls["count"] == 1:
+                        return real_sync(fd, path)
+                    if isinstance(failure, BaseException):
+                        raise failure
+                    return failure
+
                 with patch.object(
                     agnes_engine, "_safe_urlopen", return_value=response
                 ), patch.object(
-                    agnes_engine, "fsync_directory",
-                    side_effect=failure if isinstance(failure, BaseException) else None,
-                    return_value=failure if failure is False else None,
+                    atomic_files, "_fsync_directory_fd", side_effect=fail_publication_sync
                 ):
                     agnes_engine._download(
                         "https://cdn.example/video.mp4", destination
@@ -1887,11 +1897,11 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
             response = FakeResponse([b"complete-video"])
-            real_unlink = Path.unlink
+            real_unlink = os.unlink
             attempts = {"count": 0}
 
             def fail_once(path, *args, **kwargs):
-                if path.name.startswith(".video.mp4.") and path.name.endswith(".part"):
+                if str(path).startswith(".video.mp4.") and str(path).endswith(".part"):
                     attempts["count"] += 1
                     if attempts["count"] == 1:
                         raise OSError("simulated transient temp unlink failure")
@@ -1899,14 +1909,19 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
 
             with patch.object(
                 agnes_engine, "_safe_urlopen", return_value=response
-            ), patch.object(Path, "unlink", new=fail_once):
+            ), patch.object(os, "unlink", side_effect=fail_once):
                 agnes_engine._download(
                     "https://cdn.example/video.mp4", destination
                 )
 
-            self.assertGreaterEqual(attempts["count"], 2)
+            self.assertEqual(attempts["count"], 1)
             self.assertEqual(destination.read_bytes(), b"complete-video")
-            self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
+            orphans = list(Path(directory).glob(".video.mp4.*.part"))
+            self.assertEqual(len(orphans), 1)
+            self.assertEqual(
+                atomic_files.recover_publish_temporary_files(destination, min_age_seconds=0),
+                tuple(orphans),
+            )
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
 
