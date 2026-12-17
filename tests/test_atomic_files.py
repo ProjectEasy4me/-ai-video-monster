@@ -1882,5 +1882,42 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
             self.assertTrue(second.exists())
 
 
+    def test_writer_lease_close_errors_after_successful_body_do_not_mask_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            real_close = os.close
+            closed = []
+
+            def close_then_report_error(fd):
+                real_close(fd)
+                closed.append(fd)
+                raise OSError(errno.EBADF, "simulated close diagnostic")
+
+            with patch.object(atomic_files.os, "close", side_effect=close_then_report_error):
+                with atomic_files.destination_writer_lease(destination):
+                    destination.write_bytes(b"committed")
+
+            self.assertEqual(destination.read_bytes(), b"committed")
+            self.assertEqual(len(closed), 2)
+
+    def test_linkat_missing_native_symbols_fails_closed_without_creating_destination(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".video.part", root / "video.mp4"
+            source.write_bytes(b"payload")
+            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch("engines.atomic_files.ctypes.CDLL", return_value=SimpleNamespace()):
+                    with self.assertRaises(OSError) as caught:
+                        atomic_files.linkat_without_overwrite(
+                            directory_fd, source.name, destination.name
+                        )
+                self.assertEqual(caught.exception.errno, errno.ENOSYS)
+            finally:
+                os.close(directory_fd)
+            self.assertTrue(source.exists())
+            self.assertFalse(destination.exists())
+
 if __name__ == "__main__":
     unittest.main()
