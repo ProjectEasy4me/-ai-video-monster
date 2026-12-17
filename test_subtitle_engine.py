@@ -259,6 +259,46 @@ class ASSTests(unittest.TestCase):
             self.assertEqual(list(parent.iterdir()), [])
             self.assertFalse(any(item.name.endswith(".tmp") for item in displaced.iterdir()))
 
+    def test_manual_edit_parent_swap_after_publish_preserves_vtt_and_reports_detached_path(self):
+        import os
+        from unittest.mock import patch
+        import engines.subtitle_engine as subtitle_engine
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent = root / "subtitles"
+            displaced = root / "displaced"
+            parent.mkdir()
+            source = parent / "words.vtt"
+            source.write_text(
+                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
+                encoding="utf-8",
+            )
+            real_replace = subtitle_engine.durable_replace
+
+            def publish_then_swap(*args, **kwargs):
+                result = real_replace(*args, **kwargs)
+                os.replace(parent, displaced)
+                parent.mkdir()
+                return result
+
+            with patch(
+                "engines.subtitle_engine.durable_replace",
+                side_effect=publish_then_swap,
+            ):
+                with self.assertRaises(OSError):
+                    edit_subtitle_cue(
+                        source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+                    )
+
+            self.assertTrue((displaced / "words.srt").exists())
+            self.assertTrue((displaced / "words.vtt").exists())
+            self.assertIn("Hallo", (displaced / "words.srt").read_text(encoding="utf-8"))
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertFalse(
+                any(item.name.endswith(".tmp") for item in displaced.iterdir())
+            )
+
     def test_manual_edit_rejects_overlap_without_changing_original(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "words.srt"
