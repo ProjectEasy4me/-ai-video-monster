@@ -382,35 +382,32 @@ def recover_publish_temporary_files(
                         dir_fd=directory_fd,
                     )
                     opened = os.fstat(descriptor)
-                    if not stat.S_ISREG(opened.st_mode):
-                        continue
-                    identity = (
-                        opened.st_dev,
-                        opened.st_ino,
-                        getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
-                        opened.st_size,
-                    )
-                    age = current_time - opened.st_mtime
-                    if age < grace_period:
-                        continue
-                    current = os.stat(
-                        name, dir_fd=directory_fd, follow_symlinks=False
-                    )
-                    current_identity = (
-                        current.st_dev,
-                        current.st_ino,
-                        getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
-                        current.st_size,
-                    )
-                    if not stat.S_ISREG(current.st_mode) or current_identity != identity:
-                        continue
-                    os.unlink(name, dir_fd=directory_fd)
-                    removed.append(candidate)
+                    if stat.S_ISREG(opened.st_mode):
+                        identity = (
+                            opened.st_dev,
+                            opened.st_ino,
+                            getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
+                            opened.st_size,
+                        )
+                        age = current_time - opened.st_mtime
+                        if age >= grace_period:
+                            current = os.stat(
+                                name, dir_fd=directory_fd, follow_symlinks=False
+                            )
+                            current_identity = (
+                                current.st_dev,
+                                current.st_ino,
+                                getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
+                                current.st_size,
+                            )
+                            if stat.S_ISREG(current.st_mode) and current_identity == identity:
+                                os.unlink(name, dir_fd=directory_fd)
+                                removed.append(candidate)
                 except FileNotFoundError:
-                    continue
+                    pass
                 except OSError as exc:
-                    failure = exc
-                    break
+                    if failure is None:
+                        failure = exc
                 finally:
                     if descriptor is not None:
                         try:
