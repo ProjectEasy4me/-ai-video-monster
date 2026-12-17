@@ -322,6 +322,7 @@ def destination_writer_lease(
     )
     descriptor = None
     acquired = False
+    body_completed = False
     try:
         flags = os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
         try:
@@ -373,6 +374,7 @@ def destination_writer_lease(
             )
         _assert_pinned_directory_path(parent, directory_fd)
         yield directory_fd
+        body_completed = True
     finally:
         # Cleanup must not mask the operation's primary exception. In
         # particular, a close(2) error after fchmod/fsync/flock failure is
@@ -396,8 +398,14 @@ def destination_writer_lease(
                 if cleanup_error is None:
                     cleanup_error = exc
                 logger.warning("Could not close writer lease descriptor for %s", lock_path, exc_info=True)
-        if cleanup_error is not None and not primary_error:
+        if cleanup_error is not None and not primary_error and not body_completed:
             raise cleanup_error
+        if cleanup_error is not None and body_completed:
+            logger.warning(
+                "Writer lease operation completed, but descriptor cleanup reported an error for %s",
+                lock_path,
+                exc_info=True,
+            )
 
 
 @contextlib.contextmanager
@@ -800,9 +808,12 @@ def durable_replace_with_lease(
     # symlink aliases to the same parent must not fail the lexical FD check.
     source_path = parent / source_path.name
     with destination_writer_lease(destination_path, blocking=blocking) as directory_fd:
-        return durable_replace(
+        _assert_pinned_directory_path(destination_path.parent, directory_fd)
+        result = durable_replace(
             source_path,
             destination_path,
             expected_destination_identity=expected_destination_identity,
             directory_fd=directory_fd,
         )
+        _assert_pinned_directory_path(destination_path.parent, directory_fd)
+        return result
