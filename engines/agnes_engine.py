@@ -173,6 +173,15 @@ def _resolve_public_https_addresses(hostname: str, port: int):
     return tuple(addresses)
 
 
+def _close_socket_quietly(sock) -> None:
+    try:
+        sock.close()
+    except OSError:
+        # Cleanup must not hide the original connect/TLS failure or prevent
+        # trying the next already-validated address.
+        logger.debug("Agnes-Socket konnte nicht sauber geschlossen werden.", exc_info=True)
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """Connect only to prevalidated DNS results while retaining hostname TLS."""
 
@@ -197,7 +206,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
             except OSError as exc:
                 last_error = exc
                 if candidate is not None:
-                    candidate.close()
+                    _close_socket_quietly(candidate)
         if raw_socket is None:
             if last_error is not None:
                 raise last_error
@@ -208,7 +217,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
                 raw_socket, server_hostname=self.host
             )
         except BaseException:
-            raw_socket.close()
+            _close_socket_quietly(raw_socket)
             raise
 
 
