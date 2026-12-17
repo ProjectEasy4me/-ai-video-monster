@@ -419,5 +419,59 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertLess(after_end, -70.0, "the music layer must stop at its requested duration")
 
 
+    async def test_looping_music_resamples_44100_source_and_preserves_loop_offsets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "silent.mp4", root / "offset-loop-44100.mp4"
+            music = root / "offset-music-44100.wav"
+            await self._make_silent_video(source, 4)
+            await self._run(
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.2",
+                "-f", "lavfi", "-i",
+                "sine=frequency=660:sample_rate=44100:duration=0.6",
+                "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+                "-map", "[a]", "-c:a", "pcm_s16le", str(music),
+            )
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 4.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 4.0, "duration_seconds": 4.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 4.0,
+                }],
+            }
+            result = await export_tiktok_video(
+                source, plan, output,
+                audio_layers=[{
+                    "path": str(music), "role": "music",
+                    "start_seconds": 0.5, "source_start_seconds": 0.2,
+                    "duration_seconds": 3.0, "gain_db": -3.0,
+                    "normalize": False, "loop": True,
+                    "fade_in_seconds": 0.4, "fade_out_seconds": 0.5,
+                }],
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            audio = [stream for stream in metadata["streams"]
+                     if stream.get("codec_type") == "audio"]
+            self.assertEqual(len(audio), 1)
+            self.assertEqual(audio[0].get("sample_rate"), "48000")
+            self.assertGreater(float(audio[0]["duration"]), 3.3)
+            first_loop_tail = await self._measure_band(output, 660, 1.15, 1.25)
+            second_loop_head = await self._measure_band(output, 660, 1.35, 1.45)
+            self.assertLess(
+                first_loop_tail, -70.0,
+                "resampling must preserve the repeated source's silent prefix",
+            )
+            self.assertGreater(
+                second_loop_head, -35.0,
+                "the resampled second loop must resume after its silent prefix",
+            )
+            self.assertLessEqual(abs(float(audio[0]["duration"]) - 4.0), 0.12)
+
+
 if __name__ == "__main__":
     unittest.main()
