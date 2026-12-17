@@ -19,7 +19,7 @@ def _run_parallel_agnes_download(destination, event_log, barrier=None):
     # replacing only the network/body routine with a deterministic slow writer.
     from engines import agnes_engine
 
-    def fake_download_body(url, output_path):
+    def fake_download_body(url, output_path, *, directory_fd=None):
         with open(event_log, "a", encoding="utf-8") as stream:
             stream.write("start\n")
             stream.flush()
@@ -145,6 +145,42 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             events = event_log.read_text(encoding="utf-8").splitlines()
             self.assertEqual(events.count("start"), 2)
             self.assertEqual(events.count("end"), 2)
+
+    def test_download_parent_swap_aborts_without_writing_into_replacement_directory(self):
+        import errno
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent = root / "output"
+            displaced = root / "displaced"
+            parent.mkdir()
+            destination = parent / "video.mp4"
+
+            class SwappingResponse(FakeResponse):
+                def __init__(self):
+                    super().__init__([b"video-payload"], headers={"Content-Length": "13"})
+                    self.swapped = False
+
+                def read(self, size=-1):
+                    if not self.swapped:
+                        os.replace(parent, displaced)
+                        parent.mkdir()
+                        self.swapped = True
+                    return super().read(size)
+
+            response = SwappingResponse()
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaises(OSError) as caught:
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertIn(caught.exception.errno, (getattr(errno, "ESTALE", errno.EIO), errno.EIO))
+            self.assertTrue(response.closed)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertFalse(any(item.name.endswith(".part") for item in displaced.iterdir()))
 
     def test_permanent_api_error_is_not_retryable(self):
         error = HTTPError(
