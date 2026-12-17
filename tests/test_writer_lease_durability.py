@@ -243,16 +243,13 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 text=True,
             )
             try:
-                self.assertEqual(process.stdout.readline(), "LEASE_HELD\n")
-                self.assertEqual(process.wait(timeout=10), 23)
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=10)
-                if process.stdout is not None:
-                    process.stdout.close()
-                if process.stderr is not None:
-                    process.stderr.close()
+                stdout, stderr = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+                self.fail(f"child process did not exit after releasing its lease: {stderr}")
+            self.assertEqual(stdout, "LEASE_HELD\\n", stderr)
+            self.assertEqual(process.returncode, 23, stderr)
 
             lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
             self.assertTrue(lock_path.is_file())
