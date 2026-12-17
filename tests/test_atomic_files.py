@@ -63,6 +63,27 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"new-path-target")
             self.assertEqual(len(events), 1)
 
+    def test_linkat_without_overwrite_is_directory_relative_and_never_replaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"complete-video")
+            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                atomic_files.linkat_without_overwrite(
+                    directory_fd, source.name, destination.name
+                )
+                with self.assertRaises(FileExistsError):
+                    atomic_files.linkat_without_overwrite(
+                        directory_fd, source.name, destination.name
+                    )
+            finally:
+                os.close(directory_fd)
+            self.assertEqual(source.read_bytes(), b"complete-video")
+            self.assertEqual(destination.read_bytes(), b"complete-video")
+            self.assertEqual(source.stat().st_ino, destination.stat().st_ino)
+
     def test_native_renameat_replaces_relative_to_directory_fd(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
