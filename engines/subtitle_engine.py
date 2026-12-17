@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import os
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from engines.atomic_files import durable_replace, destination_writer_leases, fsync_directory
@@ -191,9 +193,11 @@ def edit_subtitle_cue(
     source = Path(path)
     canonical_source = source.parent.resolve() / source.name
     target = canonical_source.with_suffix(".srt")
-    with destination_writer_leases(canonical_source, target):
+    target_key = str(target.parent.resolve() / target.name)
+    with destination_writer_leases(canonical_source, target) as lease_fds:
         return _edit_subtitle_cue_locked(
-            canonical_source, cue_number, start_time, end_time, replacement_text
+            canonical_source, cue_number, start_time, end_time, replacement_text,
+            directory_fd=lease_fds[target_key],
         )
 
 
@@ -203,19 +207,26 @@ def _edit_subtitle_cue_locked(
     start_time: str,
     end_time: str,
     replacement_text: str,
+    *,
+    directory_fd: int,
 ) -> Path:
     """Safely edit one cue and atomically normalize the staged track to SRT."""
-    import os
-    import tempfile
-
     source = Path(path)
-    if source.is_symlink() or not source.is_file() or source.suffix.lower() not in (".srt", ".vtt"):
+    if source.suffix.lower() not in (".srt", ".vtt"):
         raise ValueError("Die zu bearbeitende Datei muss eine reguläre SRT- oder VTT-Datei sein.")
+    source_fd = os.open(source.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd)
+    try:
+        if not __import__("stat").S_ISREG(os.fstat(source_fd).st_mode):
+            raise ValueError("Die zu bearbeitende Datei muss eine reguläre SRT- oder VTT-Datei sein.")
+        with os.fdopen(source_fd, "rb", closefd=False) as handle:
+            source_bytes = handle.read(MAX_SRT_BYTES + 1)
+    finally:
+        os.close(source_fd)
     if type(cue_number) is not int or cue_number < 1:
         raise ValueError("Die Untertitelnummer muss mindestens 1 sein.")
     if not isinstance(replacement_text, str) or not replacement_text.strip() or len(replacement_text) > MAX_CUE_CHARS:
         raise ValueError("Der korrigierte Text muss 1 bis 500 Zeichen enthalten.")
-    cues = parse_subtitles(source.read_bytes(), format=source.suffix.lower().lstrip("."))
+    cues = parse_subtitles(source_bytes, format=source.suffix.lower().lstrip("."))
     if cue_number > len(cues):
         raise ValueError(f"Es gibt nur {len(cues)} Untertitel in dieser Sprachfassung.")
     start_ms = _timestamp_ms(start_time.replace(".", ","))
@@ -232,21 +243,27 @@ def _edit_subtitle_cue_locked(
     # Re-parse before touching the original; this rejects overlaps and unsafe text.
     parse_srt(normalized)
     target = source.with_suffix(".srt")
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{source.stem}.", suffix=".tmp", dir=str(source.parent)
+    temporary_name = f".{source.stem}.{uuid.uuid4().hex}.tmp"
+    descriptor = os.open(
+        temporary_name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=directory_fd,
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(normalized)
             handle.flush()
             os.fsync(handle.fileno())
-        durable_replace(temporary_name, target)
-        if target != source:
-            source.unlink(missing_ok=True)
-            fsync_directory(target.parent)
+        durable_replace(
+            Path(temporary_name), Path(target.name), directory_fd=directory_fd
+        )
+        if target.name != source.name:
+            os.unlink(source.name, dir_fd=directory_fd)
+            fsync_directory(target.parent) if False else os.fsync(directory_fd)
     except BaseException:
         try:
-            os.unlink(temporary_name)
+            os.unlink(temporary_name, dir_fd=directory_fd)
         except OSError:
             pass
         raise
