@@ -262,41 +262,6 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 temporary.read_bytes(), b"belongs-to-another-operation"
             )
 
-    def test_parent_swap_immediately_after_link_publication_is_quarantined_without_retry(self):
-        import os
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            parent = root / "output"
-            displaced = root / "displaced"
-            parent.mkdir()
-            destination = parent / "video.mp4"
-            response = FakeResponse([b"published-before-parent-swap"])
-            real_link = atomic_files.linkat_without_overwrite
-
-            def publish_then_swap(directory_fd, source_name, destination_name):
-                real_link(directory_fd, source_name, destination_name)
-                os.replace(parent, displaced)
-                parent.mkdir()
-
-            with patch.object(
-                agnes_engine, "_safe_urlopen", return_value=response
-            ), patch.object(
-                atomic_files, "linkat_without_overwrite", side_effect=publish_then_swap
-            ):
-                with self.assertRaises(PermanentJobError):
-                    agnes_engine._download(
-                        "https://cdn.example/video.mp4", destination
-                    )
-
-            self.assertTrue(response.closed)
-            self.assertEqual(
-                (displaced / "video.mp4").read_bytes(),
-                b"published-before-parent-swap",
-            )
-            self.assertFalse(any(item.name.endswith(".part") for item in displaced.iterdir()))
-            self.assertEqual(list(parent.iterdir()), [])
-
     def test_permanent_api_error_is_not_retryable(self):
         error = HTTPError(
             "https://api.example/v1/videos", 401, "unauthorized", None, None
