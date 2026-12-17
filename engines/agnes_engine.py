@@ -373,13 +373,13 @@ def _validate_public_https_url(url: str, description: str) -> None:
     try:
         parsed = urlsplit(url)
         hostname = parsed.hostname
-        # Accessing .port validates malformed syntax; port zero is not a
-        # usable HTTPS destination and must not silently become the default.
+        # Accessing .port validates malformed syntax.
         parsed_port = parsed.port
-        if parsed_port == 0:
-            raise ValueError("HTTPS-Port 0 ist ungültig.")
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Ungültige {description}.") from exc
+
+    if parsed_port == 0:
+        raise ValueError("HTTPS-Port 0 ist ungültig.")
 
     if (
         parsed.scheme.lower() != "https"
