@@ -399,16 +399,18 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             before_start = await self._measure_band(output, 660, 0.1, 0.3)
             fade_in = await self._measure_band(output, 660, 0.55, 0.65)
             first_loop_tail = await self._measure_band(output, 660, 1.15, 1.25)
-            second_loop_head = await self._measure_band(output, 660, 1.35, 1.45)
-            second_loop_tail = await self._measure_band(output, 660, 1.95, 2.05)
-            active = await self._measure_band(output, 660, 2.2, 2.3)
+            second_loop_prefix = await self._measure_band(output, 660, 1.35, 1.45)
+            second_loop_tone = await self._measure_band(output, 660, 1.55, 1.65)
+            second_loop_tail = await self._measure_band(output, 660, 2.15, 2.25)
+            active = await self._measure_band(output, 660, 2.6, 2.7)
             fade_out = await self._measure_band(output, 660, 3.2, 3.3)
             after_end = await self._measure_band(output, 660, 3.6, 3.8)
 
             self.assertLess(before_start, -70.0, "music must respect the timeline offset")
             self.assertLess(first_loop_tail, -70.0, "the next loop must restart at the source beginning")
-            self.assertGreater(second_loop_head, -35.0, "the second loop must resume after its source silence")
-            self.assertLess(second_loop_tail, -70.0, "loop boundaries must preserve the source's silent prefix")
+            self.assertLess(second_loop_prefix, -70.0, "the second loop must restart with the source's silent prefix")
+            self.assertGreater(second_loop_tone, -35.0, "the second loop must resume after its source silence")
+            self.assertLess(second_loop_tail, -70.0, "the second loop must preserve the source's silent tail")
             self.assertGreater(
                 fade_in, -50.0,
                 "source_start_seconds must skip the initial 0.2s of source silence",
