@@ -262,7 +262,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 temporary.read_bytes(), b"belongs-to-another-operation"
             )
 
-    def test_parent_swap_immediately_after_link_publication_does_not_report_failure(self):
+    def test_parent_swap_immediately_after_link_publication_is_quarantined_without_retry(self):
         import os
 
         with tempfile.TemporaryDirectory() as directory:
@@ -284,9 +284,10 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             ), patch.object(
                 atomic_files, "linkat_without_overwrite", side_effect=publish_then_swap
             ):
-                agnes_engine._download(
-                    "https://cdn.example/video.mp4", destination
-                )
+                with self.assertRaises(PermanentJobError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
 
             self.assertTrue(response.closed)
             self.assertEqual(
