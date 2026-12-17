@@ -124,12 +124,12 @@ class RenameExchangePrimitiveTests(unittest.TestCase):
             source, destination = root / ".publish.part", root / "video.mp4"
             source.write_bytes(b"new")
             destination.write_bytes(b"original")
-            expected = atomic_files.capture_destination_identity(destination)
+            expected = atomic_files.capture_entry_identity(destination)
             destination.unlink()
             destination.write_bytes(b"concurrent-writer")
-            concurrent_identity = atomic_files.capture_destination_identity(destination)
+            concurrent_identity = atomic_files.capture_entry_identity(destination)
             self._exchange_or_skip(source, destination)
-            displaced_identity = atomic_files.capture_destination_identity(source)
+            displaced_identity = atomic_files.capture_entry_identity(source)
             self.assertNotEqual(displaced_identity, expected)
             self.assertEqual(displaced_identity, concurrent_identity)
             # Do not discard the displaced target. In a quiescent directory,
@@ -146,15 +146,15 @@ class RenameExchangePrimitiveTests(unittest.TestCase):
             source.write_bytes(b"new")
             target.write_bytes(b"protected")
             destination.write_bytes(b"original")
-            expected = atomic_files.capture_destination_identity(destination)
+            expected = atomic_files.capture_entry_identity(destination)
             destination.unlink()
             destination.symlink_to(target)
+            symlink_identity = atomic_files.capture_entry_identity(destination)
+            self.assertNotEqual(symlink_identity, expected)
             self._exchange_or_skip(source, destination)
             self.assertEqual(destination.read_bytes(), b"new")
             self.assertTrue(source.is_symlink())
-            self.assertNotEqual(
-                atomic_files.capture_destination_identity(source), expected
-            )
+            self.assertEqual(atomic_files.capture_entry_identity(source), symlink_identity)
             # Rollback in this controlled test restores the symlink entry,
             # not its target. This does not claim rollback is race-free.
             self._exchange_or_skip(source, destination)
@@ -447,7 +447,15 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
                 atomic_files, "fsync_directory",
                 side_effect=OSError(errno.EIO, "simulated post-exchange fsync failure"),
             ):
-                durable = atomic_files.durable_exchange(source, destination)
+                try:
+                    durable = atomic_files.durable_exchange(source, destination)
+                except OSError as exc:
+                    if exc.errno in {
+                        errno.ENOSYS, errno.EINVAL, getattr(errno, "EOPNOTSUPP", -1),
+                        getattr(errno, "ENOTSUP", -1), errno.EPERM,
+                    }:
+                        self.skipTest(f"renameat2 exchange unavailable: {exc}")
+                    raise
             self.assertFalse(durable)
             self.assertEqual(destination.read_bytes(), b"new")
             self.assertEqual(source.read_bytes(), b"old")
