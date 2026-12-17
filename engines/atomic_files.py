@@ -207,11 +207,19 @@ def destination_writer_lease(
     destination_path = Path(destination)
     if not hasattr(os, "O_NOFOLLOW"):
         raise OSError(errno.ENOTSUP, "No-follow writer leases are unavailable")
-    lock_path = _writer_lease_path(destination_path)
-    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
-    descriptor = os.open(lock_path, flags, 0o600)
+    parent = Path(destination_path.parent.resolve())
+    lock_path = parent / f".{destination_path.name}.avm-writer.lock"
+    if not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")):
+        raise OSError(errno.ENOTSUP, "No-follow directory-relative writer leases are unavailable")
+    directory_fd = os.open(
+        parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    descriptor = None
     acquired = False
     try:
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        descriptor = os.open(lock_path.name, flags, 0o600, dir_fd=directory_fd)
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise OSError(errno.EINVAL, "Writer lease must be a regular file")
@@ -222,19 +230,33 @@ def destination_writer_lease(
         if stat.S_IMODE(metadata.st_mode) & 0o077:
             raise OSError(errno.EPERM, "Writer lease permissions are too broad")
         operation = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
-        try:
-            fcntl.flock(descriptor, operation)
-        except BlockingIOError:
-            raise
+        fcntl.flock(descriptor, operation)
         acquired = True
+        # A pathname exchange between open() and flock() must not split the
+        # lease: verify that the directory entry still names the locked inode.
+        current = os.stat(
+            lock_path.name, dir_fd=directory_fd, follow_symlinks=False
+        )
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(current.st_mode)
+            or (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino)
+        ):
+            raise OSError(
+                getattr(errno, "ESTALE", errno.EIO),
+                "Writer lease path changed while acquiring the lock",
+                str(lock_path),
+            )
         yield lock_path
     finally:
-        if acquired:
+        if acquired and descriptor is not None:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
             except OSError:
                 logger.warning("Could not explicitly unlock writer lease %s", lock_path, exc_info=True)
-        os.close(descriptor)
+        if descriptor is not None:
+            os.close(descriptor)
+        os.close(directory_fd)
 
 
 def recover_publish_temporary_files(
@@ -266,50 +288,74 @@ def recover_publish_temporary_files(
     destination_path = Path(destination)
     destination_path = destination_path.parent.resolve() / destination_path.name
     removed: list[Path] = []
+    failure: OSError | None = None
     try:
         lease = destination_writer_lease(destination_path, blocking=False)
         with lease:
-            for candidate in find_publish_temporary_files(destination_path):
-                descriptor = None
-                try:
-                    descriptor = os.open(
-                        candidate,
-                        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
-                    )
-                    opened = os.fstat(descriptor)
-                    if not stat.S_ISREG(opened.st_mode):
+            parent = destination_path.parent.resolve()
+            directory_fd = os.open(
+                parent,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                | getattr(os, "O_CLOEXEC", 0),
+            )
+            try:
+                for candidate in find_publish_temporary_files(destination_path):
+                    descriptor = None
+                    try:
+                        descriptor = os.open(
+                            candidate.name,
+                            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                            dir_fd=directory_fd,
+                        )
+                        opened = os.fstat(descriptor)
+                        if not stat.S_ISREG(opened.st_mode):
+                            continue
+                        identity = (
+                            opened.st_dev,
+                            opened.st_ino,
+                            getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
+                            opened.st_size,
+                        )
+                        age = current_time - opened.st_mtime
+                        if age < grace_period:
+                            continue
+                        current = os.stat(
+                            candidate.name, dir_fd=directory_fd, follow_symlinks=False
+                        )
+                        current_identity = (
+                            current.st_dev,
+                            current.st_ino,
+                            getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
+                            current.st_size,
+                        )
+                        if not stat.S_ISREG(current.st_mode) or current_identity != identity:
+                            continue
+                        os.unlink(candidate.name, dir_fd=directory_fd)
+                        removed.append(candidate)
+                    except FileNotFoundError:
                         continue
-                    identity = (
-                        opened.st_dev,
-                        opened.st_ino,
-                        getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
-                        opened.st_size,
-                    )
-                    age = current_time - opened.st_mtime
-                    if age < min_age_seconds:
-                        continue
-                    current = os.lstat(candidate)
-                    current_identity = (
-                        current.st_dev,
-                        current.st_ino,
-                        getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
-                        current.st_size,
-                    )
-                    if not stat.S_ISREG(current.st_mode) or current_identity != identity:
-                        continue
-                    os.unlink(candidate)
-                    removed.append(candidate)
-                except FileNotFoundError:
-                    continue
-                finally:
-                    if descriptor is not None:
-                        os.close(descriptor)
-            if removed:
-                if not fsync_directory(destination_path.parent):
-                    logger.warning(
-                        "Temporary-file recovery removed files but directory fsync is unsupported: %s",
-                        destination_path.parent,
-                    )
+                    except OSError as exc:
+                        failure = exc
+                        break
+                    finally:
+                        if descriptor is not None:
+                            os.close(descriptor)
+                if removed:
+                    try:
+                        if not fsync_directory(parent):
+                            raise OSError(
+                                getattr(errno, "ENOTSUP", errno.EIO),
+                                "Directory fsync is unsupported after orphan cleanup",
+                                str(parent),
+                            )
+                    except OSError as sync_error:
+                        if failure is not None:
+                            raise sync_error from failure
+                        raise
+                if failure is not None:
+                    raise failure
+            finally:
+                os.close(directory_fd)
     except BlockingIOError:
         logger.info("Skipping temporary-file recovery; destination is currently leased: %s", destination_path)
     return tuple(removed)

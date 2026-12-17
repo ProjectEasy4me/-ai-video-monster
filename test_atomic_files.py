@@ -665,6 +665,195 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 atomic_files._writer_lease_path(through_alias),
             )
 
+    def test_writer_lease_detects_lock_path_exchange_after_open(self):
+        import errno
+        destination = Path(tempfile.mkdtemp()) / "video.mp4"
+        lock_path = atomic_files._writer_lease_path(destination)
+        displaced = lock_path.with_name(lock_path.name + ".displaced")
+        real_flock = atomic_files.fcntl.flock
+        exchanged = {"done": False}
+
+        def exchange_before_lock(descriptor, operation):
+            if operation & atomic_files.fcntl.LOCK_EX and not exchanged["done"]:
+                os.replace(lock_path, displaced)
+                lock_path.write_bytes(b"replacement-lock")
+                os.chmod(lock_path, 0o600)
+                exchanged["done"] = True
+            return real_flock(descriptor, operation)
+
+        try:
+            with patch.object(atomic_files.fcntl, "flock", side_effect=exchange_before_lock):
+                with self.assertRaises(OSError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        self.fail("exchanged lock path must not be accepted")
+            self.assertEqual(caught.exception.errno, getattr(errno, "ESTALE", errno.EIO))
+            self.assertTrue(displaced.exists())
+            self.assertTrue(lock_path.exists())
+        finally:
+            import shutil
+            shutil.rmtree(destination.parent)
+
+    def test_writer_lease_rejects_lock_path_symlink_exchange(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            target = root / "target"
+            target.write_bytes(b"protected")
+            lock_path = atomic_files._writer_lease_path(destination)
+            real_flock = atomic_files.fcntl.flock
+
+            def exchange_for_symlink(descriptor, operation):
+                if operation & atomic_files.fcntl.LOCK_EX and not lock_path.is_symlink():
+                    lock_path.unlink()
+                    lock_path.symlink_to(target)
+                return real_flock(descriptor, operation)
+
+            with patch.object(atomic_files.fcntl, "flock", side_effect=exchange_for_symlink):
+                with self.assertRaises(OSError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        self.fail("symlink replacement must not be accepted")
+            self.assertEqual(caught.exception.errno, getattr(errno, "ESTALE", errno.EIO))
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_writer_lease_enforces_private_permissions(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            lock_path = atomic_files._writer_lease_path(destination)
+            lock_path.write_bytes(b"")
+            os.chmod(lock_path, 0o640)
+            with self.assertRaises(OSError) as caught:
+                with atomic_files.destination_writer_lease(destination):
+                    self.fail("group-readable lease must be rejected")
+            self.assertEqual(caught.exception.errno, errno.EPERM)
+
+    def test_recovery_attempts_directory_fsync_after_partial_unlink_failure(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            first = self._candidate(root, destination)
+            second = self._candidate(root, destination, "abcdefabcdefabcdefabcdefabcdefab")
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            now = max(first.stat().st_mtime, second.stat().st_mtime) + 3600
+            real_unlink = os.unlink
+            calls = {"count": 0}
+
+            def unlink_then_fail(path, *args, **kwargs):
+                calls["count"] += 1
+                if calls["count"] == 1:
+                    return real_unlink(path, *args, **kwargs)
+                raise PermissionError(errno.EACCES, "simulated unlink denial", path)
+
+            with patch.object(atomic_files.os, "unlink", side_effect=unlink_then_fail), patch.object(
+                atomic_files, "fsync_directory", return_value=True
+            ) as sync:
+                with self.assertRaises(PermissionError):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertEqual(calls["count"], 2)
+            sync.assert_called_once_with(root)
+            self.assertEqual(sum(path.exists() for path in (first, second)), 1)
+
+    def test_recovery_propagates_unlink_error_without_claiming_cleanup(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with patch.object(
+                atomic_files.os, "unlink",
+                side_effect=PermissionError(errno.EACCES, "unlink denied"),
+            ), patch.object(atomic_files, "fsync_directory") as sync:
+                with self.assertRaises(PermissionError):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            sync.assert_not_called()
+            self.assertTrue(candidate.exists())
+
+    def test_recovery_fsync_io_error_is_propagated_after_unlink(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with patch.object(
+                atomic_files, "fsync_directory",
+                side_effect=OSError(errno.EIO, "simulated directory fsync I/O error"),
+            ):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertEqual(caught.exception.errno, errno.EIO)
+            self.assertFalse(candidate.exists())
+
+    def test_recovery_fails_closed_when_directory_fsync_is_unsupported(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with patch.object(atomic_files, "fsync_directory", return_value=False):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertIn(caught.exception.errno, {
+                getattr(errno, "ENOTSUP", errno.EIO),
+                getattr(errno, "EOPNOTSUPP", errno.EIO),
+                errno.EIO,
+            })
+            self.assertFalse(candidate.exists())
+
+    def test_recovery_process_crash_after_unlink_releases_lease_and_is_idempotent(self):
+        import subprocess
+        import sys
+        import textwrap
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            child = textwrap.dedent("""
+                import os, sys
+                from pathlib import Path
+                from engines import atomic_files
+                destination = Path(sys.argv[1])
+                real_unlink = os.unlink
+                def unlink_then_crash(path, *args, **kwargs):
+                    real_unlink(path, *args, **kwargs)
+                    os._exit(83)
+                atomic_files.os.unlink = unlink_then_crash
+                atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=0
+                )
+            """)
+            process = subprocess.run(
+                [sys.executable, "-c", child, str(destination)],
+                cwd=os.getcwd(), capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(process.returncode, 83, process.stderr)
+            self.assertFalse(candidate.exists())
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+            self.assertEqual(
+                atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=0
+                ),
+                (),
+            )
+
     def test_writer_lease_excludes_second_process_descriptor(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"

@@ -644,7 +644,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             open_url.assert_called_once()
             self.assertFalse(destination.exists())
             self.assertEqual(
-                [path.name for path in Path(directory).iterdir()],
+                [path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"],
                 [".video.mp4.avm-writer.lock"],
             )
 
@@ -1099,7 +1099,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"new-video")
             self.assertEqual(
                 sorted(
-                    path.name for path in Path(directory).iterdir()
+                    path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"
                     if path.name != ".video.mp4.avm-writer.lock"
                 ),
                 ["video.mp4"],
@@ -1150,6 +1150,85 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     )
                 self.assertTrue(response.closed)
                 self.assertEqual(destination.read_bytes(), b"video-payload")
+
+
+class AgnesParallelDownloadLeaseTests(unittest.TestCase):
+    def test_same_destination_downloads_are_serialized(self):
+        import threading
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            entered = []
+            active = {"count": 0, "maximum": 0}
+            errors = []
+            guard = threading.Lock()
+            both_started = threading.Barrier(3)
+
+            def fake_download(_url, output):
+                with guard:
+                    active["count"] += 1
+                    active["maximum"] = max(active["maximum"], active["count"])
+                    entered.append(output)
+                time.sleep(0.08)
+                with guard:
+                    active["count"] -= 1
+
+            def worker():
+                try:
+                    both_started.wait()
+                    agnes_engine._download("https://cdn.example/video.mp4", destination)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            with patch.object(
+                atomic_files, "recover_publish_temporary_files", return_value=()
+            ), patch.object(agnes_engine, "_download_with_lease", side_effect=fake_download):
+                threads = [threading.Thread(target=worker) for _ in range(2)]
+                for thread in threads:
+                    thread.start()
+                both_started.wait()
+                for thread in threads:
+                    thread.join(timeout=5)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(len(entered), 2)
+            self.assertEqual(active["maximum"], 1)
+
+    def test_different_destination_downloads_can_run_concurrently(self):
+        import threading
+        with tempfile.TemporaryDirectory() as directory:
+            destinations = [
+                Path(directory) / "first.mp4",
+                Path(directory) / "second.mp4",
+            ]
+            both_inside = threading.Barrier(2)
+            completed = []
+            errors = []
+
+            def fake_download(_url, output):
+                both_inside.wait(timeout=3)
+                completed.append(output)
+
+            def worker(destination):
+                try:
+                    agnes_engine._download("https://cdn.example/video.mp4", destination)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            with patch.object(
+                atomic_files, "recover_publish_temporary_files", return_value=()
+            ), patch.object(agnes_engine, "_download_with_lease", side_effect=fake_download):
+                threads = [
+                    threading.Thread(target=worker, args=(destination,))
+                    for destination in destinations
+                ]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=5)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(set(completed), set(destinations))
 
 
 class AgnesWriterLeaseIntegrationTests(unittest.TestCase):
@@ -1285,7 +1364,7 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
             )
             self.assertEqual(
                 sorted(
-                    path.name for path in Path(directory).iterdir()
+                    path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"
                     if path.name != ".video.mp4.avm-writer.lock"
                 ),
                 ["video.mp4"],
@@ -1309,7 +1388,7 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
             self.assertEqual(response.chunks, [b"must-not-be-read"])
             self.assertFalse(destination.exists())
             self.assertEqual(
-                [path.name for path in Path(directory).iterdir()],
+                [path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"],
                 [".video.mp4.avm-writer.lock"],
             )
 
@@ -1336,7 +1415,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
                     destination.read_bytes(), b"previous-valid-video"
                 )
                 self.assertEqual(
-                    [path.name for path in Path(directory).iterdir()],
+                    [path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"],
                     ["video.mp4"],
                 )
             finally:
@@ -1366,7 +1445,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"other-job-video")
             self.assertEqual(
                 sorted(
-                    path.name for path in root.iterdir()
+                    path.name for path in root.iterdir() if path.name != f".{destination.name}.avm-writer.lock"
                     if path.name != ".video.mp4.avm-writer.lock"
                 ),
                 ["video.mp4"],
@@ -1399,7 +1478,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"other-job-video")
             self.assertEqual(
                 sorted(
-                    path.name for path in root.iterdir()
+                    path.name for path in root.iterdir() if path.name != f".{destination.name}.avm-writer.lock"
                     if path.name != ".video.mp4.avm-writer.lock"
                 ),
                 ["other-job.mp4", "video.mp4"],
@@ -1433,7 +1512,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"other-job-video")
             self.assertEqual(
                 sorted(
-                    path.name for path in root.iterdir()
+                    path.name for path in root.iterdir() if path.name != f".{destination.name}.avm-writer.lock"
                     if path.name != ".video.mp4.avm-writer.lock"
                 ),
                 ["other-job.mp4", "video.mp4"],
@@ -1464,7 +1543,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
                 destination.read_bytes(), b"previous-valid-video"
             )
             self.assertEqual(
-                [path.name for path in Path(directory).iterdir()],
+                [path.name for path in Path(directory).iterdir() if path.name != f".{destination.name}.avm-writer.lock"],
                 ["video.mp4"],
             )
 
