@@ -1874,6 +1874,48 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
 
+    def test_process_crash_after_link_publication_recovers_young_alias(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            temporary = root / f".video.mp4.{'a' * 32}.part"
+            child = """
+import os
+import sys
+from pathlib import Path
+from engines import agnes_engine, atomic_files
+destination = Path(sys.argv[1])
+temporary = Path(sys.argv[2])
+with atomic_files.destination_writer_lease(destination):
+    temporary.write_bytes(b"published-before-crash")
+    agnes_engine._link_without_overwrite(temporary, destination)
+    os._exit(87)
+"""
+            process = subprocess.run(
+                [sys.executable, "-c", child, str(destination), str(temporary)],
+                cwd=Path(__file__).resolve().parent,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(process.returncode, 87, process.stderr)
+            self.assertTrue(destination.is_file())
+            self.assertTrue(temporary.is_file())
+            self.assertEqual(destination.stat().st_ino, temporary.stat().st_ino)
+
+            # A just-published hardlink alias is recognizable by inode and
+            # removable immediately; no 24-hour orphan delay is necessary.
+            removed = atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=24 * 60 * 60
+            )
+            self.assertEqual(removed, (temporary,))
+            self.assertTrue(destination.is_file())
+            self.assertEqual(destination.read_bytes(), b"published-before-crash")
+            self.assertFalse(temporary.exists())
+
     def test_persistent_temp_unlink_and_directory_fsync_failures_leave_recoverable_orphan(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
