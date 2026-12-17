@@ -370,15 +370,21 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             waiter_script = (
                 "import sys\n"
                 "from pathlib import Path\n"
-                "from engines.atomic_files import destination_writer_lease\n"
+                "import engines.atomic_files as atomic_files\n"
+                "real_flock = atomic_files.fcntl.flock\n"
+                "def announce_wait(fd, operation):\n"
+                "    if operation & atomic_files.fcntl.LOCK_EX and not operation & atomic_files.fcntl.LOCK_NB:\n"
+                "        print('QUEUED', flush=True)\n"
+                "    return real_flock(fd, operation)\n"
+                "atomic_files.fcntl.flock = announce_wait\n"
                 "path = Path(sys.argv[1])\n"
                 "print('WAITING', flush=True)\n"
                 "try:\n"
-                "    with destination_writer_lease(path, blocking=False):\n"
+                "    with atomic_files.destination_writer_lease(path, blocking=False):\n"
                 "        raise SystemExit('unexpectedly acquired held lease')\n"
                 "except BlockingIOError:\n"
                 "    print('BLOCKED', flush=True)\n"
-                "with destination_writer_lease(path, blocking=True):\n"
+                "with atomic_files.destination_writer_lease(path, blocking=True):\n"
                 "    print('ACQUIRED', flush=True)\n"
             )
             holder = subprocess.Popen(
@@ -421,6 +427,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     waiters.append(waiter)
                     self.assertEqual(read_line_with_timeout(waiter), "WAITING")
                     self.assertEqual(read_line_with_timeout(waiter), "BLOCKED")
+                    self.assertEqual(read_line_with_timeout(waiter), "QUEUED")
                 holder.send_signal(signal.SIGKILL)
                 self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
                 for waiter in waiters:
