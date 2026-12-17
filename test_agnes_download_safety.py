@@ -1911,6 +1911,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
 
     def test_linkat_fallback_retries_eintr_on_bionic_style_libc(self):
         import ctypes
+        import errno
         import os
         from types import SimpleNamespace
 
@@ -1941,6 +1942,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
 
     def test_linkat_permission_denial_uses_renameat2_noreplace(self):
         import ctypes
+        import errno
         import os
         from types import SimpleNamespace
 
