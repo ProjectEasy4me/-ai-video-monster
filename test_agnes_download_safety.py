@@ -1284,7 +1284,10 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
                 destination.read_bytes(), b"previous-complete-video"
             )
             self.assertEqual(
-                [path.name for path in Path(directory).iterdir()],
+                sorted(
+                    path.name for path in Path(directory).iterdir()
+                    if path.name != ".video.mp4.avm-writer.lock"
+                ),
                 ["video.mp4"],
             )
 
@@ -1305,7 +1308,10 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
             self.assertTrue(response.closed)
             self.assertEqual(response.chunks, [b"must-not-be-read"])
             self.assertFalse(destination.exists())
-            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertEqual(
+                [path.name for path in Path(directory).iterdir()],
+                [".video.mp4.avm-writer.lock"],
+            )
 
 
 
@@ -1426,7 +1432,10 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertTrue(destination.is_symlink())
             self.assertEqual(target.read_bytes(), b"other-job-video")
             self.assertEqual(
-                sorted(path.name for path in root.iterdir()),
+                sorted(
+                    path.name for path in root.iterdir()
+                    if path.name != ".video.mp4.avm-writer.lock"
+                ),
                 ["other-job.mp4", "video.mp4"],
             )
 
