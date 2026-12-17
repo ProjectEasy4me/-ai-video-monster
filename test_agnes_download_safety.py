@@ -452,8 +452,8 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         ),)
         handler = agnes_engine._PinnedHTTPSHandler()
         requests = (
-            Request("https://cdn-one.example/start"),
-            Request("https://cdn-two.example/redirected"),
+            Request("https://cdn.example/start"),
+            Request("https://cdn.example/redirected"),
         )
         connections = []
 
@@ -476,7 +476,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
 
         self.assertEqual(
             [call.args for call in resolve.call_args_list],
-            [("cdn-one.example", 443), ("cdn-two.example", 443)],
+            [("cdn.example", 443), ("cdn.example", 443)],
         )
         self.assertEqual(connections[0]._pinned_addresses, first_pin)
         self.assertEqual(connections[1]._pinned_addresses, second_pin)
@@ -580,6 +580,12 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records):
             with self.assertRaisesRegex(ValueError, "ungültige IP-Adresse"):
                 agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+
+    def test_pinned_https_handler_keeps_certificate_and_hostname_verification_enabled(self):
+        handler = agnes_engine._PinnedHTTPSHandler()
+        self.assertTrue(handler._context.check_hostname)
+        self.assertEqual(handler._context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(handler._check_hostname)
 
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
