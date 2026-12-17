@@ -21,11 +21,11 @@ def _run_parallel_agnes_download(destination, event_log):
 
     def fake_download_body(url, output_path):
         with open(event_log, "a", encoding="utf-8") as stream:
-            stream.write("start\\n")
+            stream.write("start\n")
             stream.flush()
         time.sleep(0.2)
         with open(event_log, "a", encoding="utf-8") as stream:
-            stream.write("end\\n")
+            stream.write("end\n")
             stream.flush()
         return str(output_path)
 
