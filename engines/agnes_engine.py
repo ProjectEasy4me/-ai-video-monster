@@ -644,16 +644,15 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                 )
         try:
             atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
-        except OSError:
-            # Publication is already committed to the pinned directory inode.
-            # Report the detached pathname as a warning, not a failed download
-            # that could trigger an unsafe duplicate retry.
-            logger.warning(
-                "Agnes video was published, but its parent pathname no longer "
-                "resolves to the pinned directory: %s",
-                destination,
-                exc_info=True,
-            )
+        except OSError as exc:
+            # Publication is already committed to the pinned directory inode,
+            # but the requested pathname now resolves elsewhere. Do not report
+            # success for an output the caller cannot reach, and do not retry
+            # an already-published provider result automatically.
+            raise PermanentJobError(
+                "Agnes-Video wurde veröffentlicht, aber das Ausgabeverzeichnis "
+                "wurde während des Vorgangs ausgetauscht; kein automatischer Neuversuch."
+            ) from exc
 
     except BaseException:
         if temporary_created:
