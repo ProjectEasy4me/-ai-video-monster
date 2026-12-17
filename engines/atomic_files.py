@@ -134,7 +134,11 @@ def rename_exchange(
 
 
 def capture_entry_identity(path: str | os.PathLike[str]) -> tuple[int, int, int, int, int] | None:
-    """Fingerprint a directory entry without following symlinks."""
+    """Fingerprint a directory entry without following symlinks.
+
+    mtime (not ctime) is used because a rename/exchange may update inode ctime;
+    mtime, size, mode, device and inode remain useful recovery discriminators.
+    """
     try:
         metadata = os.lstat(path)
     except FileNotFoundError:
@@ -143,7 +147,7 @@ def capture_entry_identity(path: str | os.PathLike[str]) -> tuple[int, int, int,
         metadata.st_dev,
         metadata.st_ino,
         metadata.st_mode,
-        getattr(metadata, "st_ctime_ns", int(metadata.st_ctime * 1_000_000_000)),
+        getattr(metadata, "st_mtime_ns", int(metadata.st_mtime * 1_000_000_000)),
         metadata.st_size,
     )
 

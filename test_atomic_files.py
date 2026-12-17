@@ -324,6 +324,56 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), before)
             self.assertEqual(source.read_bytes(), b"new")
 
+    def test_recovery_inspector_detects_competing_writer_after_exchange(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            source_id = atomic_files.capture_entry_identity(source)
+            destination_id = atomic_files.capture_entry_identity(destination)
+            self._exchange_or_skip(source, destination)
+            displaced = source.read_bytes()
+            source.unlink()
+            source.write_bytes(b"third-party-rollback-racer")
+            state = atomic_files.inspect_exchange_state(
+                source, destination,
+                expected_source_identity=source_id,
+                expected_destination_identity=destination_id,
+            )
+            self.assertEqual(state, "ambiguous")
+            self.assertEqual(source.read_bytes(), b"third-party-rollback-racer")
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertNotEqual(displaced, source.read_bytes())
+
+    def test_durable_exchange_file_fsync_failure_prevents_exchange(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            with patch.object(
+                atomic_files, "fsync_file",
+                side_effect=OSError(errno.EIO, "simulated pre-exchange file fsync failure"),
+            ):
+                with self.assertRaises(OSError):
+                    atomic_files.durable_exchange(source, destination)
+            self.assertEqual(source.read_bytes(), b"new")
+            self.assertEqual(destination.read_bytes(), b"old")
+
+    def test_durable_exchange_unsupported_directory_fsync_reports_degraded_durability(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            with patch.object(atomic_files, "fsync_directory", return_value=False):
+                durable = atomic_files.durable_exchange(source, destination)
+            self.assertFalse(durable)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertEqual(source.read_bytes(), b"old")
+
     def test_recovery_inspector_tracks_symlink_entry_without_following_target(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
