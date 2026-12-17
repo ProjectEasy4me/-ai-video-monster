@@ -1,6 +1,7 @@
 """Independent durability and failure-injection tests for writer leases."""
 import errno
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -313,6 +314,64 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             # the child's flock automatically when its process exits.
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
+
+
+    def test_sigkill_releases_lease_for_parallel_waiter_and_preserves_lock_inode(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        if not hasattr(signal, "SIGKILL"):
+            self.skipTest("SIGKILL is unavailable on this platform")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            repository_root = Path(__file__).resolve().parents[1]
+            holder_script = (
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "from engines.atomic_files import destination_writer_lease\n"
+                "with destination_writer_lease(Path(sys.argv[1])):\n"
+                "    print('HELD', flush=True)\n"
+                "    while True: pass\n"
+            )
+            waiter_script = (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "from engines.atomic_files import destination_writer_lease\n"
+                "print('WAITING', flush=True)\n"
+                "with destination_writer_lease(Path(sys.argv[1]), blocking=True):\n"
+                "    print('ACQUIRED', flush=True)\n"
+            )
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_script, str(destination)],
+                cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True,
+            )
+            waiter = None
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "HELD")
+                lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+                self.assertTrue(lock_path.is_file())
+                original_inode = lock_path.stat().st_ino
+                waiter = subprocess.Popen(
+                    [sys.executable, "-c", waiter_script, str(destination)],
+                    cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True,
+                )
+                self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
+                holder.send_signal(signal.SIGKILL)
+                self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
+                waiter_stdout, waiter_stderr = waiter.communicate(timeout=15)
+                self.assertEqual(waiter.returncode, 0, waiter_stderr)
+                self.assertEqual(waiter_stdout.strip(), "ACQUIRED")
+                self.assertEqual(lock_path.stat().st_ino, original_inode)
+                with atomic_files.destination_writer_lease(destination, blocking=False):
+                    self.assertEqual(lock_path.stat().st_ino, original_inode)
+            finally:
+                if holder.poll() is None:
+                    holder.kill()
+                    holder.wait(timeout=5)
+                if waiter is not None and waiter.poll() is None:
+                    waiter.kill()
+                    waiter.wait(timeout=5)
 
 
 if __name__ == "__main__":
