@@ -394,7 +394,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                 "-ss", "2.8", "-i", str(output), "-t", "0.4",
                 "-af", "volumedetect", "-vn", "-f", "null", "-",
             )
-            peak = re.search(r"max_volume:\\s*(-?[0-9.]+) dB", late_audio)
+            peak = re.search(r"max_volume:\s*(-?[0-9.]+) dB", late_audio)
             self.assertIsNotNone(peak, late_audio)
             self.assertGreater(float(peak.group(1)), -35.0)
 
