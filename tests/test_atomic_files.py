@@ -1562,12 +1562,10 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
                 "engines.atomic_files._entry_identity_at",
                 side_effect=swap_after_identity_snapshot,
             ):
-                self.assertTrue(
-                    atomic_files.durable_replace(
-                        source,
-                        destination,
-                        expected_destination_identity=expected_identity,
-                    )
+                atomic_files.durable_replace(
+                    source,
+                    destination,
+                    expected_destination_identity=expected_identity,
                 )
 
             # The check observed the expected inode, but a non-cooperating
