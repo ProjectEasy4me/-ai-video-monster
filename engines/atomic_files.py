@@ -329,6 +329,32 @@ def destination_writer_lease(
             raise cleanup_error
 
 
+@contextlib.contextmanager
+def destination_writer_leases(
+    *destinations: str | os.PathLike[str],
+    blocking: bool = True,
+):
+    """Acquire multiple cooperative destination leases in canonical sorted order.
+
+    Multi-file transactions use this to avoid deadlocks and to keep both source
+    and destination names stable against other cooperating writers. The
+    directory descriptors are yielded in the same canonical order.
+    """
+    if not destinations:
+        raise ValueError("At least one writer-lease destination is required")
+    canonical = {
+        str(Path(destination).parent.resolve() / Path(destination).name)
+        for destination in destinations
+    }
+    ordered = sorted(canonical)
+    with contextlib.ExitStack() as stack:
+        directory_fds = tuple(
+            stack.enter_context(destination_writer_lease(path, blocking=blocking))
+            for path in ordered
+        )
+        yield directory_fds
+
+
 def recover_publish_temporary_files(
     destination: str | os.PathLike[str],
     *,
