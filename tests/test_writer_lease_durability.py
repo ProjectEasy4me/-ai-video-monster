@@ -309,6 +309,8 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-c", child, str(destination)],
                 cwd=Path(__file__).resolve().parents[1],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 check=False,
                 timeout=15,
             )
