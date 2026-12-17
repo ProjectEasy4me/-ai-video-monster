@@ -2252,8 +2252,6 @@ class VideoUnexpectedTransportFailureTests(unittest.IsolatedAsyncioTestCase):
                     await _run(["ffprobe", "-version"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class VideoPipeFailureReapingTests(unittest.IsolatedAsyncioTestCase):
@@ -2886,3 +2884,7 @@ class ProbeStreamTimebaseRequestTests(unittest.IsolatedAsyncioTestCase):
             with patch("engines.video_engine._run", new=AsyncMock(return_value=payload)):
                 metadata = await probe_video(source)
             self.assertEqual(metadata["streams"][0]["time_base"], "1/1000003")
+
+
+if __name__ == "__main__":
+    unittest.main()

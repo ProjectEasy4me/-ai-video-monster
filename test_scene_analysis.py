@@ -961,8 +961,6 @@ class TikTokRealFFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(list(root.glob("*.preview.ass")))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TrackingTimelinePreviewTests(unittest.IsolatedAsyncioTestCase):
@@ -1261,3 +1259,7 @@ class SceneSegmentRoundedTailRegressionTests(unittest.TestCase):
         segments = scene_analysis.build_scene_segments(10.0, [9.949])
         self.assertEqual(len(segments), 2)
         self.assertGreater(segments[-1]["duration_seconds"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

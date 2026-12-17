@@ -683,8 +683,6 @@ class StaleDeliveryRecoveryTests(unittest.TestCase):
                 self.assertEqual(current["delivery_status"], "sending")
                 self.assertEqual(current["delivery_worker_id"], self.lease_owner)
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -765,3 +763,7 @@ class DeliveryClaimTimestampLockContentionTests(unittest.TestCase):
         self.assertEqual(claimed["id"], job_id)
         self.assertEqual(claimed["delivery_heartbeat_at"], base_time + 200.0)
         self.assertEqual(claimed["updated_at"], base_time + 200.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

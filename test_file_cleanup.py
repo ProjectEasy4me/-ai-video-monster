@@ -284,8 +284,6 @@ class MultiProcessRetentionRaceTests(unittest.TestCase):
             self.assertEqual(sum(value for _, value in received), 1)
             self.assertFalse(candidate.exists())
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class StaleRenderArtifactCleanupTests(unittest.TestCase):
@@ -554,3 +552,7 @@ class ActiveRenderRetentionRaceTests(unittest.IsolatedAsyncioTestCase):
                 active.exists(),
                 "a maintenance instance must not delete an old artifact while another bot renders",
             )
+
+
+if __name__ == "__main__":
+    unittest.main()

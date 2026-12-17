@@ -285,8 +285,6 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Worker-Stopp", updated["error"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class WorkerHeartbeatDatabaseOutageTests(unittest.IsolatedAsyncioTestCase):
@@ -335,3 +333,7 @@ class WorkerHeartbeatDatabaseOutageTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(database.recover_stale_jobs(90), 1)
         self.assertEqual(database.get_job(job_id)["status"], "queued")
+
+
+if __name__ == "__main__":
+    unittest.main()

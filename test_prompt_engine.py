@@ -215,7 +215,7 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
-    def test_conflicting_output_resolutions_are_rejected(self):
+    def test_conflicting_output_resolutions_with_full_hd_alias_are_rejected(self):
         result = parse_prompt("Exportiere in 720p und Full HD 1080p")
         self.assertEqual(result["status"], "partial")
         self.assertIn(
@@ -1033,7 +1033,6 @@ class PromptEngineTests(unittest.TestCase):
                     "Video vollständig einpassen (ohne Beschnitt)",
                     result["recognized"],
                 )
-
     def test_conflicting_frame_rates_are_rejected(self):
         result = parse_prompt("Exportiere mit 24 FPS und danach mit 60 FPS")
         self.assertEqual(result["status"], "unsupported")
@@ -1041,7 +1040,6 @@ class PromptEngineTests(unittest.TestCase):
             "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
             result["unsupported"],
         )
-
     def test_repeated_identical_frame_rates_are_accepted(self):
         result = parse_prompt("Exportiere mit 30 FPS und 30 FPS")
         self.assertEqual(result["status"], "ready")

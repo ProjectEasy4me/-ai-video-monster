@@ -1040,8 +1040,6 @@ class SQLiteFilesystemFailureLifecycleTests(unittest.TestCase):
         self.assertTrue(connection.closed)
         self.assertIn("BEGIN IMMEDIATE", connection.executed)
 
-if __name__ == "__main__":
-    unittest.main()
 
 def _claim_after_barrier(db_path, worker_id, barrier, result_queue):
     database.DB_PATH = Path(db_path)
@@ -1975,3 +1973,6 @@ class MultiprocessWalWriterStressTests(unittest.TestCase):
                 results.join_thread()
                 database.DB_PATH = original_db_path
 
+
+if __name__ == "__main__":
+    unittest.main()

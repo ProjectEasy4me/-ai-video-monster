@@ -629,8 +629,6 @@ class DeliveryFFprobeProcessGroupTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(compressed.read_bytes(), b"compressed-video")
             compressed.unlink()
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -1338,3 +1336,7 @@ class TelegramDownloadPostReplaceFsyncFailureTests(unittest.IsolatedAsyncioTestC
             self.assertEqual(target.read_bytes(), b"previous-valid-file")
             self.assertEqual(list(Path(directory).glob("*.download")), [])
             self.assertEqual(list(Path(directory).glob(".*.download")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

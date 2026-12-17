@@ -614,8 +614,6 @@ class WhisperJSONNestingLimitRegressionTests(unittest.TestCase):
                     parse_whisper_cpp_full_json(payload, "en")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 
@@ -1320,3 +1318,7 @@ class WhisperVeryShortWordRegressionTests(unittest.TestCase):
             [(word.start_seconds, word.end_seconds) for word in result.words],
             [(0.1, 0.11), (0.12, 0.132), (0.14, 0.155)],
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

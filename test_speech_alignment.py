@@ -343,8 +343,6 @@ class TranscriptInputBoundTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AmbiguousRepeatedWordAlignmentTests(unittest.TestCase):
@@ -382,3 +380,7 @@ class AmbiguousRepeatedWordAlignmentTests(unittest.TestCase):
         ]
         aligned = align_transcript_words("wait please", spoken)
         self.assertEqual([word.text for word in aligned], ["please"])
+
+
+if __name__ == "__main__":
+    unittest.main()
