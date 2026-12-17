@@ -357,5 +357,47 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(float(peak.group(1)), -35.0)
 
 
+    async def test_looping_music_honors_source_and_timeline_offsets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "silent.mp4", root / "offset-loop.mp4"
+            music = root / "offset-music.wav"
+            await self._make_silent_video(source, 4)
+            await self._tone(music, 660, 0.8)
+            plan = {
+                "format": "9:16", "resolution": "720x1280", "fps": 30,
+                "target_duration_seconds": 4.0, "scene_count": 1,
+                "transition_seconds": 0.0,
+                "selections": [{
+                    "scene": 1, "source_start_seconds": 0.0,
+                    "source_end_seconds": 4.0, "duration_seconds": 4.0,
+                    "timeline_start_seconds": 0.0, "timeline_end_seconds": 4.0,
+                }],
+            }
+            result = await export_tiktok_video(
+                source, plan, output,
+                audio_layers=[{
+                    "path": str(music), "role": "music",
+                    "start_seconds": 0.5, "source_start_seconds": 0.2,
+                    "duration_seconds": 3.0, "gain_db": -3.0,
+                    "normalize": False, "loop": True,
+                }],
+            )
+            self.assertTrue(result["success"])
+            metadata = await probe_video(output)
+            audio = [stream for stream in metadata["streams"]
+                     if stream.get("codec_type") == "audio"]
+            self.assertEqual(len(audio), 1)
+            self.assertGreater(float(audio[0]["duration"]), 3.3)
+            late_audio = await self._run(
+                "ffmpeg", "-nostdin", "-hide_banner", "-nostats",
+                "-ss", "2.8", "-i", str(output), "-t", "0.4",
+                "-af", "volumedetect", "-vn", "-f", "null", "-",
+            )
+            peak = re.search(r"max_volume:\\s*(-?[0-9.]+) dB", late_audio)
+            self.assertIsNotNone(peak, late_audio)
+            self.assertGreater(float(peak.group(1)), -35.0)
+
+
 if __name__ == "__main__":
     unittest.main()
