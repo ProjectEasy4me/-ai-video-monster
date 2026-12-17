@@ -430,14 +430,16 @@ def recover_publish_temporary_files(
                                         dir_fd=directory_fd,
                                         follow_symlinks=False,
                                     )
-                                    if (
-                                        not stat.S_ISREG(current_published.st_mode)
-                                        or (current_published.st_dev, current_published.st_ino)
-                                        != (opened.st_dev, opened.st_ino)
-                                    ):
-                                        continue
-                                os.unlink(name, dir_fd=directory_fd)
-                                removed.append(candidate)
+                                    still_published = (
+                                        stat.S_ISREG(current_published.st_mode)
+                                        and (current_published.st_dev, current_published.st_ino)
+                                        == (opened.st_dev, opened.st_ino)
+                                    )
+                                else:
+                                    still_published = True
+                                if still_published:
+                                    os.unlink(name, dir_fd=directory_fd)
+                                    removed.append(candidate)
                 except FileNotFoundError:
                     pass
                 except OSError as exc:
