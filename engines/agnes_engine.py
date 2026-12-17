@@ -248,6 +248,11 @@ class _PinnedHTTPSHandler(HTTPSHandler):
 
 
 class _SafeRedirectHandler(HTTPRedirectHandler):
+    # Bound redirect work even when every hop is individually valid. urllib
+    # enforces these limits before following the next Location.
+    max_redirections = 5
+    max_repeats = 3
+
     def __init__(self, *, allow_cross_host: bool = True):
         super().__init__()
         self.allow_cross_host = allow_cross_host
