@@ -578,6 +578,10 @@ def _download_with_lease(url: str, destination: Path):
 def _download(url: str, destination: Path):
     """Serialize download and publication with recovery for this destination."""
     destination = Path(destination)
+    # Clean only crash leftovers older than the recovery grace period. Recovery
+    # takes the same cooperative lease as writers, then releases it before this
+    # download acquires the lease for its entire lifetime.
+    atomic_files.recover_publish_temporary_files(destination)
     with atomic_files.destination_writer_lease(destination):
         return _download_with_lease(url, destination)
 

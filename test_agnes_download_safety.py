@@ -1146,6 +1146,52 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                 self.assertEqual(destination.read_bytes(), b"video-payload")
 
 
+class AgnesWriterLeaseIntegrationTests(unittest.TestCase):
+    def test_download_runs_recovery_then_holds_exclusive_writer_lease(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            events = []
+
+            def fake_download(_url, output):
+                events.append("download")
+                with self.assertRaises(BlockingIOError):
+                    with atomic_files.destination_writer_lease(
+                        output, blocking=False
+                    ):
+                        self.fail("download did not hold its destination lease")
+
+            def fake_recovery(output):
+                events.append("recovery")
+                self.assertEqual(output, destination)
+                return ()
+
+            with patch.object(
+                atomic_files, "recover_publish_temporary_files",
+                side_effect=fake_recovery,
+            ) as recovery, patch.object(
+                agnes_engine, "_download_with_lease", side_effect=fake_download
+            ):
+                agnes_engine._download("https://cdn.example/video.mp4", destination)
+
+            self.assertEqual(events, ["recovery", "download"])
+            recovery.assert_called_once_with(destination)
+
+    def test_failed_download_releases_writer_lease_for_following_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch.object(
+                atomic_files, "recover_publish_temporary_files", return_value=()
+            ), patch.object(
+                agnes_engine, "_download_with_lease",
+                side_effect=RuntimeError("simulated download failure"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "simulated"):
+                    agnes_engine._download("https://cdn.example/video.mp4", destination)
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                self.assertTrue(True)
+
+
+
 class AgnesAtomicLinkFallbackTests(unittest.TestCase):
     def test_android_linkat_fallback_publishes_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:
