@@ -248,7 +248,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 process.kill()
                 stdout, stderr = process.communicate()
                 self.fail(f"child process did not exit after releasing its lease: {stderr}")
-            self.assertEqual(stdout, "LEASE_HELD\\n", stderr)
+            self.assertEqual(stdout, "LEASE_HELD\n", stderr)
             self.assertEqual(process.returncode, 23, stderr)
 
             lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
