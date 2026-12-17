@@ -1967,7 +1967,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
 
                 def fail_publication_sync(fd, path):
                     sync_calls["count"] += 1
-                    if sync_calls["count"] == 1:
+                    if sync_calls["count"] <= 2:
                         return real_sync(fd, path)
                     if isinstance(failure, BaseException):
                         raise failure
