@@ -730,7 +730,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             self.assertEqual(removed, (candidate,))
             self.assertFalse(candidate.exists())
 
-    def test_two_parallel_recovery_processes_delete_candidate_once(self):
+    def test_two_parallel_recovery_threads_delete_candidate_once(self):
         import threading
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -757,6 +757,47 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 thread.join(timeout=10)
             self.assertTrue(all(not thread.is_alive() for thread in threads))
             self.assertEqual(sum(len(result) for result in results), 1)
+            self.assertFalse(candidate.exists())
+
+    def test_two_concurrent_recovery_processes_delete_candidate_once(self):
+        import subprocess
+        import sys
+        import textwrap
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            start = root / "start-recovery"
+            candidate.write_bytes(b"orphan")
+            child = textwrap.dedent("""
+                import sys, time
+                from pathlib import Path
+                from engines.atomic_files import recover_publish_temporary_files
+                destination = Path(sys.argv[1])
+                start = Path(sys.argv[2])
+                while not start.exists():
+                    time.sleep(0.005)
+                removed = recover_publish_temporary_files(
+                    destination, min_age_seconds=0
+                )
+                print(len(removed))
+            """)
+            processes = [
+                subprocess.Popen(
+                    [sys.executable, "-c", child, str(destination), str(start)],
+                    cwd=os.getcwd(), stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True,
+                )
+                for _ in range(2)
+            ]
+            time.sleep(0.05)
+            start.touch()
+            results = [process.communicate(timeout=10) for process in processes]
+            self.assertEqual([process.returncode for process in processes], [0, 0])
+            self.assertEqual(
+                sum(int(stdout.strip()) for stdout, _stderr in results), 1
+            )
             self.assertFalse(candidate.exists())
 
     def test_directory_fsync_error_is_reported_after_recovery_deletion(self):
