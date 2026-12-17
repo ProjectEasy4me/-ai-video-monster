@@ -336,8 +336,14 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 "import sys\n"
                 "from pathlib import Path\n"
                 "from engines.atomic_files import destination_writer_lease\n"
+                "path = Path(sys.argv[1])\n"
                 "print('WAITING', flush=True)\n"
-                "with destination_writer_lease(Path(sys.argv[1]), blocking=True):\n"
+                "try:\n"
+                "    with destination_writer_lease(path, blocking=False):\n"
+                "        raise SystemExit('unexpectedly acquired held lease')\n"
+                "except BlockingIOError:\n"
+                "    print('BLOCKED', flush=True)\n"
+                "with destination_writer_lease(path, blocking=True):\n"
                 "    print('ACQUIRED', flush=True)\n"
             )
             holder = subprocess.Popen(
@@ -357,6 +363,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
+                self.assertEqual(waiter.stdout.readline().strip(), "BLOCKED")
                 holder.send_signal(signal.SIGKILL)
                 self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
                 waiter_stdout, waiter_stderr = waiter.communicate(timeout=15)
