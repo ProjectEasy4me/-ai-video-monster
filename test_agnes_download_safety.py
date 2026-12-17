@@ -1911,7 +1911,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             source.write_bytes(b"new-video")
             destination.unlink()
             destination.write_bytes(b"other-job-video")
-            with patch.object(atomic_files.os, "replace") as replace:
+            with patch.object(atomic_files, "_renameat_replace") as replace:
                 with self.assertRaises(FileExistsError):
                     atomic_files.durable_replace(
                         source,
@@ -1931,7 +1931,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             expected_identity = atomic_files.capture_destination_identity(destination)
             source.write_bytes(b"new-video")
             destination.write_bytes(b"other-job-wrote-in-place")
-            with patch.object(atomic_files.os, "replace") as replace:
+            with patch.object(atomic_files, "_renameat_replace") as replace:
                 with self.assertRaises(FileExistsError):
                     atomic_files.durable_replace(
                         source,
@@ -1954,7 +1954,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             source.write_bytes(b"new-video")
             destination.unlink()
             destination.symlink_to(target)
-            with patch.object(atomic_files.os, "replace") as replace:
+            with patch.object(atomic_files, "_renameat_replace") as replace:
                 with self.assertRaises(FileExistsError):
                     atomic_files.durable_replace(
                         source,
@@ -1975,7 +1975,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             destination.write_bytes(b"old-video")
             with patch.object(
                 atomic_files, "_fsync_fd", side_effect=OSError("disk flush failed")
-            ), patch.object(atomic_files.os, "replace") as replace:
+            ), patch.object(atomic_files, "_renameat_replace") as replace:
                 with self.assertRaisesRegex(OSError, "disk flush failed"):
                     atomic_files.durable_replace(source, destination)
             replace.assert_not_called()
