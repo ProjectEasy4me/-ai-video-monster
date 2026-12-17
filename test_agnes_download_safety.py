@@ -1256,5 +1256,94 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [])
 
 
+
+class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
+    def test_stream_over_limit_preserves_existing_destination_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-valid-video")
+            old_limit = agnes_engine.MAX_GENERATED_VIDEO_BYTES
+            agnes_engine.MAX_GENERATED_VIDEO_BYTES = 5
+            response = FakeResponse([b"1234", b"56"])
+            try:
+                with patch.object(
+                    agnes_engine, "_safe_urlopen", return_value=response
+                ):
+                    with self.assertRaisesRegex(ValueError, "512 MB"):
+                        agnes_engine._download(
+                            "https://cdn.example/video.mp4", destination
+                        )
+                self.assertTrue(response.closed)
+                self.assertEqual(
+                    destination.read_bytes(), b"previous-valid-video"
+                )
+                self.assertEqual(
+                    [path.name for path in Path(directory).iterdir()],
+                    ["video.mp4"],
+                )
+            finally:
+                agnes_engine.MAX_GENERATED_VIDEO_BYTES = old_limit
+
+    def test_destination_symlink_created_during_download_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            target = root / "other-job.mp4"
+            target.write_bytes(b"other-job-video")
+
+            class SymlinkRacingResponse(FakeResponse):
+                def read(self, size=-1):
+                    chunk = super().read(size)
+                    if not chunk and not destination.exists() and not destination.is_symlink():
+                        destination.symlink_to(target)
+                    return chunk
+
+            response = SymlinkRacingResponse([b"downloaded-video"])
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertTrue(response.closed)
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(target.read_bytes(), b"other-job-video")
+            self.assertEqual(
+                sorted(path.name for path in root.iterdir()),
+                ["other-job.mp4", "video.mp4"],
+            )
+
+    def test_declared_size_over_limit_rejects_before_reading_and_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-valid-video")
+            response = FakeResponse(
+                [b"must-not-be-read"],
+                {
+                    "Content-Length": str(
+                        agnes_engine.MAX_GENERATED_VIDEO_BYTES + 1
+                    )
+                },
+            )
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaisesRegex(ValueError, "512 MB"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(response.chunks, [b"must-not-be-read"])
+            self.assertEqual(
+                destination.read_bytes(), b"previous-valid-video"
+            )
+            self.assertEqual(
+                [path.name for path in Path(directory).iterdir()],
+                ["video.mp4"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
