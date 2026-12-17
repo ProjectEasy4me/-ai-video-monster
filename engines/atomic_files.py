@@ -246,19 +246,20 @@ def destination_writer_lease(
                 lock_path.name, flags | os.O_CREAT | os.O_EXCL,
                 0o600, dir_fd=directory_fd,
             )
-            # Persist the private inode metadata before making its directory
-            # entry durable. A power loss between these operations must not
-            # leave a durable lock name with unflushed permission metadata.
+            # Restrict the inode before it can be used as a process lock.
             os.fchmod(descriptor, 0o600)
-            _fsync_fd(descriptor)
-            if not _fsync_directory_fd(directory_fd, parent):
-                raise OSError(
-                    getattr(errno, "ENOTSUP", errno.EIO),
-                    "Directory fsync is required to persist a new writer lease",
-                    str(parent),
-                )
         except FileExistsError:
             descriptor = os.open(lock_path.name, flags, dir_fd=directory_fd)
+        # Re-sync even an existing lock: an earlier creator may have died
+        # before its directory entry became durable, or a previous fsync may
+        # have failed. Never enter the critical section on that assumption.
+        _fsync_fd(descriptor)
+        if not _fsync_directory_fd(directory_fd, parent):
+            raise OSError(
+                getattr(errno, "ENOTSUP", errno.EIO),
+                "Directory fsync is required to persist the writer lease",
+                str(parent),
+            )
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise OSError(errno.EINVAL, "Writer lease must be a regular file")
