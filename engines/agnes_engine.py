@@ -567,7 +567,19 @@ def _download_with_lease(url: str, destination: Path):
             # Preserve no-overwrite publication while persisting the new directory entry.
             fsync_file(temporary)
             _link_without_overwrite(temporary, destination)
-            temporary.unlink(missing_ok=True)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                # The destination is already atomically visible and complete.
+                # A stale .part hardlink is recoverable; do not report the
+                # completed download as failed merely because its alias remains.
+                logger.warning(
+                    "Agnes-Video wurde veröffentlicht, aber die temporäre "
+                    "Dateiverknüpfung konnte nicht entfernt werden: %s",
+                    temporary,
+                    exc_info=True,
+                )
+                _remove_temporary_file(temporary)
             # Publication is already visible after link/rename. A later
             # directory-fsync I/O error cannot safely be reported as a failed
             # download: callers might retry even though the destination exists.
