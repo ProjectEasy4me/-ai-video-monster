@@ -1096,6 +1096,49 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             sync.assert_called_once()
             self.assertEqual(sync.call_args.args[1], root)
 
+    def test_recovery_keeps_young_published_alias_if_destination_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"published-old-inode")
+            os.link(candidate, destination)
+            real_stat, real_unlink = os.stat, os.unlink
+            real_open, real_write, real_close = os.open, os.write, os.close
+            destination_checks = {"count": 0}
+
+            def replace_destination_after_snapshot(path, *args, **kwargs):
+                if path == destination.name and kwargs.get("dir_fd") is not None:
+                    metadata = real_stat(path, *args, **kwargs)
+                    destination_checks["count"] += 1
+                    if destination_checks["count"] == 1:
+                        directory_fd = kwargs["dir_fd"]
+                        real_unlink(path, dir_fd=directory_fd)
+                        fd = real_open(
+                            path,
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                            0o600,
+                            dir_fd=directory_fd,
+                        )
+                        try:
+                            real_write(fd, b"replacement-inode")
+                        finally:
+                            real_close(fd)
+                    return metadata
+                return real_stat(path, *args, **kwargs)
+
+            with patch.object(
+                atomic_files.os, "stat", side_effect=replace_destination_after_snapshot
+            ):
+                removed = atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=24 * 60 * 60
+                )
+
+            self.assertEqual(removed, ())
+            self.assertTrue(candidate.exists())
+            self.assertEqual(candidate.read_bytes(), b"published-old-inode")
+            self.assertEqual(destination.read_bytes(), b"replacement-inode")
+
     def test_recovery_does_not_follow_or_delete_symlink_candidates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
