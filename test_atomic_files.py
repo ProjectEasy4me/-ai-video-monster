@@ -1303,3 +1303,69 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
                     atomic_files.durable_replace(source, destination)
             self.assertTrue(source.exists())
             self.assertEqual(destination.read_bytes(), b"previous")
+
+
+    def test_recovery_crash_before_unlink_and_around_directory_fsync_is_idempotent(self):
+        import subprocess
+        import sys
+        import textwrap
+
+        child = textwrap.dedent("""
+            import os, sys
+            from pathlib import Path
+            from engines import atomic_files
+            destination = Path(sys.argv[1])
+            stage = sys.argv[2]
+            real_sync = atomic_files._fsync_directory_fd
+            if stage == "before_unlink":
+                def crash_before_unlink(path, *args, **kwargs):
+                    os._exit(81)
+                atomic_files.os.unlink = crash_before_unlink
+            elif stage == "before_fsync":
+                def crash_before_fsync(fd, path):
+                    os._exit(82)
+                atomic_files._fsync_directory_fd = crash_before_fsync
+            elif stage == "after_fsync":
+                def crash_after_fsync(fd, path):
+                    real_sync(fd, path)
+                    os._exit(83)
+                atomic_files._fsync_directory_fd = crash_after_fsync
+            atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=0
+            )
+        """)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            for stage, exit_code in (
+                ("before_unlink", 81),
+                ("before_fsync", 82),
+                ("after_fsync", 83),
+            ):
+                with self.subTest(stage=stage):
+                    candidate = self._candidate(root, destination)
+                    candidate.write_bytes(b"orphan-" + stage.encode("ascii"))
+                    process = subprocess.run(
+                        [sys.executable, "-c", child, str(destination), stage],
+                        cwd=os.getcwd(), capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(process.returncode, exit_code, process.stderr)
+                    if stage == "before_unlink":
+                        self.assertTrue(candidate.exists())
+                        removed = atomic_files.recover_publish_temporary_files(
+                            destination, min_age_seconds=0
+                        )
+                        self.assertEqual(removed, (candidate,))
+                    else:
+                        self.assertFalse(candidate.exists())
+                        self.assertEqual(
+                            atomic_files.recover_publish_temporary_files(
+                                destination, min_age_seconds=0
+                            ),
+                            (),
+                        )
+                    with atomic_files.destination_writer_lease(
+                        destination, blocking=False
+                    ):
+                        pass
