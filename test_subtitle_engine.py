@@ -222,6 +222,37 @@ class ASSTests(unittest.TestCase):
             self.assertEqual(cues[0].text, "Hallo")
             self.assertEqual((cues[0].start_ms, cues[0].end_ms), (120, 450))
 
+    def test_manual_vtt_edit_preserves_source_when_srt_directory_fsync_is_unconfirmed(self):
+        from unittest.mock import patch
+        import engines.subtitle_engine as subtitle_engine
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "words.vtt"
+            source.write_text(
+                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
+                encoding="utf-8",
+            )
+            real_replace = subtitle_engine.durable_replace
+            calls = {"count": 0}
+
+            def publish_but_report_unconfirmed(*args, **kwargs):
+                calls["count"] += 1
+                real_replace(*args, **kwargs)
+                return False
+
+            with patch(
+                "engines.subtitle_engine.durable_replace",
+                side_effect=publish_but_report_unconfirmed,
+            ):
+                edited = edit_subtitle_cue(
+                    source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+                )
+
+            self.assertEqual(calls["count"], 1)
+            self.assertTrue(source.exists(), "original VTT must remain as recovery copy")
+            self.assertTrue(edited.exists(), "published SRT remains available")
+            self.assertIn("Hallo", edited.read_text(encoding="utf-8"))
+
     def test_manual_edit_parent_swap_aborts_before_publishing_into_replacement(self):
         import os
         from unittest.mock import patch
