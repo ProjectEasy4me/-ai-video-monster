@@ -1967,6 +1967,24 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"committed")
             self.assertEqual(len(closed), 2)
 
+    def test_writer_lease_close_errors_do_not_mask_primary_body_exception(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            real_close = os.close
+            closed = []
+
+            def close_then_report_error(fd):
+                real_close(fd)
+                closed.append(fd)
+                raise OSError(errno.EBADF, "secondary close diagnostic")
+
+            with patch.object(atomic_files.os, "close", side_effect=close_then_report_error):
+                with self.assertRaisesRegex(RuntimeError, "primary operation failure"):
+                    with atomic_files.destination_writer_lease(destination):
+                        raise RuntimeError("primary operation failure")
+
+            self.assertEqual(len(closed), 2)
+
     def test_linkat_missing_native_symbols_fails_closed_without_creating_destination(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as directory:
