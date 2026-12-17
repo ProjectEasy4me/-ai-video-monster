@@ -303,6 +303,37 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
                 agnes_engine._resolve_public_https_addresses("cdn.example", 443)
 
+    def test_pinned_https_handler_resolves_host_before_building_connection(self):
+        pinned = ((
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            ("8.8.8.8", 443),
+        ),)
+        handler = agnes_engine._PinnedHTTPSHandler()
+        request = Request("https://cdn.example/video.mp4")
+
+        def build_connection(factory, received_request, **kwargs):
+            self.assertIs(received_request, request)
+            return factory(
+                "cdn.example",
+                timeout=kwargs["timeout"] if "timeout" in kwargs else 9,
+                context=kwargs["context"],
+                check_hostname=kwargs["check_hostname"],
+            )
+
+        with patch.object(
+            agnes_engine, "_resolve_public_https_addresses", return_value=pinned
+        ) as resolve, patch.object(
+            handler, "do_open", side_effect=build_connection
+        ):
+            connection = handler.https_open(request)
+
+        resolve.assert_called_once_with("cdn.example", 443)
+        self.assertIsInstance(connection, agnes_engine._PinnedHTTPSConnection)
+        self.assertEqual(connection._pinned_addresses, pinned)
+        connection.close()
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
