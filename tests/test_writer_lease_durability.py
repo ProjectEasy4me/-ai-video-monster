@@ -288,5 +288,32 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             self.assertEqual(lock_path.read_bytes(), b"replacement-lock")
 
 
+    def test_writer_lease_released_after_abrupt_process_exit(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            child = (
+                "import os, sys; "
+                "from engines import atomic_files; "
+                "lease = atomic_files.destination_writer_lease(sys.argv[1]); "
+                "lease.__enter__(); "
+                "os._exit(73)"
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", child, str(destination)],
+                cwd=Path(__file__).resolve().parents[1],
+                check=False,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, 73)
+            lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+            self.assertTrue(lock_path.is_file())
+            # The lock inode remains persistent, while the kernel releases
+            # the child's flock automatically when its process exits.
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()
