@@ -51,6 +51,7 @@ Die explizite Seitenverhältnis-Angabe hat Vorrang vor allgemeinen Begriffen wie
   Eine ausdrücklich angeforderte Höhenkorrektur ersetzt dabei die Höhenanhebung des Sprach-Presets; der Hochpass zur Reduktion tiefer Störgeräusche bleibt erhalten.
 - **Bass/Höhen:** „Bass verstärken“, „weniger Bass“, „Höhen verstärken“ oder „weniger Höhen“. Verneinungen wie „Bass nicht verstärken“, „Keinen Bass-Boost“, „Ohne Bassanhebung“, „Bass bitte unverändert lassen“, „Keine Höhenanhebung“, „Ohne Höhenabsenkung“, „Don't boost the bass“ und „Do not change the highs“ lösen keine entsprechende EQ-Korrektur aus. Eine ausdrücklich gewünschte Gegenrichtung bleibt dabei möglich, etwa „Bass nicht verstärken, sondern reduzieren“. Die Bass- und Höhenrichtungen werden getrennt ausgewertet; ein Ausschluss blockiert also nicht die ausdrücklich gewünschte Gegenrichtung.
 - **Audio aus-/einblenden:** „Ton langsam einblenden“ oder „Ton ausblenden“.
+- **Musik über die ganze Timeline wiederholen:** Sende eine kurze Musikdatei mit der Beschriftung `music loop=true`. Optional kannst du wie gewohnt `start=`, `source=`, `duration=`, `gain=`, `fadein=` und `fadeout=` setzen. Wiederholung ist nur für Musik-Layer verfügbar; Voice-over und SFX bleiben einmalige Clips.
 
 ## Noch nicht verfügbar
 
