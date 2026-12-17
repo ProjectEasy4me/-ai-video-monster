@@ -150,9 +150,17 @@ def _resolve_public_https_addresses(hostname: str, port: int):
     seen = set()
     for family, socktype, protocol, _canonical_name, sockaddr in records:
         try:
+            if family not in (socket.AF_INET, socket.AF_INET6):
+                raise ValueError("Unbekannte DNS-Adressfamilie.")
+            if socktype != socket.SOCK_STREAM:
+                raise ValueError("DNS lieferte keinen TCP-Socket.")
             address = ipaddress.ip_address(sockaddr[0].split("%", 1)[0])
-        except (ValueError, AttributeError, IndexError) as exc:
-            raise ValueError("DNS lieferte eine ungültige IP-Adresse.") from exc
+            if address.version != (4 if family == socket.AF_INET else 6):
+                raise ValueError("DNS-Adressfamilie und IP-Version stimmen nicht überein.")
+            if int(sockaddr[1]) != int(port):
+                raise ValueError("DNS lieferte einen abweichenden Zielport.")
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            raise ValueError("DNS lieferte eine ungültige IP-Adresse oder Socket-Adresse.") from exc
         if (
             not address.is_global
             or address.is_multicast
