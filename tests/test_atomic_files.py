@@ -1562,10 +1562,6 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
             self.assertFalse(source.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_recovery_directory_sync_failure_is_retryable_and_idempotent(self):
         import errno
         with tempfile.TemporaryDirectory() as directory:
@@ -1605,3 +1601,7 @@ if __name__ == "__main__":
                 ),
                 (),
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
