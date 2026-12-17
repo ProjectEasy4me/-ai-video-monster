@@ -2305,6 +2305,43 @@ class AgnesBionicNativeFallbackRegressionTests(unittest.TestCase):
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
 
+    def test_real_android_bionic_renameat2_noreplace_publishes_and_consumes_source(self):
+        import ctypes
+        import errno
+        import sys
+        from types import SimpleNamespace
+
+        android_api = getattr(sys, "getandroidapilevel", None)
+        if not callable(android_api):
+            self.skipTest("Not running on Android/Bionic")
+        if android_api() < 30:
+            self.skipTest("Bionic renameat2 is available from API level 30")
+        libc = ctypes.CDLL(None, use_errno=True)
+        native_renameat2 = getattr(libc, "renameat2", None)
+        if native_renameat2 is None:
+            self.skipTest("Bionic libc does not export renameat2")
+
+        def denied_linkat(*args):
+            ctypes.set_errno(errno.EPERM)
+            return -1
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"android-native-renameat2-video")
+            shim = SimpleNamespace(
+                linkat=denied_linkat, renameat2=native_renameat2
+            )
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=shim
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertFalse(source.exists())
+            self.assertEqual(
+                destination.read_bytes(), b"android-native-renameat2-video"
+            )
+
     def test_real_android_bionic_renameat2_noreplace_fallback(self):
         import ctypes
         import errno
