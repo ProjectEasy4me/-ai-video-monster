@@ -18,6 +18,11 @@ class AudioLayerCaptionTests(unittest.TestCase):
         self.assertEqual(music["duration_seconds"], 20.0)
         self.assertEqual(music["gain_db"], -6.0)
         self.assertTrue(music["ducking"])
+        self.assertFalse(music["loop"])
+
+        looping_music = parse_audio_layer_caption("music loop=true duration=30")
+        self.assertTrue(looping_music["loop"])
+        self.assertEqual(looping_music["duration_seconds"], 30.0)
 
         voice = parse_audio_layer_caption("voice start=2.5 gain=-2 normalize=false")
         self.assertEqual(voice["role"], "voice")
@@ -43,6 +48,7 @@ class AudioLayerCaptionTests(unittest.TestCase):
             "music start=-1",
             "music gain=13",
             "voice duck=true",
+            "voice loop=true",
             "music normalize=yes",
             "music start=0 shell=touch",
             "music duration=1 fadein=0.8 fadeout=0.8",
