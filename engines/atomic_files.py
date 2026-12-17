@@ -246,7 +246,17 @@ def destination_writer_lease(
                 lock_path.name, flags | os.O_CREAT | os.O_EXCL,
                 0o600, dir_fd=directory_fd,
             )
+            # Persist the private inode metadata before making its directory
+            # entry durable. A power loss between these operations must not
+            # leave a durable lock name with unflushed permission metadata.
             os.fchmod(descriptor, 0o600)
+            _fsync_fd(descriptor)
+            if not _fsync_directory_fd(directory_fd, parent):
+                raise OSError(
+                    getattr(errno, "ENOTSUP", errno.EIO),
+                    "Directory fsync is required to persist a new writer lease",
+                    str(parent),
+                )
         except FileExistsError:
             descriptor = os.open(lock_path.name, flags, dir_fd=directory_fd)
         metadata = os.fstat(descriptor)
@@ -279,14 +289,29 @@ def destination_writer_lease(
             )
         yield directory_fd
     finally:
+        # Cleanup must not mask the operation's primary exception. In
+        # particular, a close(2) error after fchmod/fsync/flock failure is
+        # diagnostic, not a replacement for the original failure.
+        import sys
+
+        primary_error = sys.exc_info()[0] is not None
+        cleanup_error = None
         if acquired and descriptor is not None:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
             except OSError:
                 logger.warning("Could not explicitly unlock writer lease %s", lock_path, exc_info=True)
-        if descriptor is not None:
-            os.close(descriptor)
-        os.close(directory_fd)
+        for fd in (descriptor, directory_fd):
+            if fd is None:
+                continue
+            try:
+                os.close(fd)
+            except OSError as exc:
+                if cleanup_error is None:
+                    cleanup_error = exc
+                logger.warning("Could not close writer lease descriptor for %s", lock_path, exc_info=True)
+        if cleanup_error is not None and not primary_error:
+            raise cleanup_error
 
 
 def recover_publish_temporary_files(
