@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import ssl
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -390,7 +391,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             check_hostname = True
 
             def wrap_socket(self, raw_socket, server_hostname):
-                raise agnes_engine.ssl.SSLError("certificate verify failed")
+                raise ssl.SSLError("certificate verify failed")
 
         raw_socket = FakeSocket()
         pins = ((
@@ -458,7 +459,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
 
         def capture(factory, request, **kwargs):
             connection = factory(
-                urlsplit(request.full_url).hostname,
+                agnes_engine.urlsplit(request.full_url).hostname,
                 timeout=5,
                 context=kwargs["context"],
                 check_hostname=kwargs["check_hostname"],
