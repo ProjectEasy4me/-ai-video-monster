@@ -363,7 +363,13 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
             source, output = root / "silent.mp4", root / "offset-loop.mp4"
             music = root / "offset-music.wav"
             await self._make_silent_video(source, 4)
-            await self._tone(music, 660, 0.8)
+            await self._run(
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=0.2",
+                "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=0.6",
+                "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+                "-map", "[a]", "-c:a", "pcm_s16le", str(music),
+            )
             plan = {
                 "format": "9:16", "resolution": "720x1280", "fps": 30,
                 "target_duration_seconds": 4.0, "scene_count": 1,
@@ -381,6 +387,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                     "start_seconds": 0.5, "source_start_seconds": 0.2,
                     "duration_seconds": 3.0, "gain_db": -3.0,
                     "normalize": False, "loop": True,
+                    "fade_in_seconds": 0.4, "fade_out_seconds": 0.5,
                 }],
             )
             self.assertTrue(result["success"])
@@ -389,14 +396,21 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                      if stream.get("codec_type") == "audio"]
             self.assertEqual(len(audio), 1)
             self.assertGreater(float(audio[0]["duration"]), 3.3)
-            late_audio = await self._run(
-                "ffmpeg", "-nostdin", "-hide_banner", "-nostats",
-                "-ss", "2.8", "-i", str(output), "-t", "0.4",
-                "-af", "volumedetect", "-vn", "-f", "null", "-",
+            before_start = await self._measure_band(output, 660, 0.1, 0.3)
+            fade_in = await self._measure_band(output, 660, 0.55, 0.65)
+            active = await self._measure_band(output, 660, 2.4, 2.5)
+            fade_out = await self._measure_band(output, 660, 3.2, 3.3)
+            after_end = await self._measure_band(output, 660, 3.6, 3.8)
+
+            self.assertLess(before_start, -70.0, "music must respect the timeline offset")
+            self.assertGreater(
+                fade_in, -50.0,
+                "source_start_seconds must skip the initial 0.2s of source silence",
             )
-            peak = re.search(r"max_volume:\s*(-?[0-9.]+) dB", late_audio)
-            self.assertIsNotNone(peak, late_audio)
-            self.assertGreater(float(peak.group(1)), -35.0)
+            self.assertGreater(active, -35.0, "looped music must remain audible")
+            self.assertLess(fade_in, active - 5.0, "fade-in must attenuate the opening")
+            self.assertLess(fade_out, active - 3.0, "fade-out must attenuate the ending")
+            self.assertLess(after_end, -70.0, "the music layer must stop at its requested duration")
 
 
 if __name__ == "__main__":
