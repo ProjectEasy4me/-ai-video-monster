@@ -1531,6 +1531,52 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b"new")
             self.assertEqual(destination.read_bytes(), b"racer")
 
+    def test_noncooperating_swap_after_identity_check_is_not_atomic_cas(self):
+        """Document the unavoidable gap: identity check and renameat are separate syscalls."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".out.tmp"
+            destination = root / "out.mp4"
+            replacement = root / ".racer"
+            source.write_bytes(b"our-payload")
+            destination.write_bytes(b"expected-original")
+            original = os.lstat(destination)
+            expected_identity = (
+                original.st_dev,
+                original.st_ino,
+                getattr(original, "st_ctime_ns", int(original.st_ctime * 1_000_000_000)),
+                original.st_size,
+            )
+            real_identity_at = atomic_files._entry_identity_at
+            swapped = {"done": False}
+
+            def swap_after_identity_snapshot(directory_fd, name):
+                identity = real_identity_at(directory_fd, name)
+                if name == b"out.mp4" and not swapped["done"]:
+                    swapped["done"] = True
+                    replacement.write_bytes(b"noncooperating-racer")
+                    os.replace(replacement, destination)
+                return identity
+
+            with patch(
+                "engines.atomic_files._entry_identity_at",
+                side_effect=swap_after_identity_snapshot,
+            ):
+                self.assertTrue(
+                    atomic_files.durable_replace(
+                        source,
+                        destination,
+                        expected_destination_identity=expected_identity,
+                    )
+                )
+
+            # The check observed the expected inode, but a non-cooperating
+            # writer replaced the directory entry before renameat. The syscall
+            # is atomic as a rename, not conditional on the checked inode.
+            self.assertTrue(swapped["done"])
+            self.assertEqual(destination.read_bytes(), b"our-payload")
+            self.assertFalse(source.exists())
+
     def test_replace_failure_preserves_source_and_previous_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
