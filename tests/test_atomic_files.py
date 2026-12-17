@@ -1367,6 +1367,41 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             self.assertEqual(syncs, [root, root])
             self.assertEqual(destination.read_bytes(), b"new-after-replace")
 
+    def test_durable_replace_rejects_destination_inode_swap_before_replace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".out.tmp"
+            destination = root / "out.mp4"
+            replacement = root / ".replacement"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"original")
+            original = os.lstat(destination)
+            expected_identity = (
+                original.st_dev,
+                original.st_ino,
+                getattr(
+                    original,
+                    "st_ctime_ns",
+                    int(original.st_ctime * 1_000_000_000),
+                ),
+                original.st_size,
+            )
+            replacement.write_bytes(b"racer")
+            os.replace(replacement, destination)
+
+            with patch("engines.atomic_files.os.replace") as publish:
+                with self.assertRaises(FileExistsError):
+                    atomic_files.durable_replace(
+                        source,
+                        destination,
+                        expected_destination_identity=expected_identity,
+                    )
+                publish.assert_not_called()
+
+            self.assertTrue(source.exists())
+            self.assertEqual(source.read_bytes(), b"new")
+            self.assertEqual(destination.read_bytes(), b"racer")
+
     def test_replace_failure_preserves_source_and_previous_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
