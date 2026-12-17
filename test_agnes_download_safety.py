@@ -1933,7 +1933,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             destination = root / "video.mp4"
             source.write_bytes(b"new-video")
             with patch.object(
-                atomic_files, "fsync_directory",
+                atomic_files, "_fsync_directory_fd",
                 side_effect=OSError("directory device I/O error"),
             ):
                 durable = atomic_files.durable_replace(source, destination)
@@ -1947,12 +1947,42 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             source = root / ".video.part"
             destination = root / "video.mp4"
             source.write_bytes(b"new-video")
-            with patch.object(atomic_files, "fsync_directory", return_value=False):
+            with patch.object(atomic_files, "_fsync_directory_fd", return_value=False):
                 durable = atomic_files.durable_replace(source, destination)
             self.assertFalse(durable)
             self.assertFalse(source.exists())
             self.assertEqual(destination.read_bytes(), b"new-video")
 
+
+    def test_existing_destination_directory_fsync_failure_does_not_report_download_failure(self):
+        for failure in (OSError("directory device I/O error"), False):
+            with self.subTest(failure=repr(failure)), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                destination.write_bytes(b"old-video")
+                response = FakeResponse([b"replacement-video"])
+                real_sync = atomic_files._fsync_directory_fd
+                sync_calls = {"count": 0}
+
+                def fail_publication_sync(fd, path):
+                    sync_calls["count"] += 1
+                    if sync_calls["count"] <= 2:
+                        return real_sync(fd, path)
+                    if isinstance(failure, BaseException):
+                        raise failure
+                    return failure
+
+                with patch.object(
+                    agnes_engine, "_safe_urlopen", return_value=response
+                ), patch.object(
+                    atomic_files, "_fsync_directory_fd", side_effect=fail_publication_sync
+                ):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+                self.assertTrue(response.closed)
+                self.assertEqual(destination.read_bytes(), b"replacement-video")
+                self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
 
     def test_new_destination_directory_fsync_failure_does_not_report_download_failure(self):
         for failure in (
