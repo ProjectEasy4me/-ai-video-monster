@@ -459,12 +459,16 @@ def recover_publish_temporary_files(
                             )
                 if failure is not None:
                     break
-            if removed:
+            # Also sync an already-published destination even when no
+            # .part alias remains. This repairs the durability window where
+            # a process died after linkat/renameat2/os.replace but before the
+            # publication directory fsync could complete.
+            if removed or published is not None:
                 try:
                     if not _fsync_directory_fd(directory_fd, parent):
                         raise OSError(
                             getattr(errno, "ENOTSUP", errno.EIO),
-                            "Directory fsync is unsupported after orphan cleanup",
+                            "Directory fsync is unsupported after publication recovery",
                             str(parent),
                         )
                 except OSError as sync_error:
