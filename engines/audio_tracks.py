@@ -31,6 +31,7 @@ def parse_audio_layer_caption(caption: str | None) -> dict[str, Any]:
         "ducking": role == "music",
         "fade_in_seconds": 0.0,
         "fade_out_seconds": 0.0,
+        "loop": False,
     }
     numeric = {
         "start": "start_seconds",
@@ -40,7 +41,7 @@ def parse_audio_layer_caption(caption: str | None) -> dict[str, Any]:
         "fadein": "fade_in_seconds",
         "fadeout": "fade_out_seconds",
     }
-    boolean = {"normalize": "normalize", "duck": "ducking"}
+    boolean = {"normalize": "normalize", "duck": "ducking", "loop": "loop"}
     seen: set[str] = set()
     for token in tokens:
         if "=" not in token:
@@ -73,6 +74,8 @@ def parse_audio_layer_caption(caption: str | None) -> dict[str, Any]:
         raise ValueError("Audio-Fades müssen zwischen 0 und 5 Sekunden liegen.")
     if role != "music" and values["ducking"]:
         raise ValueError("Nur Musik-Layer können Voice-over-Ducking verwenden.")
+    if role != "music" and values["loop"]:
+        raise ValueError("Nur Musik-Layer können wiederholt werden.")
     duration = values.get("duration_seconds")
     if duration is not None:
         if not math.isfinite(duration) or duration <= 0:
