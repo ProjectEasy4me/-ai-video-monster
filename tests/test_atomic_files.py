@@ -57,9 +57,10 @@ class DurablePublicationTests(unittest.TestCase):
                 "engines.atomic_files._renameat_replace",
                 side_effect=swap_parent_then_rename,
             ):
-                self.assertTrue(
+                with self.assertRaisesRegex(
+                    atomic_files.PermanentJobError, "bereits veröffentlicht"
+                ):
                     atomic_files.durable_replace_with_lease(source, destination)
-                )
 
             self.assertFalse((displaced / ".output.tmp").exists())
             self.assertEqual((displaced / "output.mp4").read_bytes(), b"published-on-pinned-inode")
