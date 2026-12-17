@@ -2302,8 +2302,11 @@ class AgnesBionicNativeFallbackRegressionTests(unittest.TestCase):
     def test_real_android_bionic_linkat_fallback_is_no_replace(self):
         import sys
 
-        if not callable(getattr(sys, "getandroidapilevel", None)):
+        android_api = getattr(sys, "getandroidapilevel", None)
+        if not callable(android_api):
             self.skipTest("Not running on Android/Bionic")
+        if android_api() < 21:
+            self.skipTest("Bionic linkat is available from API level 21")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / ".video.part"
