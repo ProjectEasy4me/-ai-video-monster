@@ -176,10 +176,6 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_unlock_failure_is_reported_after_descriptor_close(self):
         if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
             self.skipTest("descriptor-relative no-follow directories unavailable")
@@ -219,3 +215,7 @@ if __name__ == "__main__":
             self.assertIs(caught.exception, primary)
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
+
+
+if __name__ == "__main__":
+    unittest.main()
