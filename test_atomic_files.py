@@ -758,6 +758,24 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             sync.assert_called_once_with(root)
             self.assertEqual(sum(path.exists() for path in (first, second)), 1)
 
+    def test_recovery_does_not_misclassify_unlink_would_block_as_busy_lease(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with patch.object(
+                atomic_files.os, "unlink",
+                side_effect=BlockingIOError(errno.EAGAIN, "filesystem unlink would block"),
+            ):
+                with self.assertRaises(BlockingIOError):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertTrue(candidate.exists())
+
     def test_recovery_propagates_unlink_error_without_claiming_cleanup(self):
         import errno
         with tempfile.TemporaryDirectory() as directory:

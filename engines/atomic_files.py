@@ -289,9 +289,11 @@ def recover_publish_temporary_files(
     destination_path = destination_path.parent.resolve() / destination_path.name
     removed: list[Path] = []
     failure: OSError | None = None
+    lease_acquired = False
     try:
         lease = destination_writer_lease(destination_path, blocking=False)
         with lease:
+            lease_acquired = True
             parent = destination_path.parent.resolve()
             directory_fd = os.open(
                 parent,
@@ -357,6 +359,8 @@ def recover_publish_temporary_files(
             finally:
                 os.close(directory_fd)
     except BlockingIOError:
+        if lease_acquired:
+            raise
         logger.info("Skipping temporary-file recovery; destination is currently leased: %s", destination_path)
     return tuple(removed)
 
