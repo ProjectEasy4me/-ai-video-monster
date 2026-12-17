@@ -643,7 +643,10 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
                     )
             open_url.assert_called_once()
             self.assertFalse(destination.exists())
-            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertEqual(
+                [path.name for path in Path(directory).iterdir()],
+                [".video.mp4.avm-writer.lock"],
+            )
 
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
@@ -1095,7 +1098,10 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertTrue(response.closed)
             self.assertEqual(destination.read_bytes(), b"new-video")
             self.assertEqual(
-                [path.name for path in Path(directory).iterdir()],
+                sorted(
+                    path.name for path in Path(directory).iterdir()
+                    if path.name != ".video.mp4.avm-writer.lock"
+                ),
                 ["video.mp4"],
             )
 
@@ -1353,7 +1359,10 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertTrue(response.closed)
             self.assertEqual(destination.read_bytes(), b"other-job-video")
             self.assertEqual(
-                sorted(path.name for path in root.iterdir()),
+                sorted(
+                    path.name for path in root.iterdir()
+                    if path.name != ".video.mp4.avm-writer.lock"
+                ),
                 ["video.mp4"],
             )
 
@@ -1383,7 +1392,10 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             self.assertTrue(destination.is_symlink())
             self.assertEqual(target.read_bytes(), b"other-job-video")
             self.assertEqual(
-                sorted(path.name for path in root.iterdir()),
+                sorted(
+                    path.name for path in root.iterdir()
+                    if path.name != ".video.mp4.avm-writer.lock"
+                ),
                 ["other-job.mp4", "video.mp4"],
             )
 

@@ -611,6 +611,28 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
     def _candidate(self, root, destination, token="0123456789abcdef0123456789abcdef"):
         return root / f".{destination.name}.{token}.part"
 
+    def test_writer_lease_lock_inode_is_persistent_after_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            lock_path = atomic_files._writer_lease_path(destination)
+            with atomic_files.destination_writer_lease(destination):
+                self.assertTrue(lock_path.is_file())
+            self.assertTrue(lock_path.is_file())
+
+    def test_recovery_rejects_non_finite_age_or_clock_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            for value in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        atomic_files.recover_publish_temporary_files(
+                            destination, min_age_seconds=value
+                        )
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        atomic_files.recover_publish_temporary_files(
+                            destination, min_age_seconds=0, now=value
+                        )
+
     def test_writer_lease_excludes_second_process_descriptor(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"

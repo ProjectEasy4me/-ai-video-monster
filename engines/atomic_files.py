@@ -7,6 +7,7 @@ import errno
 import fcntl
 import re
 import logging
+import math
 import os
 import stat
 import time
@@ -244,9 +245,15 @@ def recover_publish_temporary_files(
     fsynced once after any deletion. Non-cooperating writers can still race a
     pathname unlink; callers must keep this directory private to the bot.
     """
-    if not isinstance(min_age_seconds, (int, float)) or min_age_seconds < 0:
-        raise ValueError("min_age_seconds must be a non-negative number")
+    if (
+        not isinstance(min_age_seconds, (int, float))
+        or not math.isfinite(float(min_age_seconds))
+        or min_age_seconds < 0
+    ):
+        raise ValueError("min_age_seconds must be a finite non-negative number")
     current_time = time.time() if now is None else float(now)
+    if not math.isfinite(current_time):
+        raise ValueError("now must be a finite timestamp")
     destination_path = Path(destination)
     removed: list[Path] = []
     try:
