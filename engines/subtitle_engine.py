@@ -294,7 +294,9 @@ def _edit_subtitle_cue_locked(
                 "to the pinned directory; source VTT is preserved",
                 exc_info=True,
             )
-        if target.name != source.name and not path_detached:
+        if target.name != source.name and not path_detached and durable:
+            # Keep the original VTT as a recovery copy unless the SRT directory
+            # entry was successfully fsynced. Otherwise a crash could lose both.
             try:
                 os.unlink(source.name, dir_fd=directory_fd)
             except FileNotFoundError:
