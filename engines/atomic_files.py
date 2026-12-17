@@ -716,7 +716,15 @@ def durable_replace(
     The directory descriptor anchors source lookup, destination checks, rename,
     and directory fsync to the same directory inode even if its pathname is
     concurrently exchanged. Requires libc renameat; unsupported platforms fail
-    closed. This is not an inode-conditional CAS against non-cooperating writers.
+    closed.
+
+    expected_destination_identity is an optimistic preflight guard only: the
+    identity is checked immediately before renameat, but renameat has no
+    compare-and-swap operand. A non-cooperating writer can still replace the
+    destination between that check and the rename. The writer lease serializes
+    callers that honor the same lease protocol; it cannot fence arbitrary
+    external processes or filesystem actors. Do not describe this as an
+    inode-conditional atomic replacement.
     """
     source_path, destination_path = Path(source), Path(destination)
     if directory_fd is None:
