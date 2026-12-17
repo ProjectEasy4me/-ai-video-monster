@@ -68,6 +68,56 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
     return True
 
 
+def rename_exchange(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+) -> None:
+    """Atomically exchange two same-filesystem names using Linux renameat2.
+
+    RENAME_EXCHANGE (2) moves the old destination to source while publishing
+    source at destination. It preserves both directory entries across the
+    exchange, including symlinks as links. This is a primitive, not a
+    compare-and-swap: callers must inspect the displaced source and must not
+    assume a later rollback is race-free.
+
+    Android/Bionic builds that do not export renameat2 fail closed with
+    ENOSYS. No architecture-specific syscall-number fallback is attempted.
+    """
+    source_path, destination_path = Path(source), Path(destination)
+    if source_path.parent.resolve() != destination_path.parent.resolve():
+        raise ValueError("Atomic exchange requires a same-directory source and destination")
+    libc = ctypes.CDLL(None, use_errno=True)
+    renameat2 = getattr(libc, "renameat2", None)
+    if renameat2 is None:
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS), str(destination_path))
+    renameat2.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    renameat2.restype = ctypes.c_int
+    while True:
+        result = renameat2(
+            -100,
+            os.fsencode(source_path),
+            -100,
+            os.fsencode(destination_path),
+            2,
+        )
+        if result == 0:
+            return
+        error_number = ctypes.get_errno()
+        if error_number == errno.EINTR:
+            continue
+        raise OSError(
+            error_number,
+            os.strerror(error_number),
+            str(destination_path),
+        )
+
+
 def capture_destination_identity(path: str | os.PathLike[str]) -> tuple[int, int, int, int] | None:
     """Return a regular destination metadata fingerprint, or None if absent.
 

@@ -62,6 +62,126 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertFalse(destination.exists())
 
 
+class RenameExchangePrimitiveTests(unittest.TestCase):
+    def _exchange_or_skip(self, source, destination):
+        try:
+            atomic_files.rename_exchange(source, destination)
+        except OSError as exc:
+            unsupported = {
+                getattr(__import__("errno"), "ENOSYS"),
+                getattr(__import__("errno"), "EINVAL"),
+                getattr(__import__("errno"), "EOPNOTSUPP", -1),
+                getattr(__import__("errno"), "ENOTSUP", -1),
+                getattr(__import__("errno"), "EPERM", -1),
+            }
+            if exc.errno in unsupported:
+                self.skipTest(f"renameat2(RENAME_EXCHANGE) unavailable: {exc}")
+            raise
+
+    def test_exchange_keeps_displaced_regular_destination_recoverable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertEqual(source.read_bytes(), b"old")
+            # A crash immediately after exchange leaves both names present;
+            # the displaced old file is still recoverable at the source name.
+
+    def test_exchange_can_restore_displaced_file_when_no_other_writer_races(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            self._exchange_or_skip(source, destination)
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(source.read_bytes(), b"new")
+            self.assertEqual(destination.read_bytes(), b"old")
+
+    def test_exchange_moves_symlink_entry_without_following_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            target = root / "protected.mp4"
+            source.write_bytes(b"new")
+            target.write_bytes(b"protected")
+            try:
+                destination.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are unavailable on this filesystem")
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertTrue(source.is_symlink())
+            self.assertEqual(source.resolve(), target)
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_exchange_rejects_cross_directory_paths_before_syscall(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            other = root / "other"
+            other.mkdir()
+            source, destination = root / ".publish.part", other / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "same-directory"):
+                atomic_files.rename_exchange(source, destination)
+            self.assertEqual(source.read_bytes(), b"new")
+            self.assertEqual(destination.read_bytes(), b"old")
+
+    def test_exchange_retries_interrupted_renameat2(self):
+        calls = {"count": 0}
+
+        def fake_renameat2(*args):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                import ctypes
+                ctypes.set_errno(__import__("errno").EINTR)
+                return -1
+            return 0
+
+        fake_libc = type("FakeLibC", (), {"renameat2": staticmethod(fake_renameat2)})()
+        with patch.object(atomic_files.ctypes, "CDLL", return_value=fake_libc):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, destination = root / "source", root / "destination"
+                source.write_bytes(b"new")
+                destination.write_bytes(b"old")
+                atomic_files.rename_exchange(source, destination)
+        self.assertEqual(calls["count"], 2)
+
+    def test_exchange_fails_closed_when_bionic_symbol_is_unavailable(self):
+        fake_libc = type("FakeLibC", (), {})()
+        with patch.object(atomic_files.ctypes, "CDLL", return_value=fake_libc):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, destination = root / "source", root / "destination"
+                source.write_bytes(b"new")
+                destination.write_bytes(b"old")
+                with self.assertRaises(__import__("errno").ENOSYS):
+                    atomic_files.rename_exchange(source, destination)
+                self.assertEqual(source.read_bytes(), b"new")
+                self.assertEqual(destination.read_bytes(), b"old")
+
+
+class InterruptedFsyncTests(unittest.TestCase):
+    def test_fsync_retries_eintr_before_returning_success(self):
+        calls = {"count": 0}
+
+        def interrupted_then_success(_descriptor):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise InterruptedError(__import__("errno").EINTR, "interrupted")
+
+        with patch.object(
+            atomic_files.os, "fsync", side_effect=interrupted_then_success
+        ):
+            atomic_files._fsync_fd(123)
+        self.assertEqual(calls["count"], 2)
+
+
 class PostReplaceDurabilityFailureTests(unittest.TestCase):
     def test_directory_fsync_io_error_reports_published_file_without_false_failure(self):
         import errno
