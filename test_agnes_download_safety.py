@@ -183,6 +183,62 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertEqual(list(parent.iterdir()), [])
             self.assertFalse(any(item.name.endswith(".part") for item in displaced.iterdir()))
 
+    def test_parent_swap_after_publication_is_quarantined_without_retry(self):
+        for destination_existed in (False, True):
+            with self.subTest(destination_existed=destination_existed):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    parent = root / "output"
+                    displaced = root / "displaced"
+                    parent.mkdir()
+                    destination = parent / "video.mp4"
+                    if destination_existed:
+                        destination.write_bytes(b"old-video")
+                    response = FakeResponse(
+                        [b"new-video"], headers={"Content-Length": "9"}
+                    )
+
+                    def swap_parent():
+                        os.replace(parent, displaced)
+                        parent.mkdir()
+
+                    real_linkat = atomic_files.linkat_without_overwrite
+                    real_renameat = atomic_files._renameat_replace
+
+                    def publish_new(fd, source_name, destination_name):
+                        result = real_linkat(fd, source_name, destination_name)
+                        swap_parent()
+                        return result
+
+                    def publish_existing(fd, source_name, destination_name):
+                        result = real_renameat(fd, source_name, destination_name)
+                        swap_parent()
+                        return result
+
+                    publisher = (
+                        atomic_files, "_renameat_replace", publish_existing
+                    ) if destination_existed else (
+                        atomic_files, "linkat_without_overwrite", publish_new
+                    )
+                    with patch.object(
+                        agnes_engine, "_safe_urlopen", return_value=response
+                    ), patch.object(
+                        publisher[0], publisher[1], side_effect=publisher[2]
+                    ):
+                        with self.assertRaises(PermanentJobError):
+                            agnes_engine._download(
+                                "https://cdn.example/video.mp4", destination
+                            )
+
+                    self.assertTrue(response.closed)
+                    self.assertEqual(
+                        (displaced / "video.mp4").read_bytes(), b"new-video"
+                    )
+                    self.assertEqual(list(parent.iterdir()), [])
+                    self.assertFalse(
+                        any(item.name.endswith(".part") for item in displaced.iterdir())
+                    )
+
     def test_temp_name_collision_does_not_unlink_preexisting_file(self):
         from types import SimpleNamespace
 
