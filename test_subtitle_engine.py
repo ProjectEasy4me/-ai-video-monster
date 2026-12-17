@@ -373,7 +373,7 @@ class ASSTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "words.vtt"
             source.write_text(
-                "WEBVTT\\n\\n00:00:00.100 --> 00:00:00.400\\nHello\\n",
+                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
                 encoding="utf-8",
             )
             with patch(
