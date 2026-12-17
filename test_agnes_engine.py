@@ -294,6 +294,73 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"after-interrupted-linkat")
 
 
+    def test_python_os_link_permission_denial_falls_back_to_native_renameat2(self):
+        import ctypes
+        import errno
+        import os
+        from types import SimpleNamespace
+
+        calls = {"count": 0}
+
+        class RenameAt2:
+            argtypes = None
+            restype = None
+
+            def __call__(self, source_dir, source, destination_dir, destination, flags):
+                calls["count"] += 1
+                self.asserted = (source_dir, destination_dir, flags)
+                source_path = Path(os.fsdecode(source))
+                destination_path = Path(os.fsdecode(destination))
+                if destination_path.exists():
+                    ctypes.set_errno(errno.EEXIST)
+                    return -1
+                os.rename(source_path, destination_path)
+                return 0
+
+        renameat2 = RenameAt2()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "download.part", root / "video.mp4"
+            source.write_bytes(b"native-fallback")
+            with patch(
+                "engines.agnes_engine.os.link",
+                side_effect=OSError(errno.EPERM, "hard links are denied"),
+            ), patch(
+                "engines.agnes_engine.ctypes.CDLL",
+                return_value=SimpleNamespace(renameat2=renameat2),
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+                self.assertEqual(destination.read_bytes(), b"native-fallback")
+                self.assertFalse(source.exists())
+
+                source.write_bytes(b"must-not-overwrite")
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(destination.read_bytes(), b"native-fallback")
+            self.assertEqual(source.read_bytes(), b"must-not-overwrite")
+            self.assertEqual(calls["count"], 2)
+            self.assertEqual(renameat2.asserted, (-100, -100, 1))
+
+    def test_python_os_link_existing_destination_does_not_use_fallback(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "download.part", root / "video.mp4"
+            source.write_bytes(b"source")
+            destination.write_bytes(b"existing")
+            with patch(
+                "engines.agnes_engine.os.link",
+                side_effect=FileExistsError(errno.EEXIST, "already exists"),
+            ), patch("engines.agnes_engine.ctypes.CDLL") as load_libc:
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+            load_libc.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"source")
+            self.assertEqual(destination.read_bytes(), b"existing")
+
+
 class AgnesParameterValidationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.environment = patch.dict(
