@@ -1564,3 +1564,44 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_recovery_directory_sync_failure_is_retryable_and_idempotent(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            events = []
+            real_unlink = os.unlink
+            real_sync = atomic_files._fsync_directory_fd
+            sync_count = {"value": 0}
+
+            def record_unlink(path, *args, **kwargs):
+                events.append("unlink")
+                return real_unlink(path, *args, **kwargs)
+
+            def fail_recovery_sync(fd, path):
+                sync_count["value"] += 1
+                events.append("directory-fsync")
+                if sync_count["value"] == 2:
+                    raise OSError(errno.EIO, "simulated power-loss durability failure")
+                return real_sync(fd, path)
+
+            with patch.object(atomic_files.os, "unlink", side_effect=record_unlink), patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=fail_recovery_sync
+            ):
+                with self.assertRaisesRegex(OSError, "simulated power-loss durability failure"):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertEqual(events, ["directory-fsync", "unlink", "directory-fsync"])
+            self.assertFalse(candidate.exists())
+            self.assertEqual(
+                atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=0, now=now
+                ),
+                (),
+            )
