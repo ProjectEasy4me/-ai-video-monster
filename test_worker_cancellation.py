@@ -6,6 +6,7 @@ from pathlib import Path
 
 from engines import database
 from engines.worker import Worker
+from engines.errors import PermanentJobError
 
 
 class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
@@ -84,6 +85,28 @@ class WorkerCancellationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["worker_id"], "worker-new")
             release_orphan.set()
             await asyncio.sleep(0)
+
+    async def test_permanent_published_artifact_error_is_not_retried(self):
+        job_id = database.create_job(
+            123,
+            "Published output with detached parent",
+            max_attempts=5,
+        )
+        claimed = database.claim_next_job("permanent-worker")
+
+        async def processor(_job):
+            raise PermanentJobError(
+                "Datei wurde bereits veröffentlicht; automatischer Neuversuch gesperrt."
+            )
+
+        worker = Worker(processor, "permanent-worker")
+        await worker._process_job(claimed)
+
+        result = database.get_job(job_id)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["attempts"], 1)
+        self.assertIn("bereits veröffentlicht", result["error"])
+        self.assertIsNone(database.claim_next_job("permanent-worker"))
 
     async def test_transient_failures_stop_at_configured_attempt_limit(self):
         job_id = database.create_job(
