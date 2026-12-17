@@ -623,3 +623,29 @@ def durable_replace(
             exc_info=True,
         )
         return False
+
+
+def durable_replace_with_lease(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+    *,
+    expected_destination_identity: tuple[int, int, int, int] | None = None,
+) -> bool:
+    """Serialize a same-directory durable publication with all cooperative writers.
+
+    This helper is for callers that do not already hold destination_writer_lease.
+    Agnes downloads use their longer-lived lease and must call durable_replace
+    directly to avoid recursively acquiring a separate flock descriptor.
+    """
+    source_path = Path(source)
+    raw_destination = Path(destination)
+    parent = raw_destination.parent.resolve()
+    destination_path = parent / raw_destination.name
+    if source_path.parent.resolve() != parent:
+        raise ValueError("Leased durable replacement requires a same-directory temporary file")
+    with destination_writer_lease(destination_path):
+        return durable_replace(
+            source_path,
+            destination_path,
+            expected_destination_identity=expected_destination_identity,
+        )
