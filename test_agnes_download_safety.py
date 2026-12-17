@@ -1821,5 +1821,31 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"new-video")
 
 
+    def test_new_destination_directory_fsync_failure_does_not_report_download_failure(self):
+        for failure in (
+            OSError("directory device I/O error"),
+            False,
+        ):
+            with self.subTest(failure=repr(failure)), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "video.mp4"
+                response = FakeResponse([b"complete-video"])
+                with patch.object(
+                    agnes_engine, "_safe_urlopen", return_value=response
+                ), patch.object(
+                    agnes_engine, "fsync_directory",
+                    side_effect=failure if isinstance(failure, BaseException) else None,
+                    return_value=failure if failure is False else None,
+                ):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+                self.assertTrue(response.closed)
+                self.assertEqual(destination.read_bytes(), b"complete-video")
+                self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
+                with atomic_files.destination_writer_lease(destination, blocking=False):
+                    pass
+
+
 if __name__ == "__main__":
     unittest.main()
