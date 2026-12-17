@@ -1502,6 +1502,36 @@ class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
                 ["video.mp4"],
             )
 
+    def test_keyboard_interrupt_during_stream_cleans_partial_file_and_releases_lease(self):
+        class CancelledResponse(FakeResponse):
+            def __init__(self):
+                super().__init__([b"partial-video"])
+                self.read_count = 0
+
+            def read(self, size=-1):
+                self.read_count += 1
+                if self.read_count == 1:
+                    return super().read(size)
+                raise KeyboardInterrupt("simulated task cancellation")
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-complete-video")
+            response = CancelledResponse()
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaisesRegex(KeyboardInterrupt, "simulated task cancellation"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"previous-complete-video")
+            self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+
     def test_rejects_downgraded_final_response_url_before_reading_body(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
