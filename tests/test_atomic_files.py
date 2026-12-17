@@ -48,6 +48,18 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertTrue(atomic_files.durable_replace_with_lease(source, destination))
             self.assertEqual(destination.read_bytes(), b"leased")
 
+    def test_multiple_writer_leases_are_shared_and_deduplicated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / "captions.vtt", root / "captions.srt"
+            with atomic_files.destination_writer_leases(source, destination, source):
+                with self.assertRaises(BlockingIOError):
+                    with atomic_files.destination_writer_lease(source, blocking=False):
+                        self.fail("source lease was not shared")
+                with self.assertRaises(BlockingIOError):
+                    with atomic_files.destination_writer_lease(destination, blocking=False):
+                        self.fail("destination lease was not shared")
+
     def test_symlink_source_is_rejected_without_touching_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
