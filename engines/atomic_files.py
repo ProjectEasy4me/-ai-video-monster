@@ -348,10 +348,10 @@ def destination_writer_leases(
     }
     ordered = sorted(canonical)
     with contextlib.ExitStack() as stack:
-        directory_fds = tuple(
-            stack.enter_context(destination_writer_lease(path, blocking=blocking))
+        directory_fds = {
+            path: stack.enter_context(destination_writer_lease(path, blocking=blocking))
             for path in ordered
-        )
+        }
         yield directory_fds
 
 
@@ -628,6 +628,7 @@ def durable_replace(
     destination: str | os.PathLike[str],
     *,
     expected_destination_identity: tuple[int, int, int, int] | None = None,
+    directory_fd: int | None = None,
 ) -> bool:
     """Publish using renameat relative to one pinned parent-directory FD.
 
@@ -637,15 +638,22 @@ def durable_replace(
     closed. This is not an inode-conditional CAS against non-cooperating writers.
     """
     source_path, destination_path = Path(source), Path(destination)
-    source_parent = source_path.parent.resolve()
-    destination_parent = destination_path.parent.resolve()
-    if source_parent != destination_parent:
-        raise ValueError("Durable replacement requires a same-directory temporary file")
+    if directory_fd is None:
+        source_parent = source_path.parent.resolve()
+        destination_parent = destination_path.parent.resolve()
+        if source_parent != destination_parent:
+            raise ValueError("Durable replacement requires a same-directory temporary file")
+    elif source_path.parent != destination_path.parent:
+        raise ValueError("Pinned publication requires source and destination in the same directory")
     _require_writer_lease_capabilities()
-    parent_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory_fd = os.open(source_parent, parent_flags)
+    owns_directory_fd = directory_fd is None
+    if owns_directory_fd:
+        parent_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        directory_fd = os.open(source_path.parent.resolve(), parent_flags)
     published = False
     try:
+        if not stat.S_ISDIR(os.fstat(directory_fd).st_mode):
+            raise OSError(errno.ENOTDIR, "Pinned publication descriptor is not a directory")
         source_name = os.fsencode(source_path.name)
         destination_name = os.fsencode(destination_path.name)
         source_flags = os.O_RDONLY | os.O_NOFOLLOW
@@ -684,7 +692,8 @@ def durable_replace(
             return False
         raise
     finally:
-        _close_fd_preserving_exception(directory_fd)
+        if owns_directory_fd:
+            _close_fd_preserving_exception(directory_fd)
 
 
 def durable_replace_with_lease(
@@ -706,9 +715,10 @@ def durable_replace_with_lease(
     destination_path = parent / raw_destination.name
     if source_path.parent.resolve() != parent:
         raise ValueError("Leased durable replacement requires a same-directory temporary file")
-    with destination_writer_lease(destination_path, blocking=blocking):
+    with destination_writer_lease(destination_path, blocking=blocking) as directory_fd:
         return durable_replace(
             source_path,
             destination_path,
             expected_destination_identity=expected_destination_identity,
+            directory_fd=directory_fd,
         )
