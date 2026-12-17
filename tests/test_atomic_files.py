@@ -1603,5 +1603,48 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
             )
 
 
+    def test_recovery_sync_failure_keeps_unlink_error_as_cause(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            first = self._candidate(root, destination)
+            second = self._candidate(root, destination)
+            first.write_bytes(b"first-orphan")
+            second.write_bytes(b"second-orphan")
+            now = max(first.stat().st_mtime, second.stat().st_mtime) + 3600
+            unlink_error = OSError(errno.EACCES, "simulated second unlink failure")
+            real_unlink = os.unlink
+            real_sync = atomic_files._fsync_directory_fd
+            sync_count = {"value": 0}
+
+            def controlled_unlink(name, *args, **kwargs):
+                if name == second.name:
+                    raise unlink_error
+                return real_unlink(name, *args, **kwargs)
+
+            def fail_post_cleanup_sync(fd, path):
+                sync_count["value"] += 1
+                if sync_count["value"] == 2:
+                    raise OSError(errno.EIO, "simulated recovery directory fsync failure")
+                return real_sync(fd, path)
+
+            with patch.object(atomic_files.os, "listdir", return_value=[first.name, second.name]), patch.object(
+                atomic_files.os, "unlink", side_effect=controlled_unlink
+            ), patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=fail_post_cleanup_sync
+            ):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+
+            self.assertEqual(caught.exception.errno, errno.EIO)
+            self.assertIs(caught.exception.__cause__, unlink_error)
+            self.assertFalse(first.exists())
+            self.assertTrue(second.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
