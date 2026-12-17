@@ -35,6 +35,19 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertFalse(source.exists())
             self.assertEqual(events, ["fsync", "replace", "fsync"])
 
+    def test_durable_replace_with_lease_uses_shared_destination_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".out.tmp", root / "out.mp4"
+            source.write_bytes(b"leased")
+            with atomic_files.destination_writer_lease(destination):
+                with self.assertRaises(BlockingIOError):
+                    atomic_files.durable_replace_with_lease(source, destination)
+            self.assertTrue(source.exists())
+            self.assertFalse(destination.exists())
+            self.assertTrue(atomic_files.durable_replace_with_lease(source, destination))
+            self.assertEqual(destination.read_bytes(), b"leased")
+
     def test_symlink_source_is_rejected_without_touching_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
