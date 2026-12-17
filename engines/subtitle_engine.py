@@ -257,9 +257,14 @@ def _edit_subtitle_cue_locked(
             handle.flush()
             _fsync_fd(handle.fileno())
         _assert_pinned_directory_path(source.parent, directory_fd)
-        durable_replace(
+        durable = durable_replace(
             Path(temporary_name), Path(target.name), directory_fd=directory_fd
         )
+        if not durable:
+            import logging
+            logging.getLogger(__name__).warning(
+                "SRT was published, but directory fsync did not confirm crash durability"
+            )
         try:
             _assert_pinned_directory_path(source.parent, directory_fd)
         except OSError:
@@ -286,7 +291,13 @@ def _edit_subtitle_cue_locked(
                 )
             else:
                 try:
-                    _fsync_directory_fd(directory_fd, target.parent)
+                    directory_synced = _fsync_directory_fd(directory_fd, target.parent)
+                    if not directory_synced:
+                        import logging
+                        logging.getLogger(__name__).warning(
+                            "SRT was published and VTT removed, but directory fsync "
+                            "did not confirm crash durability"
+                        )
                 except OSError:
                     import logging
                     logging.getLogger(__name__).warning(
