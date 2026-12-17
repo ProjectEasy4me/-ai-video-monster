@@ -243,7 +243,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 text=True,
             )
             try:
-                self.assertEqual(process.stdout.readline(), "LEASE_HELD\\n")
+                self.assertEqual(process.stdout.readline(), "LEASE_HELD\n")
                 self.assertEqual(process.wait(timeout=10), 23)
             finally:
                 if process.poll() is None:
