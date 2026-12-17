@@ -40,6 +40,7 @@ from engines.scene_analysis import (
 )
 from engines.subtitle_engine import (
     build_ass, build_subtitle_preview_text, parse_subtitles, edit_subtitle_cue,
+    SubtitlePathDetachedError,
 )
 from engines.speech_alignment import (
     align_transcript_words, transcribe_local_words, write_word_vtt,
@@ -745,6 +746,14 @@ async def subtitle_edit_command(update: Update, context: ContextTypes.DEFAULT_TY
         await message.reply_text(
             f"✅ Untertitel {cue_number} in {language} wurde sicher gespeichert. "
             "Die Datei wurde atomar aktualisiert. Starte /subtitle-preview zur Kontrolle."
+        )
+    except SubtitlePathDetachedError as exc:
+        await message.reply_text(
+            "⚠️ Die SRT-Datei wurde im ursprünglichen Verzeichnis veröffentlicht, "
+            "aber dessen Pfad wurde während der Bearbeitung ausgetauscht. "
+            "Die VTT-Quelldatei blieb erhalten. Es wurde keine automatische "
+            "Wiederholung gestartet; bitte das Verzeichnis prüfen, bevor du "
+            "den Befehl erneut ausführst."
         )
     except (OSError, ValueError, TypeError) as exc:
         await message.reply_text(f"❌ Untertitelkorrektur fehlgeschlagen: {exc}")
