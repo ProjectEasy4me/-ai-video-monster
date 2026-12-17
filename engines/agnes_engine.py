@@ -634,7 +634,18 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                     destination,
                     exc_info=True,
                 )
-        atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
+        try:
+            atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
+        except OSError:
+            # Publication is already committed to the pinned directory inode.
+            # Report the detached pathname as a warning, not a failed download
+            # that could trigger an unsafe duplicate retry.
+            logger.warning(
+                "Agnes video was published, but its parent pathname no longer "
+                "resolves to the pinned directory: %s",
+                destination,
+                exc_info=True,
+            )
 
     except BaseException:
         try:
