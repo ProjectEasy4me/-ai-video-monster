@@ -204,6 +204,7 @@ def destination_writer_lease(
     The lock inode is intentionally persistent and must never be unlinked:
     unlinking a held flock file could split writers across different inodes.
     Kernel flock ownership is released automatically if a process crashes.
+    The pinned parent directory descriptor is yielded for safe relative I/O.
     """
     destination_path = Path(destination)
     if not hasattr(os, "O_NOFOLLOW"):
@@ -248,7 +249,7 @@ def destination_writer_lease(
                 "Writer lease path changed while acquiring the lock",
                 str(lock_path),
             )
-        yield lock_path
+        yield directory_fd
     finally:
         if acquired and descriptor is not None:
             try:
@@ -293,72 +294,77 @@ def recover_publish_temporary_files(
     lease_acquired = False
     try:
         lease = destination_writer_lease(destination_path, blocking=False)
-        with lease:
+        with lease as directory_fd:
             lease_acquired = True
             parent = destination_path.parent.resolve()
-            directory_fd = os.open(
-                parent,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-                | getattr(os, "O_CLOEXEC", 0),
-            )
-            try:
-                for candidate in find_publish_temporary_files(destination_path):
-                    descriptor = None
-                    try:
-                        descriptor = os.open(
-                            candidate.name,
-                            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
-                            dir_fd=directory_fd,
-                        )
-                        opened = os.fstat(descriptor)
-                        if not stat.S_ISREG(opened.st_mode):
-                            continue
-                        identity = (
-                            opened.st_dev,
-                            opened.st_ino,
-                            getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
-                            opened.st_size,
-                        )
-                        age = current_time - opened.st_mtime
-                        if age < grace_period:
-                            continue
-                        current = os.stat(
-                            candidate.name, dir_fd=directory_fd, follow_symlinks=False
-                        )
-                        current_identity = (
-                            current.st_dev,
-                            current.st_ino,
-                            getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
-                            current.st_size,
-                        )
-                        if not stat.S_ISREG(current.st_mode) or current_identity != identity:
-                            continue
-                        os.unlink(candidate.name, dir_fd=directory_fd)
-                        removed.append(candidate)
-                    except FileNotFoundError:
+            if os.listdir not in getattr(os, "supports_fd", set()):
+                raise OSError(
+                    errno.ENOTSUP,
+                    "Descriptor-relative directory listing is unavailable for orphan recovery",
+                    str(parent),
+                )
+            prefix = f".{destination_path.name}."
+            for name in os.listdir(directory_fd):
+                if not name.startswith(prefix) or not name.endswith(".part"):
+                    continue
+                token = name[len(prefix):-len(".part")]
+                if re.fullmatch(r"[0-9a-f]{32}", token) is None:
+                    continue
+                candidate = parent / name
+                descriptor = None
+                try:
+                    descriptor = os.open(
+                        name,
+                        os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                        dir_fd=directory_fd,
+                    )
+                    opened = os.fstat(descriptor)
+                    if not stat.S_ISREG(opened.st_mode):
                         continue
-                    except OSError as exc:
-                        failure = exc
-                        break
-                    finally:
-                        if descriptor is not None:
-                            os.close(descriptor)
-                if removed:
-                    try:
-                        if not _fsync_directory_fd(directory_fd, parent):
-                            raise OSError(
-                                getattr(errno, "ENOTSUP", errno.EIO),
-                                "Directory fsync is unsupported after orphan cleanup",
-                                str(parent),
-                            )
-                    except OSError as sync_error:
-                        if failure is not None:
-                            raise sync_error from failure
-                        raise
-                if failure is not None:
-                    raise failure
-            finally:
-                os.close(directory_fd)
+                    identity = (
+                        opened.st_dev,
+                        opened.st_ino,
+                        getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
+                        opened.st_size,
+                    )
+                    age = current_time - opened.st_mtime
+                    if age < grace_period:
+                        continue
+                    current = os.stat(
+                        name, dir_fd=directory_fd, follow_symlinks=False
+                    )
+                    current_identity = (
+                        current.st_dev,
+                        current.st_ino,
+                        getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
+                        current.st_size,
+                    )
+                    if not stat.S_ISREG(current.st_mode) or current_identity != identity:
+                        continue
+                    os.unlink(name, dir_fd=directory_fd)
+                    removed.append(candidate)
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    failure = exc
+                    break
+                finally:
+                    if descriptor is not None:
+                        os.close(descriptor)
+            if removed:
+                try:
+                    if not _fsync_directory_fd(directory_fd, parent):
+                        raise OSError(
+                            getattr(errno, "ENOTSUP", errno.EIO),
+                            "Directory fsync is unsupported after orphan cleanup",
+                            str(parent),
+                        )
+                except OSError as sync_error:
+                    if failure is not None:
+                        raise sync_error from failure
+                    raise
+            if failure is not None:
+                raise failure
     except BlockingIOError:
         if lease_acquired:
             raise

@@ -835,6 +835,39 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             })
             self.assertFalse(candidate.exists())
 
+    def test_recovery_uses_same_pinned_directory_as_writer_lease(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "downloads"
+            root.mkdir()
+            displaced = Path(directory) / "downloads-displaced"
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            real_listdir = os.listdir
+            swapped = {"done": False}
+
+            def swap_parent_then_list(directory_fd):
+                if isinstance(directory_fd, int) and not swapped["done"]:
+                    root.rename(displaced)
+                    root.mkdir()
+                    swapped["done"] = True
+                return real_listdir(directory_fd)
+
+            try:
+                with patch.object(
+                    atomic_files.os, "listdir", side_effect=swap_parent_then_list
+                ):
+                    removed = atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+                self.assertEqual(removed, (candidate,))
+                self.assertFalse((displaced / candidate.name).exists())
+                self.assertTrue(root.exists())
+            finally:
+                shutil.rmtree(Path(directory), ignore_errors=True)
+
     def test_recovery_fsyncs_pinned_directory_after_parent_path_is_replaced(self):
         import shutil
         with tempfile.TemporaryDirectory() as directory:
