@@ -178,3 +178,44 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_unlock_failure_is_reported_after_descriptor_close(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            real_flock = atomic_files.fcntl.flock
+
+            def acquire_then_fail_unlock(fd, operation):
+                if operation & atomic_files.fcntl.LOCK_UN:
+                    raise OSError(errno.EIO, "simulated unlock failure")
+                return real_flock(fd, operation)
+
+            with patch.object(atomic_files.fcntl, "flock", side_effect=acquire_then_fail_unlock):
+                with self.assertRaisesRegex(OSError, "simulated unlock failure"):
+                    with atomic_files.destination_writer_lease(destination):
+                        pass
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+
+    def test_unlock_failure_does_not_mask_body_exception(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            real_flock = atomic_files.fcntl.flock
+            primary = RuntimeError("primary body failure")
+
+            def acquire_then_fail_unlock(fd, operation):
+                if operation & atomic_files.fcntl.LOCK_UN:
+                    raise OSError(errno.EIO, "secondary unlock failure")
+                return real_flock(fd, operation)
+
+            with patch.object(atomic_files.fcntl, "flock", side_effect=acquire_then_fail_unlock):
+                with self.assertRaises(RuntimeError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        raise primary
+            self.assertIs(caught.exception, primary)
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
