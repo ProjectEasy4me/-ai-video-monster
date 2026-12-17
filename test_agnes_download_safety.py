@@ -1314,6 +1314,79 @@ class AgnesParallelDownloadLeaseTests(unittest.TestCase):
             self.assertEqual(len(entered), 2)
             self.assertEqual(active["maximum"], 1)
 
+    def test_real_agnes_download_bodies_are_serialized_for_same_destination(self):
+        import threading
+        import time
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            first_inside = threading.Event()
+            release_first = threading.Event()
+            guard = threading.Lock()
+            state = {"calls": 0, "active": 0, "maximum": 0, "closed": 0}
+            errors = []
+
+            class BlockingResponse(FakeResponse):
+                def __init__(self, payload, block):
+                    super().__init__([payload], headers={"Content-Length": str(len(payload))})
+                    self.block = block
+
+                def __enter__(self):
+                    with guard:
+                        state["active"] += 1
+                        state["maximum"] = max(state["maximum"], state["active"])
+                    return self
+
+                def __exit__(self, *args):
+                    with guard:
+                        state["active"] -= 1
+                        state["closed"] += 1
+                    return super().__exit__(*args)
+
+                def read(self, size=-1):
+                    if self.block:
+                        first_inside.set()
+                        if not release_first.wait(5):
+                            raise TimeoutError("test did not release first download")
+                    return super().read(size)
+
+            def fake_urlopen(request, timeout):
+                with guard:
+                    state["calls"] += 1
+                    call = state["calls"]
+                return BlockingResponse(
+                    b"first-video" if call == 1 else b"second-video",
+                    block=(call == 1),
+                )
+
+            def worker():
+                try:
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+                except BaseException as exc:
+                    errors.append(exc)
+
+            with patch.object(agnes_engine, "_safe_urlopen", side_effect=fake_urlopen):
+                first = threading.Thread(target=worker)
+                second = threading.Thread(target=worker)
+                first.start()
+                self.assertTrue(first_inside.wait(5), "first download never entered response read")
+                second.start()
+                time.sleep(0.1)
+                self.assertEqual(state["calls"], 1, "second download entered while first held the lease")
+                release_first.set()
+                first.join(5)
+                second.join(5)
+
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(state["calls"], 2)
+            self.assertEqual(state["maximum"], 1)
+            self.assertEqual(state["closed"], 2)
+            self.assertEqual(destination.read_bytes(), b"second-video")
+
     def test_same_destination_downloads_are_serialized_through_parent_symlink_alias(self):
         import threading
         import time
