@@ -1886,12 +1886,15 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 from engines import agnes_engine, atomic_files
 destination = Path(sys.argv[1])
 temporary = Path(sys.argv[2])
 with atomic_files.destination_writer_lease(destination):
     temporary.write_bytes(b"published-before-crash")
-    agnes_engine._link_without_overwrite(temporary, destination)
+    # Force the ctypes/libc linkat path, rather than Python's os.link wrapper.
+    with patch.object(agnes_engine.os, "link", None, create=True):
+        agnes_engine._link_without_overwrite(temporary, destination)
     os._exit(87)
 """
             process = subprocess.run(
@@ -1908,9 +1911,20 @@ with atomic_files.destination_writer_lease(destination):
 
             # A just-published hardlink alias is recognizable by inode and
             # removable immediately; no 24-hour orphan delay is necessary.
-            removed = atomic_files.recover_publish_temporary_files(
-                destination, min_age_seconds=24 * 60 * 60
-            )
+            syncs = []
+            real_sync = atomic_files._fsync_directory_fd
+
+            def recording_sync(fd, path):
+                syncs.append(path)
+                return real_sync(fd, path)
+
+            with patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=recording_sync
+            ):
+                removed = atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=24 * 60 * 60
+                )
+            self.assertEqual(syncs, [root, root])
             self.assertEqual(removed, (temporary,))
             self.assertTrue(destination.is_file())
             self.assertEqual(destination.read_bytes(), b"published-before-crash")
