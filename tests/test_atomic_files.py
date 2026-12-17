@@ -63,6 +63,22 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"new-path-target")
             self.assertEqual(len(events), 1)
 
+    def test_native_renameat_replaces_relative_to_directory_fd(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".source", root / "destination"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                atomic_files._renameat_replace(
+                    directory_fd, os.fsencode(source.name), os.fsencode(destination.name)
+                )
+            finally:
+                os.close(directory_fd)
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"new")
+
     def test_durable_replace_fails_closed_when_libc_renameat_is_missing(self):
         from types import SimpleNamespace
         import errno
