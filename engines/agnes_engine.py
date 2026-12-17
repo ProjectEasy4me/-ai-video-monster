@@ -599,12 +599,18 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
         # pathname that now resolves elsewhere.
         atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
         if destination_existed:
-            durable_replace(
+            durable = durable_replace(
                 Path(temporary_name),
                 Path(destination.name),
                 expected_destination_identity=destination_identity,
                 directory_fd=directory_fd,
             )
+            if not durable:
+                logger.warning(
+                    "Agnes video was published over an existing destination, but "
+                    "directory fsync did not confirm crash durability: %s",
+                    destination,
+                )
         else:
             atomic_files.linkat_without_overwrite(
                 directory_fd, temporary_name, destination.name
