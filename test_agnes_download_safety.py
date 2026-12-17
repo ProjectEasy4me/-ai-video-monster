@@ -1330,7 +1330,7 @@ class AgnesParallelDownloadLeaseTests(unittest.TestCase):
             guard = threading.Lock()
             start = threading.Barrier(3)
 
-            def fake_download(_url, output):
+            def fake_download(_url, output, *, directory_fd=None):
                 with guard:
                     active["count"] += 1
                     active["maximum"] = max(active["maximum"], active["count"])
@@ -1374,7 +1374,7 @@ class AgnesParallelDownloadLeaseTests(unittest.TestCase):
             completed = []
             errors = []
 
-            def fake_download(_url, output):
+            def fake_download(_url, output, *, directory_fd=None):
                 both_inside.wait(timeout=3)
                 completed.append(output)
 
@@ -1406,7 +1406,7 @@ class AgnesWriterLeaseIntegrationTests(unittest.TestCase):
             destination = Path(directory) / "video.mp4"
             events = []
 
-            def fake_download(_url, output):
+            def fake_download(_url, output, *, directory_fd=None):
                 events.append("download")
                 with self.assertRaises(BlockingIOError):
                     with atomic_files.destination_writer_lease(
