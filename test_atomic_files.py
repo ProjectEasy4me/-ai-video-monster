@@ -227,6 +227,182 @@ class RenameExchangePrimitiveTests(unittest.TestCase):
                 self.assertEqual(destination.read_bytes(), b"old")
 
 
+class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
+    def _exchange_or_skip(self, source, destination):
+        try:
+            atomic_files.rename_exchange(source, destination)
+        except OSError as exc:
+            unsupported = {
+                __import__("errno").ENOSYS,
+                __import__("errno").EINVAL,
+                getattr(__import__("errno"), "EOPNOTSUPP", -1),
+                getattr(__import__("errno"), "ENOTSUP", -1),
+                __import__("errno").EPERM,
+            }
+            if exc.errno in unsupported:
+                self.skipTest(f"renameat2 exchange unavailable: {exc}")
+            raise
+
+    def test_exchange_uses_dirfd_and_basenames_not_ambient_absolute_paths(self):
+        calls = []
+        def fake_renameat2(dirfd, old_name, new_dirfd, new_name, flags):
+            calls.append((dirfd, old_name, new_dirfd, new_name, flags))
+            return 0
+        fake_libc = type("FakeLibC", (), {
+            "renameat2": staticmethod(fake_renameat2)
+        })()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            with patch.object(atomic_files.ctypes, "CDLL", return_value=fake_libc):
+                atomic_files.rename_exchange(source, destination)
+        self.assertEqual(len(calls), 1)
+        dirfd, old_name, new_dirfd, new_name, flags = calls[0]
+        self.assertGreaterEqual(dirfd, 0)
+        self.assertEqual(dirfd, new_dirfd)
+        self.assertEqual((old_name, new_name, flags), (b".publish.part", b"video.mp4", 2))
+
+    def test_exchange_rejects_symlink_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real_parent = root / "real"
+            real_parent.mkdir()
+            linked_parent = root / "linked"
+            try:
+                linked_parent.symlink_to(real_parent, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks unavailable")
+            source, destination = linked_parent / ".publish.part", linked_parent / "video.mp4"
+            with self.assertRaises(OSError):
+                atomic_files.rename_exchange(source, destination)
+
+    def test_recovery_inspector_classifies_exchange_before_and_after_crash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            source_id = atomic_files.capture_entry_identity(source)
+            destination_id = atomic_files.capture_entry_identity(destination)
+            self.assertEqual(
+                atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=destination_id,
+                ),
+                "not_exchanged",
+            )
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(
+                atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=destination_id,
+                ),
+                "exchanged",
+            )
+
+    def test_recovery_inspector_marks_concurrent_mutation_ambiguous_without_rollback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            source_id = atomic_files.capture_entry_identity(source)
+            destination_id = atomic_files.capture_entry_identity(destination)
+            destination.unlink()
+            destination.write_bytes(b"concurrent")
+            before = destination.read_bytes()
+            state = atomic_files.inspect_exchange_state(
+                source, destination,
+                expected_source_identity=source_id,
+                expected_destination_identity=destination_id,
+            )
+            self.assertEqual(state, "ambiguous")
+            self.assertEqual(destination.read_bytes(), before)
+            self.assertEqual(source.read_bytes(), b"new")
+
+    def test_recovery_inspector_tracks_symlink_entry_without_following_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination, target = (
+                root / ".publish.part", root / "video.mp4", root / "protected.mp4"
+            )
+            source.write_bytes(b"new")
+            target.write_bytes(b"protected")
+            try:
+                destination.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks unavailable")
+            source_id = atomic_files.capture_entry_identity(source)
+            link_id = atomic_files.capture_entry_identity(destination)
+            self.assertEqual(
+                atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=link_id,
+                ),
+                "not_exchanged",
+            )
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(
+                atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=link_id,
+                ),
+                "exchanged",
+            )
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_orphan_scanner_finds_uuid_publish_temps_but_never_deletes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = root / f".{destination.name}.0123456789abcdef0123456789abcdef.part"
+            unrelated = root / ".video.mp4.not-a-uuid.part"
+            candidate.write_bytes(b"orphan")
+            unrelated.write_bytes(b"keep")
+            found = atomic_files.find_publish_temporary_files(destination)
+            self.assertEqual(found, (candidate,))
+            self.assertTrue(candidate.exists())
+            self.assertTrue(unrelated.exists())
+
+    def test_orphan_scanner_preserves_symlink_candidate_and_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            target = root / "protected.mp4"
+            target.write_bytes(b"protected")
+            candidate = root / f".{destination.name}.abcdefabcdefabcdefabcdefabcdefab.part"
+            try:
+                candidate.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks unavailable")
+            found = atomic_files.find_publish_temporary_files(destination)
+            self.assertEqual(found, (candidate,))
+            self.assertTrue(candidate.is_symlink())
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_durable_exchange_keeps_displaced_entry_after_directory_fsync_error(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            with patch.object(
+                atomic_files, "fsync_directory",
+                side_effect=OSError(errno.EIO, "simulated post-exchange fsync failure"),
+            ):
+                durable = atomic_files.durable_exchange(source, destination)
+            self.assertFalse(durable)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertEqual(source.read_bytes(), b"old")
+
+
 class InterruptedFsyncTests(unittest.TestCase):
     def test_fsync_retries_eintr_before_returning_success(self):
         calls = {"count": 0}

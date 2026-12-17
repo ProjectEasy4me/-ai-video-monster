@@ -1,7 +1,9 @@
 """Crash-durable publication helpers for same-directory temporary files."""
 from __future__ import annotations
 
+import ctypes
 import errno
+import re
 import logging
 import os
 import stat
@@ -68,28 +70,11 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
     return True
 
 
-def rename_exchange(
-    source: str | os.PathLike[str],
-    destination: str | os.PathLike[str],
-) -> None:
-    """Atomically exchange two same-filesystem names using Linux renameat2.
-
-    RENAME_EXCHANGE (2) moves the old destination to source while publishing
-    source at destination. It preserves both directory entries across the
-    exchange, including symlinks as links. This is a primitive, not a
-    compare-and-swap: callers must inspect the displaced source and must not
-    assume a later rollback is race-free.
-
-    Android/Bionic builds that do not export renameat2 fail closed with
-    ENOSYS. No architecture-specific syscall-number fallback is attempted.
-    """
-    source_path, destination_path = Path(source), Path(destination)
-    if source_path.parent.resolve() != destination_path.parent.resolve():
-        raise ValueError("Atomic exchange requires a same-directory source and destination")
+def _renameat2_exchange(parent_fd: int, source_name: bytes, destination_name: bytes) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     renameat2 = getattr(libc, "renameat2", None)
     if renameat2 is None:
-        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS), str(destination_path))
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS), os.fsdecode(destination_name))
     renameat2.argtypes = (
         ctypes.c_int,
         ctypes.c_char_p,
@@ -99,23 +84,154 @@ def rename_exchange(
     )
     renameat2.restype = ctypes.c_int
     while True:
-        result = renameat2(
-            -100,
-            os.fsencode(source_path),
-            -100,
-            os.fsencode(destination_path),
-            2,
-        )
+        result = renameat2(parent_fd, source_name, parent_fd, destination_name, 2)
         if result == 0:
             return
         error_number = ctypes.get_errno()
         if error_number == errno.EINTR:
             continue
-        raise OSError(
-            error_number,
-            os.strerror(error_number),
-            str(destination_path),
+        raise OSError(error_number, os.strerror(error_number), os.fsdecode(destination_name))
+
+
+def rename_exchange(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+) -> None:
+    """Atomically exchange two names through a pinned, no-follow directory fd.
+
+    RENAME_EXCHANGE (2) moves the displaced destination to the source name.
+    It is not compare-and-swap and callers must retain/inspect the displaced
+    entry. The parent directory is opened once with O_NOFOLLOW|O_DIRECTORY;
+    both basenames are then resolved relative to that pinned directory fd.
+    Bionic exports renameat2 from API level 30; older libc versions and
+    filesystems without the operation fail closed.
+    """
+    source_path, destination_path = Path(source), Path(destination)
+    if source_path.parent != destination_path.parent:
+        raise ValueError("Atomic exchange requires a same-directory source and destination")
+    source_name, destination_name = source_path.name, destination_path.name
+    if source_name in ("", ".", "..") or destination_name in ("", ".", ".."):
+        raise ValueError("Atomic exchange requires plain file names")
+    if "/" in source_name or "/" in destination_name:
+        raise ValueError("Atomic exchange requires plain file names")
+    required_flags = ("O_DIRECTORY", "O_NOFOLLOW")
+    if any(not hasattr(os, flag) for flag in required_flags):
+        raise OSError(errno.ENOTSUP, "No-follow directory descriptors are unavailable")
+    directory_fd = os.open(
+        source_path.parent,
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+    )
+    try:
+        if not stat.S_ISDIR(os.fstat(directory_fd).st_mode):
+            raise NotADirectoryError(str(source_path.parent))
+        _renameat2_exchange(
+            directory_fd,
+            os.fsencode(source_name),
+            os.fsencode(destination_name),
         )
+    finally:
+        os.close(directory_fd)
+
+
+def capture_entry_identity(path: str | os.PathLike[str]) -> tuple[int, int, int, int, int] | None:
+    """Fingerprint a directory entry without following symlinks."""
+    try:
+        metadata = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_mode,
+        getattr(metadata, "st_ctime_ns", int(metadata.st_ctime * 1_000_000_000)),
+        metadata.st_size,
+    )
+
+
+def inspect_exchange_state(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+    *,
+    expected_source_identity: tuple[int, int, int, int, int],
+    expected_destination_identity: tuple[int, int, int, int, int],
+) -> str:
+    """Classify a possibly interrupted exchange without mutating either entry.
+
+    'not_exchanged' means both original fingerprints remain at their names;
+    'exchanged' means both fingerprints moved to the opposite names.
+    Any missing, changed, or concurrently replaced entry is 'ambiguous' and
+    must be handled manually; this helper never performs an unsafe rollback.
+    """
+    source_identity = capture_entry_identity(source)
+    destination_identity = capture_entry_identity(destination)
+    if (
+        source_identity == expected_source_identity
+        and destination_identity == expected_destination_identity
+    ):
+        return "not_exchanged"
+    if (
+        source_identity == expected_destination_identity
+        and destination_identity == expected_source_identity
+    ):
+        return "exchanged"
+    return "ambiguous"
+
+
+def find_publish_temporary_files(
+    destination: str | os.PathLike[str],
+) -> tuple[Path, ...]:
+    """List matching publish temporaries for recovery; never deletes candidates."""
+    destination_path = Path(destination)
+    prefix = f".{destination_path.name}."
+    candidates = []
+    try:
+        entries = os.scandir(destination_path.parent)
+    except FileNotFoundError:
+        return ()
+    with entries:
+        for entry in entries:
+            name = entry.name
+            if not name.startswith(prefix) or not name.endswith(".part"):
+                continue
+            token = name[len(prefix):-len(".part")]
+            if re.fullmatch(r"[0-9a-f]{32}", token) is None:
+                continue
+            try:
+                metadata = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+                candidates.append(destination_path.parent / name)
+    return tuple(sorted(candidates))
+
+
+def durable_exchange(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+) -> bool:
+    """Sync both regular files, exchange names, then sync the parent directory.
+
+    False means directory fsync is unsupported or failed after the exchange;
+    both names remain available for recovery. No automatic rollback is tried.
+    """
+    source_path, destination_path = Path(source), Path(destination)
+    if source_path.parent != destination_path.parent:
+        raise ValueError("Atomic exchange requires a same-directory source and destination")
+    fsync_file(source_path)
+    destination_metadata = os.lstat(destination_path)
+    if stat.S_ISREG(destination_metadata.st_mode):
+        fsync_file(destination_path)
+    elif not stat.S_ISLNK(destination_metadata.st_mode):
+        raise ValueError("Exchange destination must be a regular file or symlink")
+    rename_exchange(source_path, destination_path)
+    try:
+        return fsync_directory(destination_path.parent)
+    except OSError:
+        logger.warning(
+            "Atomic exchange completed but directory fsync failed; recovery is required",
+            exc_info=True,
+        )
+        return False
 
 
 def capture_destination_identity(path: str | os.PathLike[str]) -> tuple[int, int, int, int] | None:
