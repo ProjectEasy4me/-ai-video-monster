@@ -1315,6 +1315,58 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"complete-new-content")
 
 
+    def test_recovery_resyncs_destination_after_process_crash_post_replace(self):
+        import subprocess
+        import sys
+        import textwrap
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.mp4.crash.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-after-replace")
+            destination.write_bytes(b"old-before-replace")
+            child = textwrap.dedent("""
+                import os, sys
+                from pathlib import Path
+                from engines import atomic_files
+                source = Path(sys.argv[1])
+                destination = Path(sys.argv[2])
+                def crash_before_directory_sync(_path):
+                    os._exit(91)
+                atomic_files.fsync_directory = crash_before_directory_sync
+                atomic_files.durable_replace(source, destination)
+            """)
+            process = subprocess.run(
+                [sys.executable, "-c", child, str(source), str(destination)],
+                cwd=os.getcwd(), capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(process.returncode, 91, process.stderr)
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"new-after-replace")
+
+            syncs = []
+            real_sync = atomic_files._fsync_directory_fd
+
+            def recording_sync(fd, path):
+                syncs.append(path)
+                return real_sync(fd, path)
+
+            with patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=recording_sync
+            ):
+                self.assertEqual(
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=24 * 60 * 60
+                    ),
+                    (),
+                )
+
+            # One sync makes the persistent lease durable; the second repairs
+            # the publication directory entry left by the interrupted replace.
+            self.assertEqual(syncs, [root, root])
+            self.assertEqual(destination.read_bytes(), b"new-after-replace")
+
     def test_replace_failure_preserves_source_and_previous_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
