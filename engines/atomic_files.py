@@ -309,10 +309,14 @@ def destination_writer_lease(
 ):
     """Acquire a cooperative process-wide exclusive lease for a destination.
 
-    The lock inode is intentionally persistent and must never be unlinked:
-    unlinking a held flock file could split writers across different inodes.
-    Kernel flock ownership is released automatically if a process crashes.
-    The pinned parent directory descriptor is yielded for safe relative I/O.
+    The lock inode is intentionally persistent and must never be unlinked or
+    replaced: an external pathname exchange can split flock ownership across
+    two inodes. The post-flock identity check rejects a waiter that wakes on a
+    stale inode, but it cannot atomically fence a new opener of a replacement
+    inode while an older process still holds the original. The parent directory
+    must therefore be writable only by trusted cooperating processes. Kernel
+    flock ownership is released automatically if a process crashes. The pinned
+    parent directory descriptor is yielded for safe relative I/O.
     """
     destination_path = Path(destination)
     _require_writer_lease_capabilities()
