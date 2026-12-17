@@ -665,6 +665,79 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 atomic_files._writer_lease_path(through_alias),
             )
 
+    def test_writer_lease_excludes_parent_symlink_alias_to_same_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            alias = root / "alias"
+            try:
+                alias.symlink_to(root, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks unavailable")
+            direct = root / "video.mp4"
+            through_alias = alias / "video.mp4"
+            with atomic_files.destination_writer_lease(direct):
+                with self.assertRaises(BlockingIOError):
+                    with atomic_files.destination_writer_lease(
+                        through_alias, blocking=False
+                    ):
+                        self.fail("parent alias acquired a second lock inode")
+
+    def test_new_writer_lease_is_exactly_private_under_restrictive_umask(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            lock_path = atomic_files._writer_lease_path(destination)
+            previous_umask = os.umask(0o777)
+            try:
+                with atomic_files.destination_writer_lease(destination):
+                    self.assertEqual(stat.S_IMODE(lock_path.stat().st_mode), 0o600)
+            finally:
+                os.umask(previous_umask)
+
+    def test_writer_lease_fails_closed_without_descriptor_relative_open(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch.object(atomic_files, "_SUPPORTS_DIR_FD_OPEN", False):
+                with self.assertRaises(OSError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        self.fail("lease unexpectedly used path-based fallback")
+            self.assertEqual(caught.exception.errno, errno.ENOTSUP)
+
+    def test_recovery_fails_closed_without_descriptor_relative_unlink(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            candidate = self._candidate(Path(directory), destination)
+            candidate.write_bytes(b"orphan")
+            with patch.object(atomic_files, "_SUPPORTS_DIR_FD_UNLINK", False):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0
+                    )
+            self.assertEqual(caught.exception.errno, errno.ENOTSUP)
+            self.assertTrue(candidate.exists())
+
+    def test_android_bionic_descriptor_lease_and_recovery_capabilities(self):
+        import sys
+        android_api = getattr(sys, "getandroidapilevel", None)
+        if not callable(android_api):
+            self.skipTest("Not running on Android/Bionic")
+        self.assertTrue(atomic_files._SUPPORTS_DIR_FD_OPEN)
+        self.assertTrue(atomic_files._SUPPORTS_DIR_FD_STAT)
+        self.assertTrue(atomic_files._SUPPORTS_DIR_FD_UNLINK)
+        self.assertTrue(atomic_files._SUPPORTS_FD_LISTDIR)
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            candidate = self._candidate(Path(directory), destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with atomic_files.destination_writer_lease(destination):
+                self.assertTrue(atomic_files._writer_lease_path(destination).is_file())
+            removed = atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=0, now=now
+            )
+            self.assertEqual(removed, (candidate,))
+
     def test_writer_lease_detects_lock_path_exchange_after_open(self):
         import errno
         destination = Path(tempfile.mkdtemp()) / "video.mp4"

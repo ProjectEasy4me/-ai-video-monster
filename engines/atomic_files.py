@@ -15,6 +15,29 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# Capture capability support at import time so test doubles replacing os
+# functions do not accidentally change the platform capability decision.
+_SUPPORTS_DIR_FD_OPEN = os.open in getattr(os, "supports_dir_fd", set())
+_SUPPORTS_DIR_FD_STAT = os.stat in getattr(os, "supports_dir_fd", set())
+_SUPPORTS_DIR_FD_UNLINK = os.unlink in getattr(os, "supports_dir_fd", set())
+_SUPPORTS_FD_LISTDIR = os.listdir in getattr(os, "supports_fd", set())
+
+
+def _require_writer_lease_capabilities(*, recovery: bool = False) -> None:
+    required = (
+        _SUPPORTS_DIR_FD_OPEN
+        and _SUPPORTS_DIR_FD_STAT
+        and hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+    )
+    if recovery:
+        required = required and _SUPPORTS_DIR_FD_UNLINK and _SUPPORTS_FD_LISTDIR
+    if not required:
+        raise OSError(
+            errno.ENOTSUP,
+            "Required descriptor-relative filesystem operations are unavailable",
+        )
+
 _UNSUPPORTED_DIRECTORY_FSYNC_ERRNOS = frozenset(
     value
     for value in (
@@ -207,12 +230,9 @@ def destination_writer_lease(
     The pinned parent directory descriptor is yielded for safe relative I/O.
     """
     destination_path = Path(destination)
-    if not hasattr(os, "O_NOFOLLOW"):
-        raise OSError(errno.ENOTSUP, "No-follow writer leases are unavailable")
+    _require_writer_lease_capabilities()
     parent = Path(destination_path.parent.resolve())
     lock_path = parent / f".{destination_path.name}.avm-writer.lock"
-    if not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")):
-        raise OSError(errno.ENOTSUP, "No-follow directory-relative writer leases are unavailable")
     directory_fd = os.open(
         parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         | getattr(os, "O_CLOEXEC", 0)
@@ -220,8 +240,15 @@ def destination_writer_lease(
     descriptor = None
     acquired = False
     try:
-        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-        descriptor = os.open(lock_path.name, flags, 0o600, dir_fd=directory_fd)
+        flags = os.O_RDWR | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        try:
+            descriptor = os.open(
+                lock_path.name, flags | os.O_CREAT | os.O_EXCL,
+                0o600, dir_fd=directory_fd,
+            )
+            os.fchmod(descriptor, 0o600)
+        except FileExistsError:
+            descriptor = os.open(lock_path.name, flags, dir_fd=directory_fd)
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise OSError(errno.EINVAL, "Writer lease must be a regular file")
@@ -229,8 +256,9 @@ def destination_writer_lease(
             raise OSError(errno.EMLINK, "Writer lease must not be hard-linked")
         if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
             raise OSError(errno.EPERM, "Writer lease is not owned by this process user")
-        if stat.S_IMODE(metadata.st_mode) & 0o077:
-            raise OSError(errno.EPERM, "Writer lease permissions are too broad")
+        permission_bits = stat.S_IMODE(metadata.st_mode)
+        if permission_bits & 0o077 or permission_bits & 0o600 != 0o600:
+            raise OSError(errno.EPERM, "Writer lease must have private owner read/write permissions")
         operation = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
         fcntl.flock(descriptor, operation)
         acquired = True
@@ -297,12 +325,7 @@ def recover_publish_temporary_files(
         with lease as directory_fd:
             lease_acquired = True
             parent = destination_path.parent.resolve()
-            if os.listdir not in getattr(os, "supports_fd", set()):
-                raise OSError(
-                    errno.ENOTSUP,
-                    "Descriptor-relative directory listing is unavailable for orphan recovery",
-                    str(parent),
-                )
+            _require_writer_lease_capabilities(recovery=True)
             prefix = f".{destination_path.name}."
             for name in os.listdir(directory_fd):
                 if not name.startswith(prefix) or not name.endswith(".part"):

@@ -1194,6 +1194,55 @@ class AgnesParallelDownloadLeaseTests(unittest.TestCase):
             self.assertEqual(len(entered), 2)
             self.assertEqual(active["maximum"], 1)
 
+    def test_same_destination_downloads_are_serialized_through_parent_symlink_alias(self):
+        import threading
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            alias = root / "alias"
+            try:
+                alias.symlink_to(root, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks unavailable")
+            destinations = [root / "video.mp4", alias / "video.mp4"]
+            active = {"count": 0, "maximum": 0}
+            errors = []
+            guard = threading.Lock()
+            start = threading.Barrier(3)
+
+            def fake_download(_url, output):
+                with guard:
+                    active["count"] += 1
+                    active["maximum"] = max(active["maximum"], active["count"])
+                time.sleep(0.06)
+                with guard:
+                    active["count"] -= 1
+
+            def worker(destination):
+                try:
+                    start.wait()
+                    agnes_engine._download("https://cdn.example/video.mp4", destination)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            with patch.object(
+                atomic_files, "recover_publish_temporary_files", return_value=()
+            ), patch.object(
+                agnes_engine, "_download_with_lease", side_effect=fake_download
+            ):
+                threads = [
+                    threading.Thread(target=worker, args=(destination,))
+                    for destination in destinations
+                ]
+                for thread in threads:
+                    thread.start()
+                start.wait()
+                for thread in threads:
+                    thread.join(timeout=5)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(active["maximum"], 1)
+
     def test_different_destination_downloads_can_run_concurrently(self):
         import threading
         with tempfile.TemporaryDirectory() as directory:
