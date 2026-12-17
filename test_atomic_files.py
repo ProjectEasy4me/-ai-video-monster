@@ -1322,13 +1322,21 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
                     os._exit(81)
                 atomic_files.os.unlink = crash_before_unlink
             elif stage == "before_fsync":
+                calls = {"count": 0}
                 def crash_before_fsync(fd, path):
-                    os._exit(82)
+                    calls["count"] += 1
+                    if calls["count"] == 2:
+                        os._exit(82)
+                    return real_sync(fd, path)
                 atomic_files._fsync_directory_fd = crash_before_fsync
             elif stage == "after_fsync":
+                calls = {"count": 0}
                 def crash_after_fsync(fd, path):
-                    real_sync(fd, path)
-                    os._exit(83)
+                    calls["count"] += 1
+                    result = real_sync(fd, path)
+                    if calls["count"] == 2:
+                        os._exit(83)
+                    return result
                 atomic_files._fsync_directory_fd = crash_after_fsync
             atomic_files.recover_publish_temporary_files(
                 destination, min_age_seconds=0
