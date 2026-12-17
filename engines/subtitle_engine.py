@@ -6,7 +6,7 @@ import stat
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from engines.atomic_files import durable_replace, destination_writer_leases, _fsync_directory_fd
+from engines.atomic_files import durable_replace, destination_writer_leases, _fsync_directory_fd, _fsync_fd, _close_fd_preserving_exception, _assert_pinned_directory_path
 
 MAX_SRT_BYTES = 1 * 1024 * 1024
 MAX_CUES = 500
@@ -222,7 +222,7 @@ def _edit_subtitle_cue_locked(
         with os.fdopen(source_fd, "rb", closefd=False) as handle:
             source_bytes = handle.read(MAX_SRT_BYTES + 1)
     finally:
-        os.close(source_fd)
+        _close_fd_preserving_exception(source_fd)
     if type(cue_number) is not int or cue_number < 1:
         raise ValueError("Die Untertitelnummer muss mindestens 1 sein.")
     if not isinstance(replacement_text, str) or not replacement_text.strip() or len(replacement_text) > MAX_CUE_CHARS:
@@ -255,13 +255,34 @@ def _edit_subtitle_cue_locked(
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(normalized)
             handle.flush()
-            os.fsync(handle.fileno())
+            _fsync_fd(handle.fileno())
+        _assert_pinned_directory_path(source.parent, directory_fd)
         durable_replace(
             Path(temporary_name), Path(target.name), directory_fd=directory_fd
         )
+        _assert_pinned_directory_path(source.parent, directory_fd)
         if target.name != source.name:
-            os.unlink(source.name, dir_fd=directory_fd)
-            _fsync_directory_fd(directory_fd, target.parent)
+            try:
+                os.unlink(source.name, dir_fd=directory_fd)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                # The SRT is already atomically published. A retained VTT is
+                # a safe duplicate, not a failed edit that should be retried.
+                import logging
+                logging.getLogger(__name__).warning(
+                    "SRT was published but the source VTT could not be removed",
+                    exc_info=True,
+                )
+            else:
+                try:
+                    _fsync_directory_fd(directory_fd, target.parent)
+                except OSError:
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "SRT was published and VTT removed, but directory fsync failed",
+                        exc_info=True,
+                    )
     except BaseException:
         try:
             os.unlink(temporary_name, dir_fd=directory_fd)
