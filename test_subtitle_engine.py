@@ -366,5 +366,33 @@ class ASSTests(unittest.TestCase):
         self.assertTrue(all(left.end_ms <= right.start_ms for left, right in zip(cues, cues[1:])))
 
 
+    def test_vtt_source_removal_directory_fsync_failure_is_logged_after_durable_srt_publish(self):
+        from unittest.mock import patch
+        import engines.subtitle_engine as subtitle_engine
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "words.vtt"
+            source.write_text(
+                "WEBVTT\\n\\n00:00:00.100 --> 00:00:00.400\\nHello\\n",
+                encoding="utf-8",
+            )
+            with patch(
+                "engines.subtitle_engine._fsync_directory_fd",
+                return_value=False,
+            ), self.assertLogs("engines.subtitle_engine", level="WARNING") as captured:
+                edited = edit_subtitle_cue(
+                    source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+                )
+
+            self.assertFalse(source.exists(), "VTT removal was committed before its directory fsync")
+            self.assertTrue(edited.is_file(), "the previously synced SRT publication must remain")
+            self.assertIn("Hallo", edited.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any("VTT removed" in line and "did not confirm crash durability" in line
+                    for line in captured.output),
+                captured.output,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
