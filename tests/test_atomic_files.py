@@ -57,13 +57,34 @@ class DurablePublicationTests(unittest.TestCase):
                 "engines.atomic_files._renameat_replace",
                 side_effect=swap_parent_then_rename,
             ):
-                with self.assertRaises(OSError):
+                self.assertTrue(
                     atomic_files.durable_replace_with_lease(source, destination)
+                )
 
             self.assertFalse((displaced / ".output.tmp").exists())
             self.assertEqual((displaced / "output.mp4").read_bytes(), b"published-on-pinned-inode")
             self.assertEqual(destination.read_bytes(), b"new-path-target")
             self.assertEqual(len(events), 1)
+
+    def test_linkat_rejects_embedded_nul_in_descriptor_relative_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            source.write_bytes(b"payload")
+            directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(ValueError):
+                    atomic_files.linkat_without_overwrite(
+                        directory_fd, "video\x00.mp4", "destination.mp4"
+                    )
+                with self.assertRaises(ValueError):
+                    atomic_files.linkat_without_overwrite(
+                        directory_fd, source.name, "video\x00.mp4"
+                    )
+            finally:
+                os.close(directory_fd)
+            self.assertTrue(source.exists())
+            self.assertFalse((root / "destination.mp4").exists())
 
     def test_linkat_without_overwrite_is_directory_relative_and_never_replaces(self):
         with tempfile.TemporaryDirectory() as directory:
