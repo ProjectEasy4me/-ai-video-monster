@@ -36,6 +36,19 @@ ANIMATIONS = {"none", "fade", "pop", "word-pop", "word-fade", "word-bounce"}
 MAX_VTT_BYTES = MAX_SRT_BYTES
 
 
+class SubtitlePathDetachedError(OSError):
+    """SRT was committed to the pinned directory, but its pathname was exchanged."""
+
+    def __init__(self, path: str | Path):
+        super().__init__(
+            getattr(errno, "ESTALE", errno.EIO),
+            "SRT wurde veröffentlicht, aber das Untertitelverzeichnis wurde "
+            "während des Vorgangs ausgetauscht; die ursprüngliche VTT-Datei "
+            "wurde beibehalten. Keine automatische Wiederholung.",
+            os.fspath(path),
+        )
+
+
 @dataclass(frozen=True)
 class Cue:
     start_ms: int
@@ -310,11 +323,7 @@ def _edit_subtitle_cue_locked(
                         exc_info=True,
                     )
         if path_detached:
-            raise OSError(
-                getattr(errno, "ESTALE", errno.EIO),
-                "Subtitle parent pathname changed after SRT publication",
-                os.fspath(source.parent),
-            )
+            raise SubtitlePathDetachedError(source.parent)
     except BaseException:
         try:
             os.unlink(temporary_name, dir_fd=directory_fd)
