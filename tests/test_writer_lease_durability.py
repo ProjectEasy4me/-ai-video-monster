@@ -449,5 +449,104 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                             stream.close()
 
 
+    def test_waiter_on_replaced_lock_inode_fails_closed_after_competing_reacquisition(self):
+        if os.name != "posix" or not hasattr(signal, "SIGKILL") or not hasattr(signal, "pause"):
+            self.skipTest("POSIX SIGKILL/flock process semantics unavailable")
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+            replacement = Path(directory) / "replacement.lock"
+            replacement.write_bytes(b"replacement")
+            replacement.chmod(0o600)
+            repository_root = Path(__file__).resolve().parents[1]
+            holder_script = (
+                "import signal, sys\\n"
+                "from pathlib import Path\\n"
+                "from engines.atomic_files import destination_writer_lease\\n"
+                "with destination_writer_lease(Path(sys.argv[1])):\\n"
+                "    print('HELD', flush=True)\\n"
+                "    while True: signal.pause()\\n"
+            )
+            waiter_script = (
+                "import errno, sys\\n"
+                "from pathlib import Path\\n"
+                "import engines.atomic_files as atomic_files\\n"
+                "real_flock = atomic_files.fcntl.flock\\n"
+                "def announce_wait(fd, operation):\\n"
+                "    if operation & atomic_files.fcntl.LOCK_EX and not operation & atomic_files.fcntl.LOCK_NB:\\n"
+                "        print('WAITING', flush=True)\\n"
+                "    return real_flock(fd, operation)\\n"
+                "atomic_files.fcntl.flock = announce_wait\\n"
+                "try:\\n"
+                "    with atomic_files.destination_writer_lease(Path(sys.argv[1])):\\n"
+                "        print('UNEXPECTED_LEASE', flush=True)\\n"
+                "except OSError as error:\\n"
+                "    if error.errno != getattr(errno, 'ESTALE', errno.EIO): raise\\n"
+                "    print('STALE_REJECTED', flush=True)\\n"
+            )
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_script, str(destination)],
+                cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True,
+            )
+            waiter = None
+
+            def read_line_with_timeout(process, timeout=10):
+                deadline = time.monotonic() + timeout
+                line = bytearray()
+                fd = process.stdout.fileno()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    ready, _, _ = select.select([fd], [], [], max(0.0, remaining))
+                    self.assertTrue(
+                        ready,
+                        f"child handshake timed out (returncode={process.poll()})",
+                    )
+                    chunk = os.read(fd, 1)
+                    if not chunk:
+                        return line.decode(errors="replace").strip()
+                    if chunk == b"\\n":
+                        return line.decode(errors="replace").strip()
+                    line.extend(chunk)
+
+            try:
+                self.assertEqual(read_line_with_timeout(holder), "HELD")
+                waiter = subprocess.Popen(
+                    [sys.executable, "-c", waiter_script, str(destination)],
+                    cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True,
+                )
+                self.assertEqual(read_line_with_timeout(waiter), "WAITING")
+                # Exchange the persistent pathname while the waiter is queued
+                # on the old inode. Once the holder exits, that waiter must
+                # reject the stale inode rather than enter the critical section.
+                os.replace(replacement, lock_path)
+                replacement_identity = (lock_path.stat().st_dev, lock_path.stat().st_ino)
+                holder.send_signal(signal.SIGKILL)
+                self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
+                waiter_stdout, waiter_stderr = waiter.communicate(timeout=15)
+                self.assertEqual(waiter.returncode, 0, waiter_stderr)
+                self.assertEqual(waiter_stdout.strip().splitlines(), ["WAITING", "STALE_REJECTED"])
+                with atomic_files.destination_writer_lease(destination, blocking=False):
+                    self.assertEqual(
+                        (lock_path.stat().st_dev, lock_path.stat().st_ino),
+                        replacement_identity,
+                    )
+            finally:
+                for process in (holder, waiter):
+                    if process is not None:
+                        if process.poll() is None:
+                            try:
+                                process.kill()
+                            except ProcessLookupError:
+                                pass
+                            process.wait(timeout=5)
+                        for stream in (process.stdout, process.stderr):
+                            if stream is not None and not stream.closed:
+                                stream.close()
+
+
 if __name__ == "__main__":
     unittest.main()
