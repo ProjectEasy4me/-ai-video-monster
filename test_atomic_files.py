@@ -118,6 +118,67 @@ class RenameExchangePrimitiveTests(unittest.TestCase):
             self.assertEqual(source.resolve(), target)
             self.assertEqual(target.read_bytes(), b"protected")
 
+    def test_exchange_exposes_replaced_regular_destination_for_identity_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"original")
+            expected = atomic_files.capture_destination_identity(destination)
+            destination.unlink()
+            destination.write_bytes(b"concurrent-writer")
+            concurrent_identity = atomic_files.capture_destination_identity(destination)
+            self._exchange_or_skip(source, destination)
+            displaced_identity = atomic_files.capture_destination_identity(source)
+            self.assertNotEqual(displaced_identity, expected)
+            self.assertEqual(displaced_identity, concurrent_identity)
+            # Do not discard the displaced target. In a quiescent directory,
+            # exchange back restores the concurrent writer's file.
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(destination.read_bytes(), b"concurrent-writer")
+            self.assertEqual(source.read_bytes(), b"new")
+
+    def test_exchange_exposes_concurrently_inserted_symlink_for_identity_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            target = root / "protected.mp4"
+            source.write_bytes(b"new")
+            target.write_bytes(b"protected")
+            destination.write_bytes(b"original")
+            expected = atomic_files.capture_destination_identity(destination)
+            destination.unlink()
+            destination.symlink_to(target)
+            self._exchange_or_skip(source, destination)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertTrue(source.is_symlink())
+            self.assertNotEqual(
+                atomic_files.capture_destination_identity(source), expected
+            )
+            # Rollback in this controlled test restores the symlink entry,
+            # not its target. This does not claim rollback is race-free.
+            self._exchange_or_skip(source, destination)
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_exchange_directory_fsync_failure_keeps_both_entries_recoverable(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".publish.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            self._exchange_or_skip(source, destination)
+            with patch.object(
+                atomic_files, "_fsync_fd",
+                side_effect=OSError(errno.EIO, "simulated crash-window fsync error"),
+            ):
+                with self.assertRaises(OSError):
+                    atomic_files.fsync_directory(root)
+            self.assertEqual(destination.read_bytes(), b"new")
+            self.assertEqual(source.read_bytes(), b"old")
+
     def test_exchange_rejects_cross_directory_paths_before_syscall(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
