@@ -1847,5 +1847,56 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
                     pass
 
 
+    def test_new_destination_temp_unlink_failure_retries_without_false_download_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([b"complete-video"])
+            real_unlink = Path.unlink
+            attempts = {"count": 0}
+
+            def fail_once(path, *args, **kwargs):
+                if path.name.startswith(".video.mp4.") and path.name.endswith(".part"):
+                    attempts["count"] += 1
+                    if attempts["count"] == 1:
+                        raise OSError("simulated transient temp unlink failure")
+                return real_unlink(path, *args, **kwargs)
+
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ), patch.object(Path, "unlink", new=fail_once):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4", destination
+                )
+
+            self.assertGreaterEqual(attempts["count"], 2)
+            self.assertEqual(destination.read_bytes(), b"complete-video")
+            self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+
+    def test_real_android_bionic_linkat_fallback_is_no_replace(self):
+        import sys
+
+        if not callable(getattr(sys, "getandroidapilevel", None)):
+            self.skipTest("Not running on Android/Bionic")
+        if callable(getattr(agnes_engine.os, "link", None)):
+            self.skipTest("This Android Python exposes os.link; Bionic fallback is not active")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"android-video")
+            agnes_engine._link_without_overwrite(source, destination)
+            self.assertEqual(destination.read_bytes(), b"android-video")
+            self.assertEqual(source.read_bytes(), b"android-video")
+
+            other = root / ".other.part"
+            other.write_bytes(b"must-remain")
+            with self.assertRaises(FileExistsError):
+                agnes_engine._link_without_overwrite(other, destination)
+            self.assertEqual(destination.read_bytes(), b"android-video")
+            self.assertEqual(other.read_bytes(), b"must-remain")
+
+
 if __name__ == "__main__":
     unittest.main()
