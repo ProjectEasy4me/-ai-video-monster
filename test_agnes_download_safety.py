@@ -1874,6 +1874,41 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
 
+    def test_persistent_temp_unlink_and_directory_fsync_failures_leave_recoverable_orphan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse([b"published-video"])
+            real_unlink = Path.unlink
+            failures = {"unlink": 0}
+
+            def fail_temp_unlink(path, *args, **kwargs):
+                if path.name.startswith(".video.mp4.") and path.name.endswith(".part"):
+                    failures["unlink"] += 1
+                    raise OSError("simulated persistent temp unlink failure")
+                return real_unlink(path, *args, **kwargs)
+
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ), patch.object(
+                agnes_engine, "fsync_directory",
+                side_effect=OSError("simulated post-publication directory fsync failure"),
+            ), patch.object(Path, "unlink", new=fail_temp_unlink):
+                agnes_engine._download(
+                    "https://cdn.example/video.mp4", destination
+                )
+
+            self.assertGreaterEqual(failures["unlink"], 2)
+            self.assertEqual(destination.read_bytes(), b"published-video")
+            orphans = list(Path(directory).glob(".video.mp4.*.part"))
+            self.assertEqual(len(orphans), 1)
+            removed = atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=0
+            )
+            self.assertEqual(removed, tuple(orphans))
+            self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
+            self.assertEqual(destination.read_bytes(), b"published-video")
+
+
     def test_real_android_bionic_linkat_fallback_is_no_replace(self):
         import sys
 
