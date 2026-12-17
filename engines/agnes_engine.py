@@ -568,7 +568,23 @@ def _download_with_lease(url: str, destination: Path):
             fsync_file(temporary)
             _link_without_overwrite(temporary, destination)
             temporary.unlink(missing_ok=True)
-            fsync_directory(destination.parent)
+            # Publication is already visible after link/rename. A later
+            # directory-fsync I/O error cannot safely be reported as a failed
+            # download: callers might retry even though the destination exists.
+            try:
+                if not fsync_directory(destination.parent):
+                    logger.warning(
+                        "Agnes-Video wurde veröffentlicht, aber Directory-fsync "
+                        "wird vom Dateisystem nicht unterstützt: %s",
+                        destination,
+                    )
+            except OSError:
+                logger.warning(
+                    "Agnes-Video wurde veröffentlicht, aber Directory-fsync "
+                    "schlug fehl; Crash-Dauerhaftigkeit ist nicht bestätigt: %s",
+                    destination,
+                    exc_info=True,
+                )
 
     except BaseException:
         _remove_temporary_file(temporary)
