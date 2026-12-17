@@ -1,6 +1,5 @@
 """Independent durability and failure-injection tests for writer leases."""
 import errno
-import multiprocessing
 import os
 import tempfile
 import unittest
@@ -56,6 +55,31 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             lock = Path(directory) / ".render.mp4.avm-writer.lock"
             self.assertTrue(lock.exists())
             self.assertEqual(os.stat(lock).st_mode & 0o077, 0)
+
+    def test_existing_lock_is_resynced_before_acquisition(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            with atomic_files.destination_writer_lease(destination):
+                pass
+            events = []
+            real_fsync = atomic_files._fsync_fd
+            real_directory_fsync = atomic_files._fsync_directory_fd
+
+            def record_file_sync(fd):
+                events.append("file")
+                return real_fsync(fd)
+
+            def record_directory_sync(fd, path):
+                events.append("directory")
+                return real_directory_fsync(fd, path)
+
+            with patch.object(atomic_files, "_fsync_fd", side_effect=record_file_sync), patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=record_directory_sync
+            ):
+                with atomic_files.destination_writer_lease(destination):
+                    self.assertEqual(events, ["file", "directory"])
 
     def test_fchmod_failure_propagates_without_acquiring_flock(self):
         if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
