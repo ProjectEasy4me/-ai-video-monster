@@ -153,7 +153,14 @@ def _resolve_public_https_addresses(hostname: str, port: int):
             address = ipaddress.ip_address(sockaddr[0].split("%", 1)[0])
         except (ValueError, AttributeError, IndexError) as exc:
             raise ValueError("DNS lieferte eine ungültige IP-Adresse.") from exc
-        if not address.is_global:
+        if (
+            not address.is_global
+            or address.is_multicast
+            or address.is_unspecified
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+        ):
             raise ValueError(
                 "Agnes-DNS lieferte eine nicht öffentliche IP-Adresse."
             )
