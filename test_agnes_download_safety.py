@@ -587,6 +587,64 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         self.assertEqual(handler._context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(handler._check_hostname)
 
+    def test_redirect_handler_bounds_chain_length_and_repeated_targets(self):
+        handler = agnes_engine._SafeRedirectHandler()
+        self.assertEqual(handler.max_redirections, 5)
+        self.assertEqual(handler.max_repeats, 3)
+
+    def test_dns_timeout_is_propagated_without_falling_back_to_unpinned_transport(self):
+        error = agnes_engine.socket.gaierror(
+            getattr(agnes_engine.socket, "EAI_AGAIN", -3),
+            "temporary DNS failure",
+        )
+        with patch.object(agnes_engine.socket, "getaddrinfo", side_effect=error) as resolve:
+            with self.assertRaises(agnes_engine.socket.gaierror):
+                agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+        resolve.assert_called_once_with(
+            "cdn.example", 443, type=agnes_engine.socket.SOCK_STREAM
+        )
+
+    def test_download_socket_abort_cleans_partial_file_and_preserves_existing_output(self):
+        class InterruptedResponse(FakeResponse):
+            def read(self, size=-1):
+                if self.chunks:
+                    return self.chunks.pop(0)
+                raise ConnectionResetError("peer reset during body")
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-good-video")
+            response = InterruptedResponse([b"partial-video"])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(ConnectionResetError, "peer reset"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"previous-good-video")
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+            self.assertEqual(
+                list(Path(directory).glob(".video.mp4.*.part")), []
+            )
+
+    def test_download_dns_failure_does_not_create_partial_output(self):
+        error = agnes_engine.socket.gaierror(
+            getattr(agnes_engine.socket, "EAI_AGAIN", -3),
+            "temporary DNS failure",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch.object(
+                agnes_engine, "_safe_urlopen", side_effect=error
+            ) as open_url:
+                with self.assertRaises(agnes_engine.socket.gaierror):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            open_url.assert_called_once()
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
