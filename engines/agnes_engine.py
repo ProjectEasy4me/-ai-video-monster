@@ -211,7 +211,7 @@ class _PinnedHTTPSHandler(HTTPSHandler):
     def https_open(self, request):
         parsed = urlsplit(request.full_url)
         hostname = parsed.hostname
-        port = parsed.port or 443
+        port = parsed.port if parsed.port is not None else 443
         pinned_addresses = _resolve_public_https_addresses(hostname, port)
         return self.do_open(
             lambda _host, **kwargs: _PinnedHTTPSConnection(
@@ -366,8 +366,11 @@ def _validate_public_https_url(url: str, description: str) -> None:
     try:
         parsed = urlsplit(url)
         hostname = parsed.hostname
-        # Accessing .port also validates malformed port syntax.
-        parsed.port
+        # Accessing .port validates malformed syntax; port zero is not a
+        # usable HTTPS destination and must not silently become the default.
+        parsed_port = parsed.port
+        if parsed_port == 0:
+            raise ValueError("HTTPS-Port 0 ist ungültig.")
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Ungültige {description}.") from exc
 
