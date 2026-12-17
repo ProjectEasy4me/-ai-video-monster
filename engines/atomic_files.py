@@ -693,7 +693,17 @@ def durable_replace(
         raise
     finally:
         if owns_directory_fd:
-            _close_fd_preserving_exception(directory_fd)
+            try:
+                _close_fd_preserving_exception(directory_fd)
+            except OSError:
+                if not published:
+                    raise
+                logger.warning(
+                    "Published file is durable, but closing its pinned directory "
+                    "descriptor reported an error: %s",
+                    destination_path,
+                    exc_info=True,
+                )
 
 
 def durable_replace_with_lease(
