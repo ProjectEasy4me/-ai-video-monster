@@ -370,33 +370,38 @@ class ASSTests(unittest.TestCase):
         from unittest.mock import patch
         import engines.subtitle_engine as subtitle_engine
 
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "words.vtt"
-            source.write_text(
-                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
-                encoding="utf-8",
-            )
-            # Two writer-lease directory syncs, one SRT publication sync,
-            # then the VTT-removal sync which this test intentionally fails.
-            with patch(
-                "engines.subtitle_engine._fsync_directory_fd",
-                side_effect=[True, True, True, False],
-            ) as directory_sync, self.assertLogs(
-                "engines.subtitle_engine", level="WARNING"
-            ) as captured:
-                edited = edit_subtitle_cue(
-                    source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+        for failure in (False, OSError("VTT removal directory fsync failed")):
+            with self.subTest(failure=repr(failure)), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "words.vtt"
+                source.write_text(
+                    "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
+                    encoding="utf-8",
                 )
+                # Two writer-lease directory syncs, one SRT publication sync,
+                # then the VTT-removal sync which this test intentionally fails.
+                with patch(
+                    "engines.subtitle_engine._fsync_directory_fd",
+                    side_effect=[True, True, True, failure],
+                ) as directory_sync, self.assertLogs(
+                    "engines.subtitle_engine", level="WARNING"
+                ) as captured:
+                    edited = edit_subtitle_cue(
+                        source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
+                    )
 
-            self.assertEqual(directory_sync.call_count, 4)
-            self.assertFalse(source.exists(), "VTT removal was committed before its directory fsync")
-            self.assertTrue(edited.is_file(), "the previously synced SRT publication must remain")
-            self.assertIn("Hallo", edited.read_text(encoding="utf-8"))
-            self.assertTrue(
-                any("VTT removed" in line and "did not confirm crash durability" in line
-                    for line in captured.output),
-                captured.output,
-            )
+                self.assertEqual(directory_sync.call_count, 4)
+                self.assertFalse(source.exists(), "VTT removal was committed before its directory fsync")
+                self.assertTrue(edited.is_file(), "the previously synced SRT publication must remain")
+                self.assertIn("Hallo", edited.read_text(encoding="utf-8"))
+                expected_warning = (
+                    "did not confirm crash durability"
+                    if failure is False else "directory fsync failed"
+                )
+                self.assertTrue(
+                    any("VTT removed" in line and expected_warning in line
+                        for line in captured.output),
+                    captured.output,
+                )
 
 
 if __name__ == "__main__":
