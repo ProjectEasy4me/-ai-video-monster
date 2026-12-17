@@ -607,6 +607,156 @@ class ProcessCrashAndConcurrentExchangeTests(unittest.TestCase):
         self.assertEqual(state, "ambiguous")
 
 
+class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
+    def _candidate(self, root, destination, token="0123456789abcdef0123456789abcdef"):
+        return root / f".{destination.name}.{token}.part"
+
+    def test_writer_lease_excludes_second_process_descriptor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with atomic_files.destination_writer_lease(destination):
+                with self.assertRaises(BlockingIOError):
+                    with atomic_files.destination_writer_lease(destination, blocking=False):
+                        self.fail("second writer unexpectedly acquired the lease")
+
+    def test_recovery_skips_candidates_while_download_lease_is_held(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"partial")
+            old = candidate.stat().st_mtime - 7200
+            os.utime(candidate, (old, old))
+            with atomic_files.destination_writer_lease(destination):
+                removed = atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=60, now=old + 7200
+                )
+            self.assertEqual(removed, ())
+            self.assertTrue(candidate.exists())
+
+    def test_recovery_removes_only_old_regular_uuid_candidates_and_fsyncs_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            old_candidate = self._candidate(root, destination)
+            young_candidate = self._candidate(
+                root, destination, "abcdefabcdefabcdefabcdefabcdefab"
+            )
+            unrelated = root / ".video.mp4.not-a-uuid.part"
+            old_candidate.write_bytes(b"orphan")
+            young_candidate.write_bytes(b"active-looking")
+            unrelated.write_bytes(b"unrelated")
+            now = max(old_candidate.stat().st_mtime, young_candidate.stat().st_mtime) + 3600
+            old = now - 7200
+            os.utime(old_candidate, (old, old))
+            with patch.object(atomic_files, "fsync_directory", wraps=atomic_files.fsync_directory) as sync:
+                removed = atomic_files.recover_publish_temporary_files(
+                    destination, min_age_seconds=1800, now=now
+                )
+            self.assertEqual(removed, (old_candidate,))
+            self.assertFalse(old_candidate.exists())
+            self.assertTrue(young_candidate.exists())
+            self.assertTrue(unrelated.exists())
+            sync.assert_called_once_with(root)
+
+    def test_recovery_does_not_follow_or_delete_symlink_candidates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            target = root / "protected.mp4"
+            target.write_bytes(b"protected")
+            candidate = self._candidate(root, destination)
+            try:
+                candidate.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks unavailable")
+            removed = atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=0
+            )
+            self.assertEqual(removed, ())
+            self.assertTrue(candidate.is_symlink())
+            self.assertEqual(target.read_bytes(), b"protected")
+
+    def test_process_crash_releases_kernel_lease_and_recovery_cleans_orphan(self):
+        import subprocess
+        import sys
+        import textwrap
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            child = textwrap.dedent("""
+                import os, sys
+                from pathlib import Path
+                from engines.atomic_files import destination_writer_lease
+                destination = Path(sys.argv[1])
+                candidate = Path(sys.argv[2])
+                with destination_writer_lease(destination):
+                    candidate.write_bytes(b"interrupted")
+                    os._exit(79)
+            """)
+            process = subprocess.run(
+                [sys.executable, "-c", child, str(destination), str(candidate)],
+                cwd=os.getcwd(), capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(process.returncode, 79, process.stderr)
+            self.assertTrue(candidate.exists())
+            now = candidate.stat().st_mtime + 3600
+            removed = atomic_files.recover_publish_temporary_files(
+                destination, min_age_seconds=60, now=now
+            )
+            self.assertEqual(removed, (candidate,))
+            self.assertFalse(candidate.exists())
+
+    def test_two_parallel_recovery_processes_delete_candidate_once(self):
+        import threading
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            barrier = threading.Barrier(3)
+            results = []
+
+            def recover():
+                barrier.wait()
+                results.append(
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=60, now=now
+                    )
+                )
+
+            threads = [threading.Thread(target=recover) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            barrier.wait()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(sum(len(result) for result in results), 1)
+            self.assertFalse(candidate.exists())
+
+    def test_directory_fsync_error_is_reported_after_recovery_deletion(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            with patch.object(
+                atomic_files, "fsync_directory",
+                side_effect=OSError(errno.EIO, "simulated cleanup fsync failure"),
+            ):
+                with self.assertRaises(OSError):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=60, now=now
+                    )
+            self.assertFalse(candidate.exists())
+
+
+
 class InterruptedFsyncTests(unittest.TestCase):
     def test_fsync_retries_eintr_before_returning_success(self):
         calls = {"count": 0}

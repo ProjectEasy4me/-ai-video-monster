@@ -1,12 +1,15 @@
 """Crash-durable publication helpers for same-directory temporary files."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import errno
+import fcntl
 import re
 import logging
 import os
 import stat
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -180,6 +183,119 @@ def inspect_exchange_state(
         return "exchanged"
     return "ambiguous"
 
+
+
+def _writer_lease_path(destination: str | os.PathLike[str]) -> Path:
+    destination_path = Path(destination)
+    return destination_path.with_name(f".{destination_path.name}.avm-writer.lock")
+
+
+@contextlib.contextmanager
+def destination_writer_lease(
+    destination: str | os.PathLike[str],
+    *,
+    blocking: bool = True,
+):
+    """Acquire a cooperative process-wide exclusive lease for a destination.
+
+    The lock inode is intentionally persistent and must never be unlinked:
+    unlinking a held flock file could split writers across different inodes.
+    Kernel flock ownership is released automatically if a process crashes.
+    """
+    destination_path = Path(destination)
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise OSError(errno.ENOTSUP, "No-follow writer leases are unavailable")
+    lock_path = _writer_lease_path(destination_path)
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    descriptor = os.open(lock_path, flags, 0o600)
+    acquired = False
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise OSError(errno.EINVAL, "Writer lease must be a regular file")
+        operation = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
+        try:
+            fcntl.flock(descriptor, operation)
+        except BlockingIOError:
+            raise
+        acquired = True
+        yield lock_path
+    finally:
+        if acquired:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            except OSError:
+                logger.warning("Could not explicitly unlock writer lease %s", lock_path, exc_info=True)
+        os.close(descriptor)
+
+
+def recover_publish_temporary_files(
+    destination: str | os.PathLike[str],
+    *,
+    min_age_seconds: float = 24 * 60 * 60,
+    now: float | None = None,
+) -> tuple[Path, ...]:
+    """Remove old UUID .part files while holding the same exclusive writer lease.
+
+    Recovery is non-blocking: if a cooperating download/recovery process owns
+    the lease, nothing is removed. Candidates must be regular files, older
+    than the grace period, and retain the same device/inode/mtime/size across
+    a no-follow open and immediate pre-unlink recheck. The parent directory is
+    fsynced once after any deletion. Non-cooperating writers can still race a
+    pathname unlink; callers must keep this directory private to the bot.
+    """
+    if not isinstance(min_age_seconds, (int, float)) or min_age_seconds < 0:
+        raise ValueError("min_age_seconds must be a non-negative number")
+    current_time = time.time() if now is None else float(now)
+    destination_path = Path(destination)
+    removed: list[Path] = []
+    try:
+        lease = destination_writer_lease(destination_path, blocking=False)
+        with lease:
+            for candidate in find_publish_temporary_files(destination_path):
+                descriptor = None
+                try:
+                    descriptor = os.open(
+                        candidate,
+                        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                    )
+                    opened = os.fstat(descriptor)
+                    if not stat.S_ISREG(opened.st_mode):
+                        continue
+                    identity = (
+                        opened.st_dev,
+                        opened.st_ino,
+                        getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
+                        opened.st_size,
+                    )
+                    age = current_time - opened.st_mtime
+                    if age < min_age_seconds:
+                        continue
+                    current = os.lstat(candidate)
+                    current_identity = (
+                        current.st_dev,
+                        current.st_ino,
+                        getattr(current, "st_mtime_ns", int(current.st_mtime * 1_000_000_000)),
+                        current.st_size,
+                    )
+                    if not stat.S_ISREG(current.st_mode) or current_identity != identity:
+                        continue
+                    os.unlink(candidate)
+                    removed.append(candidate)
+                except FileNotFoundError:
+                    continue
+                finally:
+                    if descriptor is not None:
+                        os.close(descriptor)
+            if removed:
+                if not fsync_directory(destination_path.parent):
+                    logger.warning(
+                        "Temporary-file recovery removed files but directory fsync is unsupported: %s",
+                        destination_path.parent,
+                    )
+    except BlockingIOError:
+        logger.info("Skipping temporary-file recovery; destination is currently leased: %s", destination_path)
+    return tuple(removed)
 
 def find_publish_temporary_files(
     destination: str | os.PathLike[str],

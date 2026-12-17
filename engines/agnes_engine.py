@@ -19,6 +19,7 @@ import socket
 import http.client
 
 from engines.errors import PermanentJobError
+import engines.atomic_files as atomic_files
 from engines.atomic_files import durable_replace, fsync_file, fsync_directory
 
 logger = logging.getLogger(__name__)
@@ -423,7 +424,7 @@ def _validate_public_https_url(url: str, description: str) -> None:
         raise ValueError(f"Agnes lieferte eine nicht öffentliche IP-Adresse ({description}).")
 
 
-def _download(url: str, destination: Path):
+def _download_with_lease(url: str, destination: Path):
     _validate_public_https_url(url, "Video-URL")
 
     request = Request(
@@ -572,6 +573,13 @@ def _download(url: str, destination: Path):
     except BaseException:
         _remove_temporary_file(temporary)
         raise
+
+
+def _download(url: str, destination: Path):
+    """Serialize download and publication with recovery for this destination."""
+    destination = Path(destination)
+    with atomic_files.destination_writer_lease(destination):
+        return _download_with_lease(url, destination)
 
 
 async def generate_video(
