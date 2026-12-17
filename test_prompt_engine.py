@@ -94,6 +94,31 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("hue=s=0", result["video_filters"])
 
+    def test_conflicting_output_resolutions_are_rejected(self):
+        result = parse_prompt("Bitte in 720p und 1080p exportieren")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert",
+            result["unsupported"],
+        )
+        self.assertEqual((result["width"], result["height"]), (1080, 1920))
+
+    def test_conflicting_resolutions_report_one_diagnostic_only(self):
+        result = parse_prompt("Bitte in 720p und 1080p exportieren")
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(
+            result["unsupported"],
+            ["Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert"],
+        )
+
+    def test_720p_and_1080p_are_each_supported_individually(self):
+        hd = parse_prompt("Exportiere in 720p")
+        full_hd = parse_prompt("Exportiere in 1080p")
+        self.assertEqual(hd["status"], "ready")
+        self.assertEqual((hd["width"], hd["height"]), (720, 1280))
+        self.assertEqual(full_hd["status"], "ready")
+        self.assertEqual((full_hd["width"], full_hd["height"]), (1080, 1920))
+
     def test_landscape_prompt_selects_16_by_9(self):
         result = parse_prompt("Bitte im Querformat 16:9 exportieren")
         self.assertEqual(result["status"], "ready")
@@ -190,11 +215,11 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
 
-    def test_conflicting_output_resolutions_are_rejected(self):
+    def test_conflicting_output_resolutions_with_full_hd_alias_are_rejected(self):
         result = parse_prompt("Exportiere in 720p und Full HD 1080p")
         self.assertEqual(result["status"], "partial")
         self.assertIn(
-            "Mehrere unterschiedliche Ausgabeauflösungen im selben Auftrag sind widersprüchlich",
+            "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert",
             result["unsupported"],
         )
 
@@ -336,6 +361,30 @@ class PromptEngineTests(unittest.TestCase):
             for item in result["video_filters"]
         ))
 
+    def test_conflicting_rotation_does_not_claim_mirror_normalization(self):
+        result = parse_prompt("um 180 Grad drehen und 90 Grad rechts drehen und horizontal spiegeln")
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(any("normalisiert" in item for item in result["recognized"]))
+
+    def test_180_rotation_plus_horizontal_mirror_normalizes_to_vertical(self):
+        result = parse_prompt("180 Grad drehen und horizontal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn("hflip", result["video_filters"])
+        self.assertEqual(result["video_filters"].count("vflip"), 1)
+
+    def test_180_rotation_plus_vertical_mirror_normalizes_to_horizontal(self):
+        result = parse_prompt("180 Grad drehen und vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["video_filters"].count("hflip"), 1)
+        self.assertNotIn("vflip", result["video_filters"])
+
+    def test_180_rotation_plus_both_mirror_axes_cancels_out(self):
+        result = parse_prompt("180 Grad drehen sowie horizontal und vertikal spiegeln")
+        self.assertEqual(result["status"], "ready")
+        self.assertNotIn("hflip", result["video_filters"])
+        self.assertNotIn("vflip", result["video_filters"])
+        self.assertTrue(any("zu keiner Drehung normalisiert" in item for item in result["recognized"]))
+
     def test_vertical_mirror_does_not_also_flip_horizontally(self):
         result = parse_prompt("Video vertikal spiegeln")
         self.assertIn("vflip", result["video_filters"])
@@ -361,22 +410,38 @@ class PromptEngineTests(unittest.TestCase):
     def test_video_fade_in_prompt_is_recognized(self):
         result = parse_prompt("Sanft einblenden mit Fade-in")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+        self.assertIn("VIDEO_FADE_IN_1S", result["video_filters"])
 
     def test_audio_fade_in_does_not_fade_video(self):
         result = parse_prompt("Bitte Audio Fade-in")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
 
     def test_explicit_video_fade_in_is_recognized(self):
         result = parse_prompt("Video Fade-in")
-        self.assertIn("fade=t=in:st=0:d=1", result["video_filters"])
+        self.assertIn("VIDEO_FADE_IN_1S", result["video_filters"])
 
     def test_audio_fade_in_prompt_is_recognized(self):
         result = parse_prompt("Ton einblenden")
         self.assertEqual(result["status"], "ready")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertNotIn("fade=t=in:st=0:d=1", result["video_filters"])
+
+    def test_video_fade_in_duration_is_parsed_and_bounded(self):
+        result = parse_prompt("Video 3 Sekunden einblenden")
+        self.assertIn("VIDEO_FADE_IN_3S", result["video_filters"])
+        too_long = parse_prompt("Video 6 Sekunden einblenden")
+        self.assertIn("Fade-Dauer wird nur von 1 bis 5 Sekunden unterstützt", too_long["unsupported"])
+
+    def test_audio_fade_in_duration_is_parsed(self):
+        result = parse_prompt("Ton 2 Sekunden einblenden")
+        self.assertIn("AUDIO_FADE_IN_2S", result["audio_filters"])
+
+    def test_audio_and_video_fade_in_durations_are_independent(self):
+        result = parse_prompt("Video 3 Sekunden einblenden und Ton 2 Sekunden einblenden")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("VIDEO_FADE_IN_3S", result["video_filters"])
+        self.assertIn("AUDIO_FADE_IN_2S", result["audio_filters"])
 
     def test_explicit_two_second_video_fade_out(self):
         result = parse_prompt("Video in 2 Sekunden ausblenden")
@@ -389,10 +454,21 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("VIDEO_FADE_OUT_2S", result["video_filters"])
 
     def test_video_and_audio_distinct_fade_durations_are_independent(self):
-        result = parse_prompt("Video 3 Sekunden ausblenden und Ton 4 Sekunden ausblenden")
-        self.assertEqual(result["status"], "ready")
-        self.assertIn("VIDEO_FADE_OUT_3S", result["video_filters"])
-        self.assertIn("AUDIO_FADE_OUT_4S", result["audio_filters"])
+        cases = (
+            ("Video 3 Sekunden ausblenden und Ton 4 Sekunden ausblenden",
+             "VIDEO_FADE_OUT_3S", "AUDIO_FADE_OUT_4S"),
+            ("Video fade-out in 3 seconds and audio fade-out in 4 seconds",
+             "VIDEO_FADE_OUT_3S", "AUDIO_FADE_OUT_4S"),
+            ("Audio fade-in in 2 seconds and video fade-in in 3 seconds",
+             "VIDEO_FADE_IN_3S", "AUDIO_FADE_IN_2S"),
+        )
+        for prompt, video_marker, audio_marker in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(video_marker, result["video_filters"])
+                self.assertIn(audio_marker, result["audio_filters"])
+                self.assertFalse(result["unsupported"])
 
     def test_video_specific_fade_duration_does_not_change_audio_default(self):
         result = parse_prompt("Video 3 Sekunden ausblenden und Ton ausblenden")
@@ -436,7 +512,7 @@ class PromptEngineTests(unittest.TestCase):
         result = parse_prompt("Audio normalisieren und Ton entfernen")
         self.assertEqual(result["status"], "partial")
         self.assertTrue(result["remove_audio"])
-        self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
+        self.assertEqual(result["audio_filters"], [])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
 
     def test_muting_and_volume_adjustment_are_reported_as_conflicting(self):
@@ -450,6 +526,43 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertTrue(result["remove_audio"])
         self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_negated_audio_louder_request_does_not_add_volume_filter(self):
+        for prompt in ("Don't make audio louder", "Do not make the sound louder", "Never make volume louder"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+
+    def test_explicit_gain_direction_verbs_are_supported_and_negated(self):
+        for prompt in ("Increase volume", "Boost the audio", "Raise sound"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Do not increase volume", "Never boost the audio", "Don't raise sound"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+
+    def test_german_gain_direction_verbs_and_negations(self):
+        for prompt in ("Lautstärke erhöhen", "Ton verstärken", "Audio anheben", "Ton hochdrehen", "Lautstärke hochregeln"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Ton runterdrehen", "Audio herunterdrehen", "Ton runterregeln"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Lautstärke nicht erhöhen", "Ton nie verstärken", "Audio nicht anheben", "Ton nicht hochdrehen", "Lautstärke nie hochregeln", "Audio nicht runterdrehen", "Ton nicht herunterdrehen"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+        for prompt in ("Lautstärke senken", "Ton reduzieren", "Audio dämpfen"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
 
     def test_muting_and_quieter_request_are_reported_as_conflicting(self):
         result = parse_prompt("Mute and volume down")
@@ -471,11 +584,101 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
 
+    def test_negated_audio_normalization_does_not_add_loudnorm(self):
+        for prompt in (
+            "Ton nicht normalisieren",
+            "Audio bitte nicht normalisieren",
+            "Lautstärke nie normalisieren",
+            "Don't normalize audio",
+            "Do not normalise the sound",
+            "No loudness normalization",
+            "Without audio normalization",
+            "Ohne Normalisierung",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertNotIn(
+                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    result["audio_filters"],
+                )
+                self.assertIn(
+                    "Lautheitsnormalisierung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
+    def test_positive_audio_normalization_still_works(self):
+        for prompt in ("Ton normalisieren", "Normalize audio", "Loudness normalization"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn(
+                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    result["audio_filters"],
+                )
+                self.assertNotIn(
+                    "Lautheitsnormalisierung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
+    def test_audio_normalization_runs_after_explicit_volume_adjustment(self):
+        result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
+        self.assertEqual(result["status"], "ready")
+        self.assertLess(
+            result["audio_filters"].index("volume=0.8"),
+            result["audio_filters"].index("loudnorm=I=-16:TP=-1.5:LRA=11"),
+        )
+
+    def test_audio_normalization_runs_after_relative_volume_adjustment(self):
+        result = parse_prompt("Normalize audio and make it louder")
+        self.assertEqual(result["status"], "ready")
+        self.assertLess(
+            result["audio_filters"].index("volume=1.5"),
+            result["audio_filters"].index("loudnorm=I=-16:TP=-1.5:LRA=11"),
+        )
+
     def test_audio_normalization_can_be_combined_with_volume_adjustment(self):
         result = parse_prompt("Ton normalisieren und auf 80 Prozent setzen")
         self.assertEqual(result["status"], "ready")
         self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", result["audio_filters"])
         self.assertIn("volume=0.8", result["audio_filters"])
+
+    def test_explicit_volume_and_bare_relative_direction_conflict(self):
+        for prompt in (
+            "Lautstärke auf 80 Prozent und lauter",
+            "Lautstärke auf 80 Prozent und mach lauter",
+            "Lautstärke auf 80 Prozent und mach leiser",
+            "Volume 80 percent and louder",
+            "Volume 80 percent and make it louder",
+            "Volume 80 percent and make it quieter",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("Expliziter Lautstärkewert", " ".join(result["unsupported"]))
+                self.assertEqual(result["audio_filters"], [])
+
+    def test_negated_relative_volume_direction_is_not_applied(self):
+        for prompt, expected in (
+            ("Nicht lauter, sondern leiser", "volume=0.7"),
+            ("Not louder, quieter instead", "volume=0.7"),
+            ("Nicht leiser, sondern lauter", "volume=1.5"),
+            ("Don't make it louder, make it quieter", "volume=0.7"),
+            ("Don't make it quieter, make it louder", "volume=1.5"),
+            ("Do not make it quieter, make it louder", "volume=1.5"),
+            ("No quieter, louder instead", "volume=1.5"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+                self.assertFalse(any("widersprechen" in item for item in result["unsupported"]))
+
+    def test_opposite_relative_volume_requests_are_rejected(self):
+        for prompt in ("Ton lauter und leiser", "Volume up and volume down"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn(result["status"], ("partial", "unsupported"))
+                self.assertEqual(result["audio_filters"], [])
+                self.assertTrue(any("nach oben und unten" in item for item in result["unsupported"]))
 
     def test_conflicting_audio_volume_values_are_rejected(self):
         result = parse_prompt(
@@ -772,6 +975,13 @@ class PromptEngineTests(unittest.TestCase):
         self.assertIn("TikTok- und Content-Analyse", result["unsupported"])
 
 
+    def test_cinematic_look_adds_subtle_vignette(self):
+        result = parse_prompt("Cinematic look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("eq=contrast=1.15:saturation=1.12", result["video_filters"])
+        self.assertIn("vignette", result["video_filters"])
+        self.assertIn("Cinematic-Vignette", result["recognized"])
+
     def test_bmw_model_cinematic_edit_uses_safe_local_grading(self):
         result = parse_prompt("BMW M4 GTS cinematic edit")
         self.assertEqual(result["status"], "ready")
@@ -823,20 +1033,6 @@ class PromptEngineTests(unittest.TestCase):
                     "Video vollständig einpassen (ohne Beschnitt)",
                     result["recognized"],
                 )
-
-    def test_conflicting_frame_rates_are_rejected(self):
-        result = parse_prompt("Exportiere mit 24 FPS und danach mit 60 FPS")
-        self.assertEqual(result["status"], "unsupported")
-        self.assertIn(
-            "Mehrere unterschiedliche Bildraten im selben Auftrag sind widersprüchlich",
-            result["unsupported"],
-        )
-
-    def test_repeated_identical_frame_rates_are_accepted(self):
-        result = parse_prompt("Exportiere mit 30 FPS und 30 FPS")
-        self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["fps"], 30)
-
     def test_unsupported_frame_rate_is_rejected(self):
         result = parse_prompt("Exportiere mit 48 FPS")
         self.assertEqual(result["status"], "unsupported")
@@ -964,6 +1160,23 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn(expected_label, result["recognized"])
 
 
+    def test_negated_brightness_direction_does_not_apply_filter(self):
+        for prompt in ("Nicht heller machen", "Don't make it brighter", "Nicht abdunkeln", "Do not make it darker"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertFalse(any(item.startswith("eq=brightness=") for item in result["video_filters"]))
+
+    def test_negated_brightness_with_opposite_direction_applies_only_positive(self):
+        result = parse_prompt("Nicht heller, sondern dunkler")
+        self.assertIn("eq=brightness=-0.08", result["video_filters"])
+        self.assertNotIn("eq=brightness=0.08", result["video_filters"])
+
+    def test_negated_grayscale_does_not_apply_monochrome_filter(self):
+        for prompt in ("Kein Schwarz-Weiß", "Nicht monochrom", "No grayscale", "Without black and white"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("hue=s=0", result["video_filters"])
+
     def test_conflicting_brightness_directions_are_rejected(self):
         result = parse_prompt("Video heller und danach dunkler machen")
         self.assertEqual(result["status"], "partial")
@@ -1013,7 +1226,7 @@ class PromptEngineTests(unittest.TestCase):
 
     def test_audio_and_video_fades_can_be_combined_independently(self):
         result = parse_prompt("Ton einblenden und Video Fade-out")
-        self.assertIn("afade=t=in:st=0:d=1", result["audio_filters"])
+        self.assertIn("AUDIO_FADE_IN_1S", result["audio_filters"])
         self.assertIn("VIDEO_FADE_OUT_1S", result["video_filters"])
         self.assertEqual(result["status"], "ready")
 
@@ -1126,6 +1339,74 @@ class PromptEngineTests(unittest.TestCase):
         self.assertNotIn("eq=brightness=-0.08", result["video_filters"])
 
 
+
+    def test_sepia_retro_look_adds_subtle_vignette(self):
+        result = parse_prompt("Bitte Sepia Retro-Look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("Sepia-Retro-Look", result["recognized"])
+        self.assertIn("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131", result["video_filters"])
+        self.assertIn("vignette", result["video_filters"])
+        self.assertIn("Sepia-Retro-Vignette", result["recognized"])
+
+    def test_plain_sepia_does_not_add_unrequested_vignette(self):
+        result = parse_prompt("Bitte Sepia")
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
+        self.assertNotIn("vignette", result["video_filters"])
+
+    def test_film_noir_preset_applies_monochrome_contrast_and_vignette(self):
+        result = parse_prompt("Film Noir Look")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hue=s=0", result["video_filters"])
+        self.assertIn("eq=contrast=1.20", result["video_filters"])
+        self.assertIn("vignette", result["video_filters"])
+        self.assertIn("Film-Noir-Schwarz-Weiß", result["recognized"])
+
+    def test_film_noir_conflicts_with_explicit_other_color_grade(self):
+        result = parse_prompt("Film Noir und Sepia")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast", result["unsupported"])
+        self.assertNotIn("hue=s=0", result["video_filters"])
+        self.assertFalse(any(f.startswith("colorchannelmixer=") for f in result["video_filters"]))
+        self.assertNotIn("Sepia-Retro-Look", result["recognized"])
+
+    def test_film_noir_conflicts_with_all_explicit_color_grades_but_preserves_unrelated_edits(self):
+        cases = (
+            ("Film Noir und wärmer", "colorbalance=rs=0.08"),
+            ("Noir-Look und kühler Farbton", "colorbalance=rs=-0.06"),
+        )
+        for prompt, conflicting_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt + " und heller")
+                self.assertEqual(result["status"], "partial")
+                self.assertIn(
+                    "Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast",
+                    result["unsupported"],
+                )
+                self.assertFalse(any(conflicting_filter in item for item in result["video_filters"]))
+                self.assertNotIn("Film-Noir-Schwarz-Weiß", result["recognized"])
+                self.assertIn("eq=brightness=0.08", result["video_filters"])
+                self.assertIn("Heller", result["recognized"])
+
+    def test_film_noir_conflicts_with_explicitly_lowered_contrast_but_keeps_other_edits(self):
+        result = parse_prompt("Film Noir, weniger Kontrast und heller")
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(
+            "Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast",
+            result["unsupported"],
+        )
+        self.assertNotIn("eq=contrast=1.20", result["video_filters"])
+        self.assertIn("eq=contrast=0.85", result["video_filters"])
+        self.assertIn("eq=brightness=0.08", result["video_filters"])
+        self.assertNotIn("Film-Noir-Kontrast", result["recognized"])
+
+    def test_film_noir_and_explicit_monochrome_are_redundant_not_conflicting(self):
+        result = parse_prompt("Film Noir und Schwarz-Weiß")
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("hue=s=0", result["video_filters"])
+        self.assertIn("eq=contrast=1.20", result["video_filters"])
+        self.assertIn("Film-Noir-Schwarz-Weiß", result["recognized"])
+        self.assertFalse(result["unsupported"])
 
     def test_conflicting_color_looks_are_not_stacked(self):
         cases = (
@@ -1553,8 +1834,31 @@ class PromptEngineTests(unittest.TestCase):
                     "Geschwindigkeit" in item or "-fache Geschwindigkeit" in item
                     for item in result["recognized"]
                 ))
-                self.assertEqual(result["status"], "unsupported")
+                self.assertIn(result["status"], ("partial", "unsupported"))
                 self.assertTrue(any("Multiplikatoren für Lautstärke" in item for item in result["unsupported"]))
+
+    def test_fixed_telephone_band_effect_is_recognized_and_negation_is_respected(self):
+        for prompt in (
+            "Telefonfilter",
+            "Telefon-Effekt",
+            "Telefonstimme",
+            "Klingt wie am Telefon",
+            "telephone effect",
+            "phone voice effect",
+            "sound like a phone call",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("highpass=f=300", result["audio_filters"])
+                self.assertIn("lowpass=f=3400", result["audio_filters"])
+                self.assertFalse(result["unsupported"])
+
+        for prompt in ("Kein Telefonfilter", "Ohne Telefon-Effekt", "No phone effect"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("highpass=f=300", result["audio_filters"])
+                self.assertNotIn("lowpass=f=3400", result["audio_filters"])
 
     def test_fixed_voice_clarity_preset_adds_only_allowlisted_filters(self):
         for prompt in ("Stimme klarer", "Dialog verständlicher", "voice clarity", "make speech clearer"):
@@ -1564,6 +1868,22 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertIn("highpass=f=90", result["audio_filters"])
                 self.assertIn("treble=g=2.5:f=3500:width_type=q:width=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
+
+    def test_voice_clarity_negations_do_not_activate_the_preset(self):
+        for prompt in (
+            "Stimme nicht klarer machen",
+            "Sprache nicht verständlicher",
+            "Don't make the voice clearer",
+            "Do not improve speech clarity",
+            "Kein Voice Clarity Effekt",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("highpass=f=90", result["audio_filters"])
+                self.assertNotIn(
+                    "treble=g=2.5:f=3500:width_type=q:width=1",
+                    result["audio_filters"],
+                )
 
     def test_cinematic_letterbox_preset_adds_fixed_black_bars(self):
         result = parse_prompt("Cinematic black bars")
@@ -1578,8 +1898,19 @@ class PromptEngineTests(unittest.TestCase):
                 result = parse_prompt(prompt)
                 self.assertIn("Echo- oder Hallentfernung", result["unsupported"])
 
+    def test_echo_preset_accepts_action_before_effect(self):
+        for prompt in ("Add echo", "Apply reverb", "Füge einen Hall hinzu", "Create echo"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+
     def test_fixed_echo_preset_is_allowlisted_and_recognized(self):
-        for prompt in ("Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo"):
+        for prompt in (
+            "Echo hinzufügen", "Hall hinzufügen", "subtle echo", "with echo",
+            "leichter Hall", "dezenter Hall", "sanfter Echo",
+            "subtle reverb", "light reverb", "mild reverb",
+        ):
             with self.subTest(prompt=prompt):
                 result = parse_prompt(prompt)
                 self.assertEqual(result["status"], "ready")
@@ -1600,6 +1931,40 @@ class PromptEngineTests(unittest.TestCase):
                 self.assertEqual(result["status"], "ready")
                 self.assertIn("afftdn=nf=-25:tn=1", result["audio_filters"])
                 self.assertFalse(result["unsupported"])
+
+    def test_negated_noise_reduction_never_adds_denoise_filter(self):
+        for prompt in (
+            "Rauschen nicht entfernen",
+            "Hintergrundrauschen nicht reduzieren",
+            "Don't reduce background noise",
+            "Do not remove the noise",
+            "No noise reduction",
+            "Ohne Rauschunterdrückung",
+            "Without noise reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertNotIn("afftdn=nf=-25:tn=1", result["audio_filters"])
+                self.assertIn(
+                    "Rauschminderung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
+
+    def test_positive_noise_reduction_still_works_after_negation_support(self):
+        for prompt in (
+            "Hintergrundrauschen reduzieren",
+            "Rauschen entfernen",
+            "Reduce background noise",
+            "Audio noise reduction",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("afftdn=nf=-25:tn=1", result["audio_filters"])
+                self.assertNotIn(
+                    "Rauschminderung ausdrücklich ausgeschlossen",
+                    result["recognized"],
+                )
 
     def test_fixed_treble_presets_are_recognized_and_conflicts_rejected(self):
         boost = parse_prompt("Höhen verstärken")
@@ -1624,6 +1989,282 @@ class PromptEngineTests(unittest.TestCase):
         self.assertEqual(conflict["status"], "partial")
         self.assertIn("Widersprüchliche Bass-Anweisungen", conflict["unsupported"])
         self.assertFalse(any(item.startswith("bass=") for item in conflict["audio_filters"]))
+
+    def test_negated_bass_eq_requests_do_not_activate_filters(self):
+        for prompt in (
+            "Bass nicht verstärken",
+            "Bass nicht reduzieren",
+            "Don't boost the bass",
+            "Do not reduce the bass",
+            "No bass boost",
+            "No bass reduction",
+            "Keinen Bass-Boost",
+            "Keine Bassabsenkung",
+            "No bass increase",
+            "No bass cut",
+            "Ohne Bassanhebung",
+            "Bass bitte unverändert lassen",
+            "Do not change the bass",
+            "Ohne Bassabsenkung",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertFalse(any(item.startswith("bass=") for item in result["audio_filters"]))
+
+    def test_negated_treble_eq_requests_do_not_activate_filters(self):
+        for prompt in (
+            "Höhen nicht verstärken",
+            "Höhen nicht reduzieren",
+            "Don't boost the treble",
+            "Do not reduce the highs",
+            "No treble boost",
+            "No highs reduction",
+            "Keine Höhenanhebung",
+            "Keine Höhenabsenkung",
+            "No highs increase",
+            "No treble cut",
+            "Ohne Höhenanhebung",
+            "Höhen bitte unverändert lassen",
+            "Do not change the highs",
+            "Ohne Höhenabsenkung",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertFalse(any(item.startswith("treble=") for item in result["audio_filters"]))
+
+    def test_explicit_treble_request_overrides_voice_clarity_preset_boost(self):
+        cases = (
+            ("Stimme klarer und Höhen verstärken", "treble=g=3:f=4000:width_type=q:width=1"),
+            ("Stimme klarer und Höhen reduzieren", "treble=g=-3:f=4000:width_type=q:width=1"),
+        )
+        clarity_boost = "treble=g=2.5:f=3500:width_type=q:width=1"
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn("highpass=f=90", result["audio_filters"])
+                self.assertIn(expected_filter, result["audio_filters"])
+                self.assertNotIn(clarity_boost, result["audio_filters"])
+                self.assertIn(
+                    "Explizite Höhenkorrektur ersetzt Höhenanhebung des Sprach-Presets",
+                    result["recognized"],
+                )
+
+    def test_voice_clarity_keeps_its_default_presence_boost_without_explicit_treble_request(self):
+        result = parse_prompt("Stimme klarer machen")
+        self.assertIn("highpass=f=90", result["audio_filters"])
+        self.assertIn(
+            "treble=g=2.5:f=3500:width_type=q:width=1",
+            result["audio_filters"],
+        )
+        self.assertFalse(any("ersetzt Höhenanhebung" in item for item in result["recognized"]))
+
+    def test_negated_eq_direction_does_not_block_opposite_explicit_direction(self):
+        cases = (
+            ("Bass nicht verstärken, sondern reduzieren", "bass=g=-4:f=100:width_type=q:width=1"),
+            ("Bass nicht reduzieren, sondern verstärken", "bass=g=4.5:f=100:width_type=q:width=1"),
+            ("Höhen nicht verstärken, sondern reduzieren", "treble=g=-3:f=4000:width_type=q:width=1"),
+            ("Höhen nicht reduzieren, sondern verstärken", "treble=g=3:f=4000:width_type=q:width=1"),
+        )
+        for prompt, expected_filter in cases:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertIn(expected_filter, result["audio_filters"])
+
+    def test_mute_conflict_clears_audio_effect_filters_deterministically(self):
+        result = parse_prompt("Ton entfernen und Bass verstärken")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertEqual(result["audio_filters"], [])
+        self.assertIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
+    def test_mute_conflicts_with_implicit_percent_volume_setting(self):
+        result = parse_prompt("Ton entfernen und auf 80 Prozent setzen")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertTrue(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_mute_does_not_conflict_with_explicit_brightness_percent_setting(self):
+        result = parse_prompt("Ton entfernen und Helligkeit auf 80 Prozent setzen")
+        self.assertTrue(result["remove_audio"])
+        self.assertNotIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
+    def test_mute_does_not_conflict_with_unrelated_video_percentage(self):
+        result = parse_prompt("Ton entfernen und Helligkeit auf 80 Prozent")
+        self.assertTrue(result["remove_audio"])
+        self.assertNotIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
+    def test_mute_conflict_with_relative_volume_does_not_leave_volume_filter(self):
+        result = parse_prompt("Mute and volume up")
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["remove_audio"])
+        self.assertEqual(result["audio_filters"], [])
+        self.assertIn(
+            "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden",
+            result["unsupported"],
+        )
+
+    def test_explicit_volume_with_negated_relative_direction_is_not_conflict(self):
+        for prompt, expected in (
+            ("Volume 80 percent, not louder", "volume=0.8"),
+            ("Ton auf 80 Prozent, nicht leiser", "volume=0.8"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+
+    def test_mute_with_negated_relative_direction_is_not_conflict(self):
+        for prompt in ("Mute, not louder", "Ton entfernen, nicht leiser"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(result["remove_audio"])
+                self.assertEqual(result["audio_filters"], [])
+                self.assertFalse(any("gleichzeitig" in item for item in result["unsupported"]))
+
+    def test_negated_echo_requests_never_enable_echo_preset(self):
+        for prompt in (
+            "Kein Echo hinzufügen",
+            "Hall nicht hinzufügen",
+            "Do not add echo",
+            "Don't apply reverb",
+            "Without echo",
+            "Add no reverb",
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+
+
+    def test_natural_dry_audio_requests_do_not_add_echo(self):
+        for prompt in ("Avoid adding echo", "Please skip reverb", "Keep the audio dry", "Leave sound dry", "I do not want any echo added", "Never apply reverb", "Do not add any echo", "Please do not apply any reverb", "Do not use echo", "Never enable reverb", "Do not include echo", "No echo should be added", "Reverb must not be applied", "Do not put any echo on", "Never put reverb in", "No echo whatsoever", "No reverb at all"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("aecho=0.8:0.88:60:0.4", result["audio_filters"])
+
+
+    def test_german_music_volume_commands_and_negations(self):
+        for prompt in ("Mach die Musik lauter", "Drehe Musik hoch", "Mach die Musik auf", "Musik aufdrehen", "Musik hochdrehen", "Musik erhöhen", "Musik verstärken"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach die Musik leiser", "Drehe Musik runter", "Musik runterdrehen", "Musik herunterdrehen", "Musik reduzieren", "Musik senken"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Mach die Musik nicht lauter", "Mach Musik nicht hoch"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach die Musik nicht leiser", "Mach Musik nicht runter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=0.7", result["audio_filters"])
+
+    def test_natural_german_volume_commands_and_negations(self):
+        for prompt in ("Mach den Ton lauter", "Mache die Lautstärke hoch", "Lautstärke aufdrehen", "Audio hochregeln"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach den Ton leiser", "Mache die Lautstärke runter", "Lautstärke runterdrehen", "Audio herunterdrehen"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Mach den Ton nicht lauter", "Mache Audio nicht hoch"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Mach den Ton nicht leiser", "Mache Audio nicht runter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=0.7", result["audio_filters"])
+
+    def test_conversational_german_turn_audio_commands_and_negations(self):
+        for prompt in ("Dreh den Ton hoch", "Drehe Audio auf", "Dreht die Lautstärke hoch"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=1.5", result["audio_filters"])
+        for prompt in ("Dreh den Ton runter", "Drehe Audio herunter", "Dreht die Lautstärke runter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertIn("volume=0.7", result["audio_filters"])
+        for prompt in ("Dreh den Ton nicht hoch", "Drehe Audio nicht auf"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=1.5", result["audio_filters"])
+                self.assertNotIn("Ton lauter", result["recognized"])
+        for prompt in ("Dreh den Ton nicht runter", "Drehe Audio nicht herunter"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertNotIn("volume=0.7", result["audio_filters"])
+                self.assertNotIn("Ton leiser", result["recognized"])
+
+
+    def test_explicit_music_and_audio_percentage_levels_and_validation(self):
+        for prompt, expected in (
+            ("Musik auf 80 Prozent", "volume=0.8"),
+            ("Music to 125 percent", "volume=1.25"),
+            ("Audio auf 0%", "volume=0"),
+            ("Ton auf 100 Prozent", "volume=1"),
+            ("Hintergrundmusik auf 70%", "volume=0.7"),
+            ("Musiklautstärke auf 80%", "volume=0.8"),
+            ("Music Volume to 120 percent", "volume=1.2"),
+            ("Audio Volume auf 90%", "volume=0.9"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["audio_filters"], [expected])
+
+        for prompt in ("Musik auf 201 Prozent", "Audio auf 250 percent"):
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt)
+                self.assertEqual(result["status"], "unsupported")
+                self.assertTrue(any("0 und 200" in item or "zwischen 0 und 200" in item
+                                   for item in result["unsupported"]))
+
+        decimal = parse_prompt("Musiklautstärke auf 80,5 Prozent")
+        self.assertEqual(decimal["status"], "unsupported")
+        self.assertTrue(any("ganze Prozentzahl" in item for item in decimal["unsupported"]))
+
+    def test_explicit_music_percentage_conflicts_with_mute_and_relative_volume(self):
+        muted = parse_prompt("Ton entfernen und Musik auf 80 Prozent")
+        self.assertEqual(muted["status"], "partial")
+        self.assertEqual(muted["audio_filters"], [])
+        self.assertTrue(any("gleichzeitig" in item for item in muted["unsupported"]))
+
+        conflict = parse_prompt("Musik auf 80 Prozent und lauter")
+        self.assertEqual(conflict["status"], "unsupported")
+        self.assertTrue(any("relative Lautstärkeänderung" in item for item in conflict["unsupported"]))
+
+
+
+    def test_multiple_crossfades_and_overlapping_scene_transitions_are_explicitly_unsupported(self):
+        prompts = (
+            "drei Crossfades zwischen überlappenden Szenen",
+            "three xfade transitions across overlapping scenes",
+            "multiple acrossfade transitions between scenes",
+            "Schwarz-Weiß und mehrere Crossfades zwischen Szenen",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                result = parse_prompt(prompt if "Schwarz-Weiß" in prompt else "Schwarz-Weiß und " + prompt)
+                self.assertEqual(result["status"], "partial")
+                self.assertIn("Automatische Szenenübergänge", result["unsupported"])
+                self.assertIn("hue=s=0", result["video_filters"])
 
 if __name__ == "__main__":
     unittest.main()

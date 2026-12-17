@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Callable, Awaitable
 
 from engines import database
+from engines.video_engine import _verify_render_decode
+from engines.ffmpeg_resources import ffmpeg_process_slot
+from engines.process_control import terminate_process_tree
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +22,46 @@ Sender = Callable[[dict], Awaitable[None]]
 
 class PermanentDeliveryError(RuntimeError):
     """A delivery failure that cannot succeed by retrying unchanged."""
+
+
+class RetryableDeliveryError(RuntimeError):
+    """A Telegram rejection that is safe to retry after the supplied delay."""
+
+    def __init__(self, message: str, retry_after_seconds: int):
+        if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 86400:
+            raise ValueError("retry_after_seconds muss zwischen 1 und 86400 liegen")
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
 HEARTBEAT_INTERVAL = 20
+HEARTBEAT_MAX_CONSECUTIVE_FAILURES = 3
 IDLE_INTERVAL = 3
+SENDER_CANCEL_GRACE_SECONDS = 1.0
+
+
+async def _cancel_sender_bounded(sender_task: asyncio.Task) -> bool:
+    """Cancel an in-flight sender, but don't let cancellation-resistant code wedge the worker forever.
+
+    A sender that suppresses CancelledError cannot be forcibly stopped by asyncio.
+    We bound the join and rely on the delivery row being marked ambiguous/manual
+    (never automatically retried) by the caller before relinquishing ownership.
+    """
+    if sender_task.done():
+        await asyncio.gather(sender_task, return_exceptions=True)
+        return True
+    sender_task.cancel()
+    done, _ = await asyncio.wait(
+        {sender_task}, timeout=SENDER_CANCEL_GRACE_SECONDS
+    )
+    if not done:
+        logger.error(
+            "Telegram-Sender ignoriert Cancellation; Ergebnis bleibt unklar, "
+            "keine automatische Wiederholung zulässig"
+        )
+        return False
+    await asyncio.gather(sender_task, return_exceptions=True)
+    return True
 
 
 def _delivery_retry_delay(attempts: int) -> int:
@@ -39,6 +80,72 @@ def _require_regular_file(path: Path, label: str) -> None:
         raise ValueError(f"{label} muss eine reguläre Datei ohne Symlink sein")
 
 
+async def _terminate_subprocess(process, grace_seconds: float = 5) -> None:
+    """Stop the complete FFmpeg process group and reap its leader."""
+    await terminate_process_tree(process, grace_seconds=grace_seconds)
+
+
+async def _read_stream_bounded(
+    stream, max_bytes: int, *, keep_tail: bool = False
+) -> tuple[bytes, bool]:
+    """Drain a subprocess pipe while retaining at most max_bytes in memory."""
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise ValueError("max_bytes muss eine positive ganze Zahl sein")
+    retained = bytearray()
+    overflow = False
+    while True:
+        chunk = await stream.read(64 * 1024)
+        if not chunk:
+            break
+        if keep_tail:
+            retained.extend(chunk)
+            if len(retained) > max_bytes:
+                overflow = True
+                del retained[:len(retained) - max_bytes]
+        else:
+            remaining = max_bytes - len(retained)
+            if len(chunk) > remaining:
+                overflow = True
+            if remaining > 0:
+                retained.extend(chunk[:remaining])
+    return bytes(retained), overflow
+
+
+async def _communicate_bounded(
+    process, *, stdout_limit: int = 1024 * 1024,
+    stderr_limit: int = 1024 * 1024,
+) -> tuple[bytes, bytes, bool, bool]:
+    """Read child output concurrently with fixed memory bounds per pipe."""
+    # Lightweight process doubles in unit tests implement communicate() only.
+    if not hasattr(process, "stdout") or not hasattr(process, "stderr"):
+        stdout, stderr = await process.communicate()
+        return stdout or b"", stderr or b"", False, False
+
+    async def read_optional(stream, limit, keep_tail=False):
+        if stream is None:
+            return b"", False
+        return await _read_stream_bounded(stream, limit, keep_tail=keep_tail)
+
+    stdout_task = asyncio.create_task(
+        read_optional(process.stdout, stdout_limit)
+    )
+    stderr_task = asyncio.create_task(
+        read_optional(process.stderr, stderr_limit, keep_tail=True)
+    )
+    wait_task = asyncio.create_task(process.wait())
+    try:
+        (stdout, stdout_overflow), (stderr, stderr_overflow), _ = await asyncio.gather(
+            stdout_task, stderr_task, wait_task
+        )
+        return stdout, stderr, stdout_overflow, stderr_overflow
+    except BaseException:
+        for task in (stdout_task, stderr_task, wait_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(stdout_task, stderr_task, wait_task, return_exceptions=True)
+        raise
+
+
 def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
     try:
         path.unlink(missing_ok=True)
@@ -49,6 +156,17 @@ def _cleanup_compressed_copy(path: Path, job_id: str) -> None:
             path,
             exc_info=True,
         )
+
+
+def _cleanup_after_orphaned_sender(task: asyncio.Task, path: Path, job_id: str) -> None:
+    """Keep the upload file alive until a cancellation-resistant sender exits."""
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception("Entkoppelter Telegram-Sender endete mit Fehler: %s", job_id)
+    _cleanup_compressed_copy(path, job_id)
 
 
 class DeliveryWorker:
@@ -101,13 +219,17 @@ class DeliveryWorker:
 
     async def _deliver(self, job: dict):
         job_id = job["id"]
+        lease_owner = job["delivery_worker_id"]
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._heartbeat_loop(job_id)
+            self._heartbeat_loop(job_id, lease_owner, lease_lost)
         )
         sent = False
         send_started = False
+        sender_task: asyncio.Task | None = None
         original = Path(job["output_path"])
         compressed = None
+        defer_compressed_cleanup = False
 
         try:
             _require_regular_file(original, "Ausgabevideo")
@@ -117,31 +239,81 @@ class DeliveryWorker:
                 job["output_path"] = str(compressed)
                 logger.info("Video komprimiert: %s", job_id)
 
+            # The lease may expire while FFmpeg is compressing the upload.
+            # Do not even start a Telegram request after ownership was lost.
+            if lease_lost.is_set():
+                raise database.WorkerOwnershipError(
+                    "Versand-Lease während der Komprimierung verloren; Upload nicht gestartet"
+                )
+
             send_started = True
-            await self.sender(job)
+            sender_task = asyncio.create_task(self.sender(job))
+            lease_wait_task = asyncio.create_task(lease_lost.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    (sender_task, lease_wait_task),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if lease_wait_task in done and lease_lost.is_set():
+                    sender_stopped = await _cancel_sender_bounded(sender_task)
+                    if not sender_stopped:
+                        defer_compressed_cleanup = compressed is not None
+                        # A cancellation-resistant sender may still complete the
+                        # remote Telegram request. Quarantine while this worker
+                        # still owns the lease so stale recovery cannot resend it.
+                        try:
+                            database.quarantine_delivery(
+                                job_id, lease_owner,
+                                "Telegram-Sender ignoriert Cancellation; Versandstatus unklar; "
+                                "manuelle Prüfung vor erneutem Senden erforderlich",
+                            )
+                        except database.WorkerOwnershipError:
+                            # Another worker already owns the row; never mutate it.
+                            logger.warning(
+                                "Versand-Lease vor Quarantäne bereits übernommen: %s",
+                                job_id,
+                            )
+                    raise database.WorkerOwnershipError(
+                        "Versand-Lease während des Uploads verloren; Sender lokal abgebrochen"
+                    )
+                await sender_task
+            finally:
+                lease_wait_task.cancel()
+                await asyncio.gather(lease_wait_task, return_exceptions=True)
             sent = True
 
-            database.finish_delivery(job_id, self.worker_id)
+            database.finish_delivery(job_id, lease_owner)
             logger.info("Video versendet: %s", job_id)
 
             # Das Original bleibt bis zur sieben Tage spaeteren
             # Retention-Bereinigung erhalten (erneuter Download/Support).
 
+        except database.WorkerOwnershipError:
+            # A stale/recovered lease belongs to another attempt now. Never
+            # mutate that attempt's row from this late coroutine.
+            logger.warning("Versand-Lease verloren; keine Statusänderung durch alten Owner: %s", job_id)
         except asyncio.CancelledError:
+            # asyncio.wait() does not cancel its children when this parent
+            # coroutine is cancelled. Stop and reap the in-flight Telegram
+            # sender before releasing the lease; otherwise it can finish in
+            # the background after an owner retry and create a duplicate send.
+            if sender_task is not None and not sender_task.done():
+                sender_stopped = await _cancel_sender_bounded(sender_task)
+                if not sender_stopped:
+                    defer_compressed_cleanup = compressed is not None
             if not sent:
                 try:
-                    database.fail_delivery(
-                        job_id,
-                        self.worker_id,
-                        (
-                            "Versandstatus nach Abbruch unklar; "
-                            "manuelle Prüfung vor erneutem Senden erforderlich"
-                            if send_started
-                            else "Versand vor dem Senden durch Worker-Stopp unterbrochen"
-                        ),
-                        retry_delay_seconds=0,
-                        retry_on_error=not send_started,
-                    )
+                    if send_started:
+                        database.quarantine_delivery(
+                            job_id, lease_owner,
+                            "Versandstatus nach Abbruch unklar; manuelle Prüfung vor erneutem Senden erforderlich",
+                        )
+                    else:
+                        database.fail_delivery(
+                            job_id, lease_owner,
+                            "Versand vor dem Senden durch Worker-Stopp unterbrochen",
+                            retry_delay_seconds=0, retry_on_error=True,
+                        )
                 except Exception:
                     logger.exception(
                         "Versandauftrag konnte beim Abbruch nicht freigegeben werden: %s",
@@ -152,27 +324,29 @@ class DeliveryWorker:
             logger.exception("Versand fehlgeschlagen: %s", job_id)
             if not sent:
                 try:
-                    if send_started:
-                        # Telegram may have accepted the upload before a
-                        # timeout/connection reset reached the client. Never
-                        # blindly retry this ambiguous outcome: it can duplicate.
-                        database.fail_delivery(
-                            job_id,
-                            self.worker_id,
-                            (
-                                f"{type(exc).__name__}: Versandantwort unklar; "
-                                "manuelle Prüfung vor erneutem Senden erforderlich"
-                            ),
-                            retry_delay_seconds=0,
-                            retry_on_error=False,
+                    # Telegram's explicit RetryAfter/BadRequest/Forbidden
+                    # responses prove that this request was rejected. They
+                    # are not ambiguous network outcomes and must not be
+                    # quarantined as possible duplicate sends.
+                    retryable_rejection = isinstance(exc, RetryableDeliveryError)
+                    permanent_rejection = isinstance(exc, PermanentDeliveryError)
+                    if send_started and not (retryable_rejection or permanent_rejection):
+                        database.quarantine_delivery(
+                            job_id, lease_owner,
+                            f"{type(exc).__name__}: Versandantwort unklar; manuelle Prüfung vor erneutem Senden erforderlich",
                         )
                     else:
+                        delay = (
+                            exc.retry_after_seconds
+                            if retryable_rejection
+                            else _delivery_retry_delay(job.get("delivery_attempts", 1))
+                        )
                         database.fail_delivery(
                             job_id,
-                            self.worker_id,
+                            lease_owner,
                             f"{type(exc).__name__}: {exc}",
-                            _delivery_retry_delay(job.get("delivery_attempts", 1)),
-                            retry_on_error=not isinstance(exc, PermanentDeliveryError),
+                            delay,
+                            retry_on_error=not permanent_rejection,
                         )
                 except Exception:
                     logger.exception(
@@ -180,16 +354,9 @@ class DeliveryWorker:
                     )
             else:
                 try:
-                    database.fail_delivery(
-                        job_id,
-                        self.worker_id,
-                        (
-                            "Telegram-Versand wurde gestartet und war "
-                            "erfolgreich, aber der Abschluss konnte nicht "
-                            "gespeichert werden; manuelle Prüfung erforderlich"
-                        ),
-                        retry_delay_seconds=0,
-                        retry_on_error=False,
+                    database.quarantine_delivery(
+                        job_id, lease_owner,
+                        "Telegram-Versand wurde gestartet und war erfolgreich, aber der Abschluss konnte nicht gespeichert werden; manuelle Prüfung erforderlich",
                     )
                 except Exception:
                     logger.exception(
@@ -207,35 +374,58 @@ class DeliveryWorker:
             # Auch bei Abbruch oder Fehler beim Speichern des Versandstatus
             # muss die temporäre Komprimierungskopie entfernt werden.
             if compressed is not None:
-                _cleanup_compressed_copy(compressed, job_id)
+                if defer_compressed_cleanup and sender_task is not None:
+                    sender_task.add_done_callback(
+                        lambda task, path=compressed, identifier=job_id:
+                            _cleanup_after_orphaned_sender(task, path, identifier)
+                    )
+                else:
+                    _cleanup_compressed_copy(compressed, job_id)
             heartbeat.cancel()
             try:
                 await heartbeat
             except asyncio.CancelledError:
                 pass
 
-    async def _heartbeat_loop(self, job_id: str):
+    async def _heartbeat_loop(
+        self, job_id: str, lease_owner: str, lease_lost: asyncio.Event | None = None
+    ):
+        consecutive_failures = 0
         while True:
             await asyncio.sleep(HEARTBEAT_INTERVAL)
             try:
                 database.heartbeat_delivery(
                     job_id,
-                    self.worker_id,
+                    lease_owner,
                 )
+                consecutive_failures = 0
             except database.WorkerOwnershipError:
                 logger.warning(
                     "Versand-Worker verlor Zuständigkeit: %s",
                     job_id,
                 )
+                if lease_lost is not None:
+                    lease_lost.set()
                 return
             except Exception:
-                # A transient SQLite/busy error must not silently kill the
-                # heartbeat while a potentially long Telegram upload is active.
-                # Keep retrying; the next tick can renew the lease.
+                consecutive_failures += 1
                 logger.exception(
-                    "Versand-Heartbeat vorübergehend fehlgeschlagen: %s",
+                    "Versand-Heartbeat fehlgeschlagen (%s/%s): %s",
+                    consecutive_failures,
+                    HEARTBEAT_MAX_CONSECUTIVE_FAILURES,
                     job_id,
                 )
+                # Do not keep a potentially long Telegram upload alive when
+                # SQLite cannot confirm ownership. Stop before stale recovery
+                # can hand the same delivery to another worker.
+                if consecutive_failures >= HEARTBEAT_MAX_CONSECUTIVE_FAILURES:
+                    logger.error(
+                        "Mehrere Versand-Heartbeats fehlgeschlagen; Upload wird gestoppt: %s",
+                        job_id,
+                    )
+                    if lease_lost is not None:
+                        lease_lost.set()
+                    return
 
     def stop(self):
         self._stop_event.set()
@@ -244,9 +434,44 @@ class DeliveryWorker:
 MAX_UPLOAD_BYTES = 45 * 1024 * 1024
 
 
+def _probe_has_real_video_stream(probe_data: object) -> bool:
+    """Accept only well-formed ffprobe metadata with a non-cover-art video stream."""
+    if not isinstance(probe_data, dict):
+        return False
+    streams = probe_data.get("streams")
+    if not isinstance(streams, list):
+        return False
+    has_real_video = False
+    for stream in streams:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "video":
+            continue
+        disposition = stream.get("disposition", {})
+        if not isinstance(disposition, dict):
+            return False
+        attached_pic = disposition.get("attached_pic", 0)
+        if type(attached_pic) is not int or attached_pic not in (0, 1):
+            return False
+        if attached_pic == 0:
+            has_real_video = True
+    # Validate every video stream before accepting the container. Returning
+    # on the first playable stream could hide malformed later stream metadata.
+    return has_real_video
+
+
 async def compress_for_delivery(output: Path) -> Path | None:
     _require_regular_file(output, "Ausgabevideo")
     if output.stat().st_size <= MAX_UPLOAD_BYTES:
+        # Small files previously bypassed the integrity checks used for
+        # compressed files. Storage corruption after rendering could therefore
+        # reach Telegram without even one decode pass.
+        try:
+            await _verify_render_decode(output)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            raise PermanentDeliveryError(
+                "Ausgabevideo ist beschädigt oder nicht vollständig decodierbar; Upload abgebrochen"
+            ) from exc
         return None
 
     compressed = output.with_name(
@@ -267,52 +492,52 @@ async def compress_for_delivery(output: Path) -> Path | None:
         for crf, audio_bitrate in compression_profiles:
             _cleanup_compressed_copy(compressed, "compression")
 
-            process = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y",
-                "-i", str(output),
-                "-map", "0:v:0",
-                "-map", "0:a?",
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", str(crf),
-                "-c:a", "aac",
-                "-b:a", audio_bitrate,
-                "-movflags", "+faststart",
-                str(compressed),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            async with ffmpeg_process_slot():
+                process = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    "-filter_threads", "2",
+                    "-i", str(output),
+                    "-map", "0:V:0",
+                    "-map", "0:a?",
+                    "-c:v", "libx264",
+                    "-threads", "2",
+                    "-preset", "veryfast",
+                    "-crf", str(crf),
+                    "-c:a", "aac",
+                    "-b:a", audio_bitrate,
+                    "-movflags", "+faststart",
+                    str(compressed),
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                    start_new_session=(os.name == "posix"),
+                )
 
-            try:
-                _, error = await asyncio.wait_for(
-                    process.communicate(),
-                    timeout=600,
-                )
-            except asyncio.TimeoutError:
                 try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                await process.wait()
-                raise RuntimeError(
-                    "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
-                )
-            except asyncio.CancelledError:
-                # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
-                try:
-                    process.terminate()
-                except ProcessLookupError:
-                    await process.wait()
-                    raise
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5)
+                    _, error, _, error_truncated = await asyncio.wait_for(
+                        _communicate_bounded(
+                            process, stdout_limit=64 * 1024,
+                            stderr_limit=1024 * 1024,
+                        ),
+                        timeout=600,
+                    )
+                    if error_truncated:
+                        logger.warning("FFmpeg-Fehlerausgabe wurde auf 1 MiB begrenzt")
                 except asyncio.TimeoutError:
-                    try:
-                        process.kill()
-                    except ProcessLookupError:
-                        pass
-                    await process.wait()
-                raise
+                    # The timeout path must reap the process even if another
+                    # cancellation arrives while shutdown is in progress.
+                    await _terminate_subprocess(process)
+                    raise RuntimeError(
+                        "FFmpeg-Komprimierung nach 10 Minuten abgebrochen"
+                    )
+                except asyncio.CancelledError:
+                    # Beim Bot-Shutdown darf kein FFmpeg-Prozess verwaisen.
+                    await _terminate_subprocess(process)
+                    raise
+                except BaseException:
+                    # Pipe/transport errors are not limited to timeout/cancellation.
+                    # Reap the encoder before its temporary path can be retried or removed.
+                    await _terminate_subprocess(process)
+                    raise
 
             if process.returncode != 0:
                 error_text = error.decode(errors="replace")[-1000:]
@@ -351,57 +576,83 @@ async def compress_for_delivery(output: Path) -> Path | None:
             # FFmpeg kann eine nicht-leere MP4-Datei hinterlassen, die
             # trotzdem keinen dekodierbaren Videostream enthält. Prüfe den
             # Container vor Übergabe an Telegram mit ffprobe.
-            try:
-                probe = await asyncio.create_subprocess_exec(
-                    "ffprobe", "-v", "error",
-                    "-select_streams", "v:0",
-                    "-show_entries", "stream=codec_type",
-                    "-of", "json",
-                    str(compressed),
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-            except OSError as exc:
-                raise PermanentDeliveryError(
-                    "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
-                ) from exc
-            try:
-                probe_stdout, _ = await asyncio.wait_for(
-                    probe.communicate(),
-                    timeout=30,
-                )
-            except asyncio.TimeoutError:
+            async with ffmpeg_process_slot():
                 try:
-                    probe.kill()
-                except ProcessLookupError:
-                    pass
-                await probe.wait()
-                _cleanup_compressed_copy(compressed, "compression")
-                logger.warning(
-                    "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
-                    crf,
-                )
-                continue
+                    probe = await asyncio.create_subprocess_exec(
+                        "ffprobe", "-v", "error",
+                        "-select_streams", "V:0",
+                        "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+                        "-of", "json",
+                        str(compressed),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                        start_new_session=(os.name == "posix"),
+                    )
+                except OSError as exc:
+                    raise PermanentDeliveryError(
+                        "ffprobe ist nicht verfügbar; Videoprüfung kann nicht ausgeführt werden"
+                    ) from exc
+                try:
+                    probe_stdout, _, probe_truncated, _ = await asyncio.wait_for(
+                        _communicate_bounded(
+                            probe, stdout_limit=1024 * 1024,
+                            stderr_limit=256 * 1024,
+                        ),
+                        timeout=30,
+                    )
+                except asyncio.CancelledError:
+                    # A cancelled delivery must not leave a detached ffprobe
+                    # process running against a temporary artifact.
+                    await _terminate_subprocess(probe)
+                    raise
+                except asyncio.TimeoutError:
+                    # Keep timeout cleanup cancellation-safe just like shutdown.
+                    await _terminate_subprocess(probe)
+                    _cleanup_compressed_copy(compressed, "compression")
+                    logger.warning(
+                        "ffprobe-Zeitlimit für CRF %s; nächstes Profil",
+                        crf,
+                    )
+                    continue
+                except BaseException:
+                    # A pipe read/transport failure can happen before communicate()
+                    # returns; do not leave ffprobe attached to a temporary MP4.
+                    await _terminate_subprocess(probe)
+                    raise
 
             try:
+                if probe_truncated:
+                    raise json.JSONDecodeError("ffprobe output exceeds 1 MiB", "", 0)
                 probe_data = json.loads(probe_stdout.decode(errors="replace"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 probe_data = None
             has_video = (
                 probe.returncode == 0
-                and isinstance(probe_data, dict)
-                and isinstance(probe_data.get("streams"), list)
-                and any(
-                    isinstance(stream, dict)
-                    and stream.get("codec_type") == "video"
-                    for stream in probe_data["streams"]
-                )
+                and _probe_has_real_video_stream(probe_data)
             )
             if not has_video:
                 invalid_video_artifact = True
                 logger.warning(
                     "Komprimierungsprofil CRF %s erzeugte keinen validen Videostream",
                     crf,
+                )
+                _cleanup_compressed_copy(compressed, "compression")
+                continue
+
+            # ffprobe stream metadata alone does not prove that encoded packets
+            # can be decoded. Reject truncated/corrupt compressed candidates
+            # before they are handed to Telegram.
+            try:
+                await _verify_render_decode(compressed)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                invalid_video_artifact = True
+                logger.warning(
+                    "Komprimierungsprofil CRF %s lieferte nicht vollständig "
+                    "decodierbare Videodaten: %s",
+                    crf,
+                    exc,
                 )
                 _cleanup_compressed_copy(compressed, "compression")
                 continue

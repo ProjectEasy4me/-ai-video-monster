@@ -32,14 +32,42 @@ async def verify_missing_api_key_fails_without_retries():
             os.environ["AGNES_API_KEY"] = old_api_key
 
 
+async def verify_external_generation_is_opt_in():
+    old_api_key = os.environ.get("AGNES_API_KEY")
+    old_allow_paid = os.environ.pop("AGNES_ALLOW_PAID", None)
+    os.environ["AGNES_API_KEY"] = "test-key-not-used"
+    try:
+        try:
+            await processor.process_video_job({
+                "id": "COST-GUARD",
+                "prompt": "Testvideo",
+                "input_path": "",
+            })
+        except PermanentJobError as exc:
+            assert "Kostenschutz" in str(exc)
+            assert "AGNES_ALLOW_PAID=true" in str(exc)
+        else:
+            raise AssertionError("Externe Generierung war ohne Freigabe möglich")
+    finally:
+        if old_api_key is None:
+            os.environ.pop("AGNES_API_KEY", None)
+        else:
+            os.environ["AGNES_API_KEY"] = old_api_key
+        if old_allow_paid is not None:
+            os.environ["AGNES_ALLOW_PAID"] = old_allow_paid
+
+
 async def main():
     await verify_missing_api_key_fails_without_retries()
+    await verify_external_generation_is_opt_in()
     original = processor.generate_video if hasattr(processor, "generate_video") else None
 
     import engines.agnes_engine as agnes
     old_generate = agnes.generate_video
     old_api_key = os.environ.get('AGNES_API_KEY')
     os.environ['AGNES_API_KEY'] = 'test-key-for-mocked-generation'
+    old_allow_paid = os.environ.get('AGNES_ALLOW_PAID')
+    os.environ['AGNES_ALLOW_PAID'] = 'true'
     agnes.generate_video = fake_generate_video
 
     try:
@@ -74,7 +102,7 @@ async def main():
                     "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
                     "input_path": "",
                 })
-            except RuntimeError as exc:
+            except PermanentJobError as exc:
                 assert "Videodatei fehlt, ist leer oder kein reguläres Artefakt" in str(exc)
             else:
                 raise AssertionError("Fehlendes Agnes-Artefakt wurde akzeptiert")
@@ -95,7 +123,7 @@ async def main():
                     "prompt": "Simulierter roter Sportwagen im Querformat 16:9",
                     "input_path": "",
                 })
-            except RuntimeError as exc:
+            except PermanentJobError as exc:
                 assert "ohne gültigen Videostream" in str(exc)
             else:
                 raise AssertionError("Agnes-Artefakt ohne Videostream wurde akzeptiert")
@@ -109,5 +137,9 @@ async def main():
             os.environ.pop('AGNES_API_KEY', None)
         else:
             os.environ['AGNES_API_KEY'] = old_api_key
+        if old_allow_paid is None:
+            os.environ.pop('AGNES_ALLOW_PAID', None)
+        else:
+            os.environ['AGNES_ALLOW_PAID'] = old_allow_paid
 
 asyncio.run(main())

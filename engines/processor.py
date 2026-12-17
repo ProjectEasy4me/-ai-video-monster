@@ -6,12 +6,14 @@ import os
 import re
 import uuid
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from engines.video_engine import probe_video, render_video
 from engines.prompt_engine import parse_prompt
 from engines.errors import PermanentJobError
+from engines.user_messages import is_paid_generation_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,37 @@ def _validate_input_metadata(metadata: Any) -> dict[str, Any]:
     return metadata
 
 
+
+def _is_attached_picture(stream: dict[str, Any]) -> bool:
+    """Identify FFprobe cover-art streams, which are video-coded but not motion."""
+    disposition = stream.get("disposition")
+    if not isinstance(disposition, dict):
+        return False
+    value = disposition.get("attached_pic", 0)
+    return value is True or value == 1 or value == "1"
+
+
+def _active_video_streams(metadata: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return motion-video streams while excluding embedded cover artwork."""
+    return [
+        stream
+        for stream in metadata.get("streams", [])
+        if stream.get("codec_type") == "video" and not _is_attached_picture(stream)
+    ]
+
+
+def _select_primary_video_stream(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Select the sole real video stream, ignoring attached cover-art images."""
+    video_streams = _active_video_streams(metadata)
+    if not video_streams:
+        raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
+    if len(video_streams) != 1:
+        raise PermanentJobError(
+            "Die Eingabedatei enthält mehrere aktive Videostreams; "
+            "eine eindeutige Hauptbildspur kann nicht sicher ausgewählt werden."
+        )
+    return video_streams[0]
+
 def _validate_generated_video_duration(metadata: Any) -> float:
     """Require a finite, positive and bounded duration for generated artifacts."""
     if not isinstance(metadata, dict):
@@ -72,6 +105,40 @@ def _validate_generated_video_duration(metadata: Any) -> float:
     if not math.isfinite(duration) or not 0 < duration <= 600:
         raise RuntimeError("Agnes lieferte keine gültige Videodauer.")
     return duration
+
+
+def _validate_generated_video_frame_rate(stream: dict[str, Any]) -> None:
+    """Validate an FFprobe average frame rate when the provider exposes it."""
+    if "avg_frame_rate" not in stream:
+        return
+    raw_rate = stream["avg_frame_rate"]
+    if not isinstance(raw_rate, (str, int, float)) or isinstance(raw_rate, bool):
+        raise RuntimeError("Agnes lieferte eine ungültige Bildrate.")
+    try:
+        rate = float(Fraction(str(raw_rate)))
+    except (ValueError, ZeroDivisionError, OverflowError):
+        raise RuntimeError("Agnes lieferte eine ungültige Bildrate.")
+    if not math.isfinite(rate) or not 1.0 <= rate <= 120.0:
+        raise RuntimeError("Agnes lieferte eine nicht unterstützte Bildrate.")
+
+
+def _validate_generated_video_aspect_ratio(
+    width: int, height: int, expected_ratio: str
+) -> None:
+    """Reject generated clips whose actual display geometry contradicts the request."""
+    supported_ratios = {
+        "9:16": 9 / 16,
+        "16:9": 16 / 9,
+        "1:1": 1.0,
+    }
+    expected = supported_ratios.get(expected_ratio)
+    if expected is None:
+        raise RuntimeError("Agnes lieferte ein nicht unterstütztes Ziel-Seitenverhältnis.")
+    actual = width / height
+    if not math.isclose(actual, expected, rel_tol=0.02, abs_tol=0.0):
+        raise RuntimeError(
+            "Agnes lieferte ein Video mit falschem Seitenverhältnis."
+        )
 
 
 def _validate_output_audio(metadata: dict[str, Any], expected_audio: bool) -> None:
@@ -218,6 +285,16 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 "Das angeforderte Ausgabeformat wird nicht automatisch verändert."
             )
 
+        # Kein versehentlicher API-Verbrauch: externe Generierung bleibt
+        # standardmäßig gesperrt, bis der Betreiber sie ausdrücklich freigibt.
+        if not is_paid_generation_allowed(os.getenv("AGNES_ALLOW_PAID")):
+            raise PermanentJobError(
+                "Text-zu-Video ist aus Kostenschutz standardmäßig deaktiviert. "
+                "Eine externe Agnes-Generierung wird erst nach ausdrücklicher "
+                "Freigabe über AGNES_ALLOW_PAID=true gestartet. "
+                "Lokale Videobearbeitung bleibt verfügbar."
+            )
+
         logger.info(
             "Job %s: Starte Agnes-Text-zu-Video im Format %s",
             job_id,
@@ -251,21 +328,21 @@ async def process_video_job(job: dict[str, Any]) -> str:
                     "Agnes lieferte einen unerwarteten Ausgabepfad."
                 )
             if generated_file.is_symlink() or not generated_file.is_file() or generated_file.stat().st_size <= 0:
-                raise RuntimeError(
+                raise PermanentJobError(
                     "Agnes meldete Erfolg, aber die Videodatei fehlt, ist leer oder kein reguläres Artefakt."
                 )
             generated_metadata = _validate_input_metadata(
                 await probe_video(generated_file)
             )
             _validate_generated_video_duration(generated_metadata)
-            generated_video_streams = [
-                stream
-                for stream in generated_metadata["streams"]
-                if stream.get("codec_type") == "video"
-            ]
+            generated_video_streams = _active_video_streams(generated_metadata)
             if not generated_video_streams:
-                raise RuntimeError(
+                raise PermanentJobError(
                     "Agnes lieferte eine Datei ohne gültigen Videostream."
+                )
+            if len(generated_video_streams) != 1:
+                raise RuntimeError(
+                    "Agnes lieferte eine unerwartete Anzahl von Video-Ausgabespuren."
                 )
             generated_stream = generated_video_streams[0]
             generated_width = generated_stream.get("width")
@@ -282,9 +359,24 @@ async def process_video_job(job: dict[str, Any]) -> str:
                 raise RuntimeError(
                     "Agnes lieferte ungültige oder übergroße Videodimensionen."
                 )
+            _validate_generated_video_aspect_ratio(
+                generated_width, generated_height, aspect_ratio
+            )
+            _validate_generated_video_frame_rate(generated_stream)
             return str(generated_file)
+        except PermanentJobError:
+            _remove_partial_output(output_path)
+            raise
+        except Exception as exc:
+            # Provider generation may already have incurred a charge. Invalid
+            # downloaded/probed artifacts must not trigger a fresh paid job.
+            _remove_partial_output(output_path)
+            raise PermanentJobError(
+                "Agnes-Ausgabe ist ungültig oder unvollständig; "
+                "aus Kostenschutz wird sie nicht automatisch neu generiert."
+            ) from exc
         except BaseException:
-            # Auch bei Abbruch keine unvollständigen Videos liegen lassen.
+            # Cancellation and shutdown still clean partial output immediately.
             _remove_partial_output(output_path)
             raise
 
@@ -310,15 +402,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     input_metadata = _validate_input_metadata(input_metadata)
 
-    video_streams = [
-        stream
-        for stream in input_metadata.get("streams", [])
-        if stream.get("codec_type") == "video"
-    ]
-    if not video_streams:
-        raise PermanentJobError("Die Eingabedatei enthält keinen Videostream.")
-
-    video_stream = video_streams[0]
+    video_stream = _select_primary_video_stream(input_metadata)
     width = video_stream.get("width")
     height = video_stream.get("height")
     if not (
@@ -440,6 +524,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
             audio_filters=options["audio_filters"],
             speed=options["speed"],
             remove_audio=options["remove_audio"],
+            expected_audio=has_audio_stream and not options["remove_audio"],
             trim_start_seconds=trim_start,
             trim_end_seconds=trim_end,
             fit_mode=options["fit_mode"],

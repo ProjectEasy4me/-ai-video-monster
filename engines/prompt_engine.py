@@ -155,17 +155,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Mehrere unterschiedliche Ausgabe-Seitenverhältnisse im selben Auftrag sind widersprüchlich"
         )
 
-    # Widersprüchliche Zielauflösungen nicht stillschweigend priorisieren.
-    requested_resolutions = set()
-    if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
-        requested_resolutions.add("720p")
-    if _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
-        requested_resolutions.add("1080p")
-    if len(requested_resolutions) > 1:
-        unsupported.append(
-            "Mehrere unterschiedliche Ausgabeauflösungen im selben Auftrag sind widersprüchlich"
-        )
-
+    # Zielauflösungen werden unten genau einmal zentral ausgewertet.
     unsupported_resolutions = (
         ("1440p", (r"\b1440\s*p\b", r"\b2k\b", r"\bqhd\b")),
         ("4K", (r"\b4\s*k\b", r"\buhd\b", r"\b4k\b")),
@@ -177,12 +167,23 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 f"Ausgabe in {resolution} wird derzeit nicht unterstützt; verfügbar sind 720p und 1080p"
             )
 
-    # Ausgabeauflösung: 720p skaliert das gewählte Seitenverhältnis proportional.
-    if _matches(text, (r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b")):
+    # Ausgabeauflösung: widersprüchliche Qualitätsziele nicht stillschweigend wählen.
+    request_720p = _matches(text, (
+        r"\b720\s*p\b", r"\bhd ready\b", r"\bhd-qualität\b",
+    ))
+    request_1080p = _matches(text, (
+        r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b",
+    ))
+    if request_720p and request_1080p:
+        unsupported.append(
+            "Widersprüchliche Ausgabeauflösungen: 720p und 1080p gleichzeitig angefordert"
+        )
+        recognized.append("Widersprüchliche Ausgabeauflösungen erkannt")
+    elif request_720p:
         result["width"] = result["width"] * 2 // 3
         result["height"] = result["height"] * 2 // 3
         recognized.append("720p-Ausgabe")
-    elif _matches(text, (r"\b1080\s*p\b", r"\bfull hd\b", r"\bfull-hd\b")):
+    elif request_1080p:
         recognized.append("1080p-Ausgabe")
 
     # Widersprüchliche Fit-/Crop-Anweisungen nicht stillschweigend priorisieren.
@@ -349,6 +350,9 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bblack and white\b",
         r"\bgrayscale\b",
         r"\bs/w\b",
+    )) and not _matches(text, (
+        r"\b(?:kein(?:e|en)?|nicht|ohne)\s+(?:schwarz[\s-]?weiß|monochrom|black and white|grayscale|s/w)\b",
+        r"\b(?:no|not|without)\s+(?:black and white|grayscale|monochrome)\b",
     ))
 
     # Gegensätzliche Bildkorrekturen erkennen, statt still eine Richtung zu wählen.
@@ -371,6 +375,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bmake (?:the )?(?:video|footage|image) darker\b",
         r"\bdim (?:the )?(?:video|footage|image)\b",
     ))
+    # Negierte Richtungswörter dürfen keine Korrektur auslösen (z.B. "nicht heller").
+    brighter_negated = _matches(text, (
+        r"\b(?:nicht|kein(?:e|en)?|ohne)\s+(?:viel\s+)?(?:heller|aufhellen|brighten|brighter)\b",
+        r"\b(?:don't|do not|not)\s+(?:make (?:it )?)?(?:brighter|lighter|brighten)\b",
+    ))
+    darker_negated = _matches(text, (
+        r"\b(?:nicht|kein(?:e|en)?|ohne)\s+(?:viel\s+)?(?:dunkler|abdunkeln|darker|darken)\b",
+        r"\b(?:don't|do not|not)\s+(?:make (?:it )?)?(?:darker|dim|darken)\b",
+    ))
+    if brighter_negated:
+        brighter_requested = False
+    if darker_negated:
+        darker_requested = False
     # Explicit brightness percentages map to bounded FFmpeg eq values.
     # FFmpeg's brightness range is normalized around 0; percentages are
     # interpreted conservatively as percentage points / 100.
@@ -541,6 +558,43 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
             "Sepia-Retro-Look",
             "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
         )
+        if _matches(text, (r"\bretro[- ]?look\b", r"\bsepia retro\b")):
+            add_video("Sepia-Retro-Vignette", "vignette")
+
+    # Kontrastreiche Noir-Optik: Schwarz-Weiß mit dezenter Kontraststeigerung.
+    noir_requested = _matches(text, (
+        r"\bfilm noir\b",
+        r"\bnoir[- ]?look\b",
+        r"\bnoir stil\b",
+    ))
+    noir_conflicting_color_looks = warm_requested or cool_requested or sepia_requested
+    noir_conflicting_contrast = lower_contrast_requested
+    if noir_requested and (noir_conflicting_color_looks or noir_conflicting_contrast):
+        unsupported.append("Film-Noir-Look widerspricht einem anderen Farblook oder ausdrücklich reduziertem Kontrast")
+        recognized.append("Widersprüchliche Film-Noir-/Farblook-Anforderung erkannt")
+        # Konflikt: sämtliche Farblook-Filter entfernen, damit kein widersprüchlicher
+        # Effekt unbemerkt ausgeführt wird. Andere unabhängige Editierfilter bleiben.
+        conflicting_color_filters = (
+            "hue=s=0",
+            "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+            "colorbalance=rs=0.08:gs=0.01:bs=-0.08:rm=0.05:gm=0.00:bm=-0.05",
+            "colorbalance=rs=-0.06:gs=0.00:bs=0.08:rm=-0.04:gm=0.00:bm=0.05",
+        )
+        video_filters[:] = [
+            item for item in video_filters
+            if item not in conflicting_color_filters
+        ]
+        recognized[:] = [
+            item for item in recognized
+            if item not in (
+                "Schwarz-Weiß", "Sepia-Retro-Look", "Sepia-Retro-Vignette",
+                "Warmer Farbton", "Kühler Farbton",
+            )
+        ]
+    elif noir_requested:
+        add_video("Film-Noir-Schwarz-Weiß", "hue=s=0")
+        add_video("Film-Noir-Kontrast", "eq=contrast=1.20")
+        add_video("Film-Noir-Vignette", "vignette")
 
     # Horizontal spiegeln
     if _matches(text, (
@@ -567,12 +621,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Audio- und Video-Fades getrennt erkennen und gegensätzliche
     # Ein-/Ausblendungen desselben Mediums nicht stillschweigend kombinieren.
     audio_fade_requested = _matches(text, (
+        r"\bton(?:\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+)?einblenden\b",
+        r"\b(?:audio|sound)\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+fade[- ]?in\b",
         r"\bton einblenden\b",
         r"\baudio fade[- ]?in\b",
         r"\bsound fade[- ]?in\b",
         r"\bton fade[- ]?in\b",
     ))
     explicit_video_fade = _matches(text, (
+        r"\bvideo\s+(?:in\s*)?\d{1,2}\s*(?:sekunden?|secs?|s)\s+einblenden\b",
         r"\bvideo fade[- ]?in\b",
         r"\bvideo einblenden\b",
         r"\bsanft einblenden\b",
@@ -606,11 +663,11 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # gelangen direkt in einen FFmpeg-Filtergraphen. Ohne Angabe bleibt 1s.
     fade_duration_matches = list(re.finditer(
         r"\b(\d{1,2})\s*(?:sekunden?|secs?|s)\s*(?:lang\s*)?"
-        r"(?:fade[- ]?out|ausblend(?:en|ung))\b"
-        r"|\b(?:fade[- ]?out|ausblend(?:en|ung))\s*(?:in\s*)?"
+        r"(?:fade[- ]?(?:in|out)|einblend(?:en|ung)|ausblend(?:en|ung))\b"
+        r"|\b(?:fade[- ]?(?:in|out)|einblend(?:en|ung)|ausblend(?:en|ung))\s*(?:in\s*)?"
         r"(\d{1,2})\s*(?:sekunden?|secs?|s)\b"
         r"|\b(?:video|ton|audio|sound)\s+(?:in\s*)?"
-        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"(\d{1,2})\s*(?:sekunden?|secs?|s)\s+(?:einblend(?:en|ung)|ausblend(?:en|ung))\b",
         text,
     ))
     requested_fade_seconds = {
@@ -622,40 +679,70 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     # Channel-scoped wording must not accidentally apply a video-only
     # duration to audio (or vice versa). Generic "fade out in 2 seconds"
     # still intentionally applies to whichever channels are requested.
+    # Parse channel-scoped fade-in and fade-out durations in either order.
+    # Examples: "Video 3 Sekunden ausblenden" and "video fade-out in 3 seconds".
     scoped_video_fade = re.search(
-        r"\bvideo\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"\bvideo\s+(?:fade[- ]?out\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+ausblend(?:en|ung)\b)",
         text,
     )
     scoped_audio_fade = re.search(
-        r"\b(?:ton|audio|sound)\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|secs?|s)\s+ausblend(?:en|ung)\b",
+        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?out\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+ausblend(?:en|ung)\b)",
         text,
     )
-    scoped_fade_present = bool(scoped_video_fade or scoped_audio_fade)
+    scoped_video_fade_in = re.search(
+        r"\bvideo\s+(?:fade[- ]?in\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+einblend(?:en|ung)\b)",
+        text,
+    )
+    scoped_audio_fade_in = re.search(
+        r"\b(?:ton|audio|sound)\s+(?:fade[- ]?in\s+(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\b|(?:in\s*)?(\d{1,2})\s*(?:sekunden?|seconds?|secs?|s)\s+einblend(?:en|ung)\b)",
+        text,
+    )
+    def _fade_seconds(match):
+        return int(next(group for group in match.groups() if group is not None))
+
+    scoped_fade_present = bool(
+        scoped_video_fade or scoped_audio_fade
+        or scoped_video_fade_in or scoped_audio_fade_in
+    )
     video_fade_duration = (
-        int(scoped_video_fade.group(1)) if scoped_video_fade
+        _fade_seconds(scoped_video_fade) if scoped_video_fade
         else (1 if scoped_fade_present else fade_duration)
     )
     audio_fade_duration = (
-        int(scoped_audio_fade.group(1)) if scoped_audio_fade
+        _fade_seconds(scoped_audio_fade) if scoped_audio_fade
         else (1 if scoped_fade_present else fade_duration)
     )
+    video_fade_in_duration = (
+        _fade_seconds(scoped_video_fade_in) if scoped_video_fade_in
+        else (1 if scoped_fade_present else fade_duration)
+    )
+    audio_fade_in_duration = (
+        _fade_seconds(scoped_audio_fade_in) if scoped_audio_fade_in
+        else (1 if scoped_fade_present else fade_duration)
+    )
+    scoped_video_duration = scoped_video_fade or scoped_video_fade_in
+    scoped_audio_duration = scoped_audio_fade or scoped_audio_fade_in
     independent_channel_fades = bool(
-        scoped_video_fade
-        and scoped_audio_fade
+        scoped_video_duration
+        and scoped_audio_duration
         and requested_fade_seconds
-        == {int(scoped_video_fade.group(1)), int(scoped_audio_fade.group(1))}
+        == {_fade_seconds(scoped_video_duration), _fade_seconds(scoped_audio_duration)}
     )
     if len(requested_fade_seconds) > 1 and not independent_channel_fades:
-        unsupported.append("Mehrere unterschiedliche Fade-out-Dauern sind widersprüchlich")
+        unsupported.append("Mehrere unterschiedliche Fade-Dauern sind widersprüchlich")
     elif any(value < 1 or value > 5 for value in requested_fade_seconds):
-        unsupported.append("Fade-out-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+        unsupported.append("Fade-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
 
     if audio_fade_requested and audio_fade_out_requested:
         unsupported.append("Widersprüchliche Ein- und Ausblendung des Tons")
         recognized.append("Widersprüchliche Audio-Fades erkannt")
     else:
         if audio_fade_requested:
-            add_audio("Audio-Fade-in", "afade=t=in:st=0:d=1")
+            duration = audio_fade_in_duration
+            if not 1 <= duration <= 5:
+                unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+            else:
+                add_audio("Audio-Fade-in", f"AUDIO_FADE_IN_{duration}S")
         if audio_fade_out_requested:
             add_audio("Audio-Fade-out", f"AUDIO_FADE_OUT_{audio_fade_duration}S")
 
@@ -664,14 +751,19 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("Widersprüchliche Video-Fades erkannt")
     else:
         if video_fade_in_requested:
-            add_video("Video-Fade-in", "fade=t=in:st=0:d=1")
+            duration = video_fade_in_duration
+            if not 1 <= duration <= 5:
+                unsupported.append("Fade-in-Dauer wird nur von 1 bis 5 Sekunden unterstützt")
+            else:
+                add_video("Video-Fade-in", f"VIDEO_FADE_IN_{duration}S")
         if video_fade_out_requested:
             add_video("Video-Fade-out", f"VIDEO_FADE_OUT_{video_fade_duration}S")
 
     # Spiegelachsen werden unabhängig erkannt. Beide zusammen ergeben
     # eine 180-Grad-Spiegelung; eine einzelne Achse bleibt einzeln.
     horizontal_mirror_requested = _matches(text, (
-        r"\bhorizontal spiegeln\b",
+        r"\bhorizontal(?:\s+(?:und|and)\s+vertikal)? spiegeln\b",
+        r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal und vertikal\b",
         r"\bspiegle? (?:das )?(?:video )?horizontal\b",
         r"\bspiegel(?:e|t)? (?:das )?(?:video )?horizontal\b",
         r"\bspiegeln (?:von )?links nach rechts\b",
@@ -748,6 +840,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bfilm look\b",
     )):
         add_video("Cinematic-Farblook", "eq=contrast=1.15:saturation=1.12")
+        add_video("Cinematic-Vignette", "vignette")
 
     # Sportlicher Fahrzeug-Farblook: lokale Farbkorrektur, keine
     # KI-Änderung von Karosserie, Felgen oder Fahrzeugteilen.
@@ -970,18 +1063,43 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         recognized.append("0,8-fache Geschwindigkeit")
 
     # Feste, moderate Bass-Presets: keine freien Filterparameter aus Prompts.
+    bass_boost_negated = _matches(text, (
+        r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
+        r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?bass\b",
+        r"\bno\s+bass\s+boost\b",
+        r"\bkein(?:en)?\s+bass[- ]boost\b",
+        r"\bno\s+bass\s+increase\b",
+        r"\b(?:kein(?:en|e)?|ohne)\s+bass(?:-|\s+)?(?:boost|anhebung|verstärkung|verstaerkung)\b",
+        r"\b(?:bass|bässe|baesse)\s+(?:bitte\s+)?(?:unverändert|unveraendert|so\s+lassen)\b",
+        r"\b(?:don't|do not|never)\s+(?:change|alter)\s+(?:the\s+)?bass\b",
+    ))
+    bass_reduce_negated = _matches(text, (
+        r"\b(?:bass|bässe|baesse)\s+(?:nicht|kein(?:en|e)?)\s+(?:reduzieren|absenken|senken)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?bass\b",
+        r"\bno\s+bass\s+reduction\b",
+        r"\bkeine?\s+bassabsenkung\b",
+        r"\bno\s+bass\s+cut\b",
+        r"\b(?:kein(?:en|e)?|ohne)\s+bass(?:-|\s+)?(?:reduction|absenkung|reduzierung)\b",
+        r"\b(?:bass|bässe|baesse)\s+(?:bitte\s+)?(?:nicht|kein(?:en|e)?)\s+mehr\s+(?:reduzieren|absenken|senken)\b",
+    ))
     bass_boost_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
         r"\bmehr bass\b",
         r"\bbass boost\b",
         r"\bboost the bass\b",
-    ))
+        r"\bbass\b.{0,50}\bsondern\s+(?:den\s+)?(?:verstärken|verstaerken|anheben|boosten)\b",
+    )) and not bass_boost_negated
     bass_reduce_requested = _matches(text, (
         r"\b(?:bass|bässe|baesse)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger bass\b",
         r"\breduce the bass\b",
         r"\bbass reduction\b",
-    ))
+        r"\bbass\b.{0,50}\bsondern\s+(?:den\s+)?(?:reduzieren|absenken|senken)\b",
+    )) and not bass_reduce_negated
+    if bass_boost_negated:
+        recognized.append("Bassverstärkung ausdrücklich ausgeschlossen")
+    if bass_reduce_negated:
+        recognized.append("Bassabsenkung ausdrücklich ausgeschlossen")
     if bass_boost_requested and bass_reduce_requested:
         unsupported.append("Widersprüchliche Bass-Anweisungen")
         recognized.append("Widersprüchliche Basskorrektur erkannt")
@@ -990,14 +1108,39 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     elif bass_reduce_requested:
         add_audio("Bass moderat reduzieren", "bass=g=-4:f=100:width_type=q:width=1")
 
+    treble_boost_negated = _matches(text, (
+        r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:verstärken|verstaerken|anheben|boosten)\b",
+        r"\b(?:don't|do not|never)\s+(?:boost|increase|raise)\s+(?:the\s+)?(?:treble|highs)\b",
+        r"\bno\s+(?:treble|highs)\s+boost\b",
+        r"\bkeine?\s+h[oö]henanhebung\b",
+        r"\bno\s+(?:treble|highs)\s+increase\b",
+        r"\b(?:kein(?:e|en)?|ohne)\s+(?:höhen|hohen|treble)(?:-|\s+)?(?:boost|anhebung|verstärkung|verstaerkung)\b",
+        r"\b(?:höhen|hohen|treble)\s+(?:bitte\s+)?(?:unverändert|unveraendert|so\s+lassen)\b",
+        r"\b(?:don't|do not|never)\s+(?:change|alter)\s+(?:the\s+)?(?:treble|highs)\b",
+    ))
+    treble_reduce_negated = _matches(text, (
+        r"\b(?:höhen|hohen|treble)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|absenken|senken)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|lower|cut)\s+(?:the\s+)?(?:treble|highs)\b",
+        r"\bno\s+(?:treble|highs)\s+reduction\b",
+        r"\bkeine?\s+h[oö]henabsenkung\b",
+        r"\bno\s+(?:treble|highs)\s+cut\b",
+        r"\b(?:kein(?:e|en)?|ohne)\s+(?:höhen|hohen|treble)(?:-|\s+)?(?:reduction|absenkung|reduzierung)\b",
+        r"\b(?:höhen|hohen|treble)\s+(?:bitte\s+)?(?:nicht|kein(?:e|en)?)\s+mehr\s+(?:reduzieren|absenken|senken)\b"
+    ))
     treble_boost_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:verstärken|verstaerken|anheben|boost(?:en)?)\b",
         r"\bmehr höhen\b", r"\btreble boost\b", r"\bboost the treble\b",
-    ))
+        r"\b(?:höhen|hohen|treble)\b.{0,50}\bsondern\s+(?:die\s+)?(?:verstärken|verstaerken|anheben|boosten)\b",
+    )) and not treble_boost_negated
     treble_reduce_requested = _matches(text, (
         r"\b(?:höhen|hohen|treble)\s*(?:reduzieren|absenken|senken)\b",
         r"\bweniger höhen\b", r"\breduce the treble\b",
-    ))
+        r"\b(?:höhen|hohen|treble)\b.{0,50}\bsondern\s+(?:die\s+)?(?:reduzieren|absenken|senken)\b",
+    )) and not treble_reduce_negated
+    if treble_boost_negated:
+        recognized.append("Höhenanhebung ausdrücklich ausgeschlossen")
+    if treble_reduce_negated:
+        recognized.append("Höhenabsenkung ausdrücklich ausgeschlossen")
     if treble_boost_requested and treble_reduce_requested:
         unsupported.append("Widersprüchliche Höhen-Anweisungen")
         recognized.append("Widersprüchliche Höhenkorrektur erkannt")
@@ -1008,40 +1151,105 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
 
     # Festes Sprachverständlichkeit-Preset: tieffrequentes Rumpeln sanft filtern
     # und Präsenz anheben; keine behauptete KI-Rauschunterdrückung.
+    voice_clarity_negated = _matches(text, (
+        r"\b(?:stimme|sprache|dialog)\s+(?:nicht|kein(?:e|en)?)\s+(?:klarer|verständlicher|verstaendlicher)\b",
+        r"\b(?:voice|speech|dialogue)\s+(?:not|no)\s+(?:clearer|clear|clarity)\b",
+        r"\b(?:don't|do not|never)\s+(?:make\s+)?(?:the\s+)?(?:voice|speech|dialogue)\s+clearer\b",
+        r"\b(?:don't|do not|never)\s+(?:improve|enhance)\s+(?:the\s+)?(?:voice|speech|dialogue)\s+clarity\b",
+        r"\b(?:kein|ohne)\s+(?:sprachverständlichkeit|sprachverstaendlichkeit|voice clarity)\b",
+    ))
     voice_clarity_requested = _matches(text, (
         r"\bstimme\s+(?:klarer|verständlicher|verstaendlicher)\b",
         r"\b(?:dialog|sprache)\s+(?:klarer|verständlicher|verstaendlicher)\b",
         r"\b(?:voice|speech|dialogue)\s+clarity\b",
         r"\bmake (?:the )?(?:voice|speech|dialogue) clearer\b",
         r"\bclearer speech\b",
-    ))
+    )) and not voice_clarity_negated
     if voice_clarity_requested:
         add_audio("Sprachverständlichkeit (festes Preset)", "highpass=f=90")
         add_audio("Sprachverständlichkeit (festes Preset)", "treble=g=2.5:f=3500:width_type=q:width=1")
 
+    # Eine ausdrücklich angeforderte Höhenkorrektur hat Vorrang vor dem
+    # Präsenz-Boost des Sprach-Presets. So werden widersprüchliche oder
+    # unnötig doppelte Höhenanhebungen nicht hintereinander geschaltet.
+    if voice_clarity_requested and (treble_boost_requested or treble_reduce_requested):
+        clarity_treble_filter = "treble=g=2.5:f=3500:width_type=q:width=1"
+        if clarity_treble_filter in audio_filters:
+            audio_filters.remove(clarity_treble_filter)
+            recognized.append(
+                "Explizite Höhenkorrektur ersetzt Höhenanhebung des Sprach-Presets"
+            )
+
+    # Festes Telefonband-Preset: begrenzt Sprache auf einen schmalen Frequenzbereich.
+    # Das ist ein klassischer EQ-Effekt, keine Sprachsynthese oder KI-Stimmenbearbeitung.
+    telephone_effect_negated = _matches(text, (
+        r"\b(?:kein(?:en|e)?|nicht|ohne)\s+(?:telefon|telephone|phone)(?:-?(?:filter|effekt|sound))?\b",
+        r"\b(?:no|not|without|don't|do not)\s+(?:add\s+)?(?:a\s+)?(?:telephone|phone)\s+(?:filter|effect)\b",
+    ))
+    telephone_effect_requested = _matches(text, (
+        r"\b(?:telefon|telephone|phone)(?:[- ]?(?:filter|effekt|effect|sound))\b",
+        r"\b(?:wie|klingt wie|sound like)\s+(?:(?:am|a)\s+)?(?:telefon|telephone|phone)\b",
+        r"\b(?:telephone|phone)\s+(?:voice|call)\s+(?:effect|sound)\b",
+        r"\btelefonstimme\b",
+    )) and not telephone_effect_negated
+    if telephone_effect_requested:
+        add_audio("Telefonband-Effekt (festes EQ-Preset)", "highpass=f=300")
+        add_audio("Telefonband-Effekt (festes EQ-Preset)", "lowpass=f=3400")
+
     # Festes FFT-Denoise-Preset für moderates Hintergrundrauschen.
     # Kein KI-Enhancement und kein Ersatz für saubere Aufnahmebedingungen.
+    noise_reduction_negated = _matches(text, (
+        r"\b(?:hintergrundrauschen|rauschen)\s+(?:nicht|kein(?:e|en)?)\s+(?:reduzieren|entfernen|mindern)\b",
+        r"\b(?:don't|do not|never)\s+(?:reduce|remove|suppress)\s+(?:the\s+)?(?:background\s+)?noise\b",
+        r"\bno\s+(?:background\s+)?noise\s+reduction\b",
+        r"\b(?:keine?|ohne)\s+(?:fft[- ]?)?rausch(?:en)?(?:s|unterdrückung|unterdrueckung|minderung)\b",
+        r"\b(?:keine?|ohne|without|no)\s+(?:noise\s+reduction|denoising)\b",
+    ))
     noise_reduction_requested = _matches(text, (
         r"\bhintergrundrauschen\s+(?:reduzieren|entfernen|mindern)\b",
         r"\brauschen\s+(?:reduzieren|entfernen|mindern)\b",
         r"\b(?:noise reduction|reduce background noise|remove background noise|audio noise reduction)\b",
         r"\b(?:audio|ton)\s+(?:rauschen|noise)\s+(?:reduzieren|entfernen|mindern|reduce|remove)\b",
         r"\bdenoise audio\b",
-    ))
-    if noise_reduction_requested:
+    )) and not noise_reduction_negated
+    if noise_reduction_negated:
+        recognized.append("Rauschminderung ausdrücklich ausgeschlossen")
+    elif noise_reduction_requested:
         add_audio("Moderate FFT-Rauschminderung", "afftdn=nf=-25:tn=1")
 
     # Dezentes, festes Echo-Preset (kein frei parametrisierter Filtergraph).
+    echo_negated = _matches(text, (
+        r"\b(?:kein(?:en|e)?|nicht|ohne)\s+(?:echo|hall|reverb)(?:\s+(?:hinzufügen|hinzufuegen|erzeugen))?\b",
+        r"\b(?:echo|hall|reverb)\s+(?:nicht|kein|ohne|not|no)\s+(?:hinzufügen|hinzufuegen|erzeugen|add|apply|create)?\b",
+        r"\b(?:don't|do not|not|without|no)\s+(?:add|apply|create)?\s*(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:add|apply|create)\s+(?:no|not|without)\s+(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:avoid|skip|omit|prevent)\s+(?:adding\s+)?(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:don't|do not|never)\s+(?:add|apply|create|use|enable|include|insert)\s+(?:any\s+)?(?:an?\s+)?(?:echo|hall|reverb)\b",
+        r"\b(?:no|not)\s+(?:echo|hall|reverb)\s+(?:please|at all|whatsoever)\b",
+        r"\b(?:no|not)\s+(?:echo|hall|reverb)\s+(?:should|must|is to)\s+(?:be\s+)?(?:added|applied|created|used|enabled)\b",
+        r"\b(?:don't|do not|never)\s+(?:put|place)\s+(?:any\s+)?(?:an?\s+)?(?:echo|hall|reverb)\s+(?:on|in)\b",
+        r"\b(?:keep|leave)\s+(?:the\s+)?(?:audio|sound)\s+(?:dry|without\s+(?:echo|reverb))\b",
+        r"\b(?:i\s+)?(?:don't|do not|never)\s+(?:want|need)\s+(?:any\s+)?(?:echo|hall|reverb)(?:\s+(?:added|applied))?\b",
+    ))
     echo_requested = _matches(text, (
         r"\b(?:echo|hall|reverb)\s+(?:hinzufügen|hinzufuegen|erzeugen|add|apply)\b",
-        r"\b(?:echo effect|echo preset|subtle echo)\b",
+        r"\b(?:füge|fuege|add|apply|create|erzeuge|erstellen)\b.{0,30}\b(?:echo|hall|reverb)\b",
+        r"\b(?:echo effect|echo preset|subtle echo|subtle reverb|light reverb|mild reverb)\b",
+        r"\b(?:dezenter|leichter|sanfter)\s+(?:hall|echo)\b",
         r"\b(?:mit|with)\s+(?:einem?\s+)?(?:echo|hall)\b",
-    ))
+    )) and not echo_negated
     if echo_requested:
         add_audio("Dezenter Echoeffekt", "aecho=0.8:0.88:60:0.4")
 
     # Sichere Lautheitsnormalisierung mit festem EBU-R128-Zielprofil.
-    if _matches(text, (
+    normalization_negated = _matches(text, (
+        r"\b(?:ton|audio|lautstärke|lautstaerke)\s+(?:bitte\s+)?(?:nicht|nie)\s+normalisieren\b",
+        r"\b(?:don't|do not|never)\s+(?:normalize|normalise)\s+(?:the\s+)?(?:audio|sound|loudness)\b",
+        r"\bno\s+(?:audio\s+)?(?:loudness\s+)?normalization\b",
+        r"\bwithout\s+(?:audio\s+)?(?:loudness\s+)?normalization\b",
+        r"\b(?:keine?|ohne)\s+(?:audio[- ]?)?(?:lautheits[- ]?)?normalisierung\b",
+    ))
+    normalization_requested = _matches(text, (
         r"\bton normalisieren\b",
         r"\baudio normalisieren\b",
         r"\blautstärke ausgleichen\b",
@@ -1049,7 +1257,10 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         r"\bnormalize audio\b",
         r"\baudio normalization\b",
         r"\bloudness normalization\b",
-    )):
+    )) and not normalization_negated
+    if normalization_negated:
+        recognized.append("Lautheitsnormalisierung ausdrücklich ausgeschlossen")
+    elif normalization_requested:
         add_audio(
             "Audio-Lautheit normalisieren",
             "loudnorm=I=-16:TP=-1.5:LRA=11",
@@ -1066,12 +1277,12 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
     ))
 
     volume_matches = list(re.finditer(
-        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b|\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\b|\bmusic(?:\s+volume)?\b|\baudio(?:\s+volume)?\b)"
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*(-?\d+)(?![\d.,])\s*(?:%|prozent|percent)",
         text,
     ))
     malformed_decimal_volume = _matches(text, (
-        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b)"
+        r"(?:\blautstärke\b|\blautstaerke\b|\bton\b|\bvolume\b|\b(?:hintergrund)?musik(?:lautstärke|lautstaerke)?\b|\bmusic(?:\s+volume)?\b|\baudio(?:\s+volume)?\b)"
         r"\s*(?:normalisieren\s+und\s+)?(?:auf|to)?\s*-?\d+[.,]\d+\s*(?:%|prozent|percent)",
     ))
     if malformed_decimal_volume:
@@ -1083,6 +1294,45 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         int(match.group(1)) for match in volume_matches
     }
     volume_conflict = len(volume_values) > 1
+    relative_volume_up_requested = _matches(text, (
+        r"\bton lauter\b", r"\blauter machen\b", r"\blauter\b",
+        r"\bvolume up\b", r"\blouder audio\b", r"\blouder\b", r"\b(?:increase|boost|raise)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+up\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
+        r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:hoch|auf)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:lauter|hoch|auf)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:aufdrehen|hochdrehen|hochregeln)\b",
+    ))
+    relative_volume_down_requested = _matches(text, (
+        r"\bton leiser\b", r"\bleiser machen\b", r"\bleiser\b",
+        r"\bvolume down\b", r"\bquieter audio\b", r"\bquieter\b", r"\b(?:decrease|lower|reduce)\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\bturn\s+down\s+(?:the\s+)?(?:audio|sound|volume)\b", r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
+        r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:runter|herunter)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+(?:leiser|runter|herunter)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio|musik)\s+(?:runterdrehen|herunterdrehen|runterregeln)\b",
+    ))
+    # Negated direction words must not be treated as active requests. This
+    # handles concise corrections such as "not louder, quieter instead".
+    relative_volume_up_negated = _matches(text, (
+        r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:lauter|louder)\b",
+        r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?louder\b",
+        r"\b(?:don't|do not|never)\s+(?:make\s+(?:it|the\s+)?(?:audio|sound|volume)\s+)?louder\b",
+        r"\b(?:don't|do not|never)\s+(?:make\s+(?:the\s+)?(?:audio|sound|volume)\s+)?(?:audio|sound|volume)\s+(?:go\s+)?up\b",
+        r"\b(?:don't|do not|never)\s+(?:increase|boost|raise|turn\s+up)\s+(?:the\s+)?(?:audio|sound|volume)\b",
+        r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:erhöhen|erhoehen|steigern|anheben|verstärken|verstaerken|boosten|hochdrehen|hochregeln)\b",
+        r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+nicht\s+(?:hoch|auf)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+nicht\s+(?:lauter|hoch|auf)\b",
+    ))
+    relative_volume_down_negated = _matches(text, (
+        r"\b(?:nicht|kein|no|not)\s+(?:ton\s+)?(?:leiser|quieter)\b",
+        r"\b(?:don't|do not)\s+(?:make\s+(?:it\s+)?)?quieter\b",
+        r"\b(?:don't|do not|never)\s+(?:decrease|lower|reduce|turn\s+down)\s+(?:the\s+)?(?:audio|sound|volume)\b",
+        r"\b(?:nicht|kein|keine|nie)\s+(?:die\s+)?(?:lautstärke|lautstaerke|ton|audio)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
+        r"\b(?:lautstärke|lautstaerke|ton|audio)\s+(?:nicht|nie)\s+(?:senken|absenken|reduzieren|verringern|dämpfen|daempfen|runterdrehen|herunterdrehen|runterregeln)\b",
+        r"\b(?:dreh|drehe|dreht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+nicht\s+(?:runter|herunter)\b",
+        r"\b(?:mach|mache|macht)\s+(?:(?:den|die|das|der)\s+)?(?:ton|audio|musik|lautstärke|lautstaerke)\s+nicht\s+(?:leiser|runter|herunter)\b",
+    ))
+    relative_volume_up = relative_volume_up_requested and not relative_volume_up_negated
+    relative_volume_down = relative_volume_down_requested and not relative_volume_down_negated
+    relative_volume_conflict = relative_volume_up and relative_volume_down
     volume_match = volume_matches[0] if volume_matches else None
 
     if remove_audio:
@@ -1095,15 +1345,22 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                 item for item in recognized
                 if item != "Ton rückwärts abspielen"
             ]
-        if audio_filters or volume_match or _matches(text, (
-            r"\bauf\s+\d{1,3}\s*(?:%|prozent|percent)\b",
-            r"\bton lauter\b", r"\blauter machen\b",
-            r"\bton leiser\b", r"\bleiser machen\b",
-            r"\bvolume up\b", r"\bvolume down\b",
-        )):
+        # In a mute request, an otherwise unqualified "auf 80 Prozent setzen"
+        # commonly refers to volume. Keep video-property percentages excluded.
+        implicit_percent_audio_edit = _matches(text, (
+            r"\bauf\s+\d{1,3}\s*(?:%|prozent|percent)\s*(?:setzen|stellen|einstellen)\b",
+        )) and not _matches(text, (
+            r"\bhelligkeit\b", r"\bbrightness\b", r"\bsättigung\b",
+            r"\bsaturation\b", r"\bkontrast\b", r"\bcontrast\b",
+            r"\bgeschwindigkeit\b", r"\bspeed\b",
+        ))
+        mute_conflicts_with_audio_edits = bool(audio_filters or volume_match or implicit_percent_audio_edit or (relative_volume_up or relative_volume_down))
+        if mute_conflicts_with_audio_edits:
             unsupported.append(
                 "Ton entfernen kann nicht gleichzeitig mit Audioeffekten oder Lautstärkeänderungen ausgeführt werden"
             )
+            # Mute wins deterministically; never retain audio filters for a silent render.
+            audio_filters.clear()
 
     elif volume_conflict:
         unsupported.append(
@@ -1111,12 +1368,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         )
 
     elif volume_match:
-        relative_volume_requested = _matches(text, (
-            r"\bton lauter\b", r"\blauter machen\b",
-            r"\bvolume up\b", r"\blouder audio\b",
-            r"\bton leiser\b", r"\bleiser machen\b",
-            r"\bvolume down\b", r"\bquieter audio\b",
-        ))
+        relative_volume_requested = relative_volume_up or relative_volume_down
         if relative_volume_requested:
             unsupported.append(
                 "Expliziter Lautstärkewert und relative Lautstärkeänderung widersprechen sich"
@@ -1135,20 +1387,15 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
                     f"volume={factor_text}",
                 )
 
-    elif _matches(text, (
-        r"\bton lauter\b",
-        r"\blauter machen\b",
-        r"\bvolume up\b",
-        r"\blouder audio\b",
-    )):
+    elif relative_volume_conflict:
+        unsupported.append(
+            "Relative Lautstärkeänderungen nach oben und unten widersprechen sich"
+        )
+
+    elif relative_volume_up:
         add_audio("Ton lauter", "volume=1.5")
 
-    elif _matches(text, (
-        r"\bton leiser\b",
-        r"\bleiser machen\b",
-        r"\bvolume down\b",
-        r"\bquieter audio\b",
-    )):
+    elif relative_volume_down:
         add_audio("Ton leiser", "volume=0.7")
 
     # Funktionen, die echte KI oder weitere Module benötigen.
@@ -1173,7 +1420,7 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         (r"\b(?:video|clip)\b.*\b(?:verlängern|verlaengern|extend)\b|\b(?:verlängere|verlaengere|erweitere|extend)\b.*\b(?:video|clip)\b", "Video per KI verlängern"),
         (r"\b(?:längere|laengere) version (?:erstellen|generieren)\b|\bmehrere varianten (?:erstellen|generieren)\b", "Automatische Video-Varianten"),
         (r"\b(?:tiktok|reels?)\b.*\b(?:analyse|analysieren|trends?)\b|\bcontent analyse\b|\banalysiere? (?:bitte )?(?:die )?(?:tiktok|reels?)\b|\b(?:analysiere?|analysieren|analyse|analyze)\b.*\b(?:tiktok|reels?|content|trends?)\b", "TikTok- und Content-Analyse"),
-        (r"\büberblendungen? (?:zwischen|von) szenen\b|\bscene transitions?\b|\bszenenübergänge?\b", "Automatische Szenenübergänge"),
+        (r"\b(?:cross[- ]?fades?|xfade|acrossfade)\b|\büberblendungen? (?:zwischen|von) szenen\b|\bueberblendungen? (?:zwischen|von) szenen\b|\bscene transitions?\b|\bszenenübergänge?\b|\bszenenuebergaenge?\b", "Automatische Szenenübergänge"),
         (r"\b(?:video|bild)\b.*\b(?:stabilisieren|stabilisierung|verwacklung entfernen|stabilize|stabilization)\b|\b(?:stabilisiere|stabilisieren|stabilize)\b.*\b(?:video|aufnahme|clip)\b", "KI-Videostabilisierung"),
         (r"\b(?:hochskalieren|upscalen|upscale|super resolution)\b|\b(?:4k|8k)\b.*\b(?:verbessern|hochskalieren|upscale)\b|\b(?:skaliere|skaliert|scale|upscale)\b.*\b(?:video|clip)\b.*\b(?:4k|8k)\b", "KI-Auflösungsverbesserung"),
         (r"\b(?:objekt|person|auto|fahrzeug)\b.*\b(?:verfolgen|tracken|tracking)\b|\b(?:verfolge|verfolgen|tracke|track)\b.*\b(?:objekt|person|auto|fahrzeug)\b|\bobject tracking\b", "Objekt- und Personen-Tracking"),
@@ -1187,6 +1434,30 @@ def parse_prompt(prompt: str) -> dict[str, Any]:
         if _matches(text, (pattern,)):
             if feature not in unsupported:
                 unsupported.append(feature)
+
+    # Eine 180-Grad-Drehung besteht aus beiden Spiegelachsen. Werden
+    # dieselben Achsen zusätzlich angefordert, heben sie sich paarweise auf.
+    # Die verbleibenden Filter entsprechen exakt der kombinierten Geometrie.
+    if rotate_180 and requested_rotations == 1:
+        if horizontal_mirror_requested and vertical_mirror_requested:
+            video_filters[:] = [
+                item for item in video_filters if item not in ("hflip", "vflip")
+            ]
+            recognized.append("180-Grad-Drehung und beide Spiegelachsen zu keiner Drehung normalisiert")
+        elif horizontal_mirror_requested:
+            video_filters[:] = [item for item in video_filters if item != "hflip"]
+            recognized.append("180-Grad-Drehung plus horizontale Spiegelung zu vertikaler Spiegelung normalisiert")
+        elif vertical_mirror_requested:
+            video_filters[:] = [item for item in video_filters if item != "vflip"]
+            recognized.append("180-Grad-Drehung plus vertikale Spiegelung zu horizontaler Spiegelung normalisiert")
+
+    # Lautheitsnormalisierung muss nach einer expliziten Pegeländerung laufen.
+    # Sonst würde ein nachgeschalteter volume-Filter das EBU-R128-Ziel
+    # und die True-Peak-Begrenzung wieder verändern.
+    loudnorm_filter = "loudnorm=I=-16:TP=-1.5:LRA=11"
+    if loudnorm_filter in audio_filters:
+        audio_filters.remove(loudnorm_filter)
+        audio_filters.append(loudnorm_filter)
 
     result["video_filters"] = video_filters
     result["audio_filters"] = audio_filters

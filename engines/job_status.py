@@ -24,6 +24,7 @@ DELIVERY_LABELS = {
     "sending": "Wird gesendet",
     "sent": "Zugestellt",
     "failed": "Versand fehlgeschlagen",
+    "quarantined": "Quarantäne · manuelle Prüfung",
 }
 
 
@@ -116,10 +117,41 @@ def format_job_status(jobs: list[dict[str, Any]]) -> str:
             ):
                 lines.append(f"Versand erneut versuchen: /retrydelivery {job_id[:12]}")
             if "manuelle Prüfung vor erneutem Senden erforderlich" in delivery_error:
-                lines.append(
-                    "⚠️ Unklar, ob Telegram das Video bereits erhalten hat. "
-                    "Prüfe zuerst den Chat; erst danach /retrydelivery "
-                    "AUFTRAGSNUMMER verwenden (Duplikat möglich)."
-                )
+                if delivery == DELIVERY_LABELS["quarantined"]:
+                    lines.append(
+                        "⚠️ Telegram-Annahme unklar. Chat prüfen und laufenden Upload ausschließen; "
+                        "bewusste Freigabe: /retrydelivery AUFTRAGSNUMMER DUPLICATE_RISK."
+                    )
+                else:
+                    lines.append(
+                        "⚠️ Unklar, ob Telegram das Video bereits erhalten hat. "
+                        "Prüfe zuerst den Chat; erst danach /retrydelivery "
+                        "AUFTRAGSNUMMER verwenden (Duplikat möglich)."
+                    )
 
     return "\n".join(lines)
+
+
+def format_job_summary(summary: dict[str, dict[str, int]]) -> str:
+    """Format aggregate counts returned by database.get_job_summary."""
+    jobs = summary.get("jobs", {}) if isinstance(summary, dict) else {}
+    deliveries = summary.get("deliveries", {}) if isinstance(summary, dict) else {}
+
+    def count(source: dict, key: str) -> int:
+        value = source.get(key, 0)
+        return value if type(value) is int and value >= 0 else 0
+
+    return "\n".join([
+        "📊 Auftragsübersicht:",
+        f"⏳ Wartend: {count(jobs, 'queued')}",
+        f"⚙️ In Bearbeitung: {count(jobs, 'processing')}",
+        f"✅ Fertig verarbeitet: {count(jobs, 'completed')}",
+        f"❌ Fehlgeschlagen: {count(jobs, 'failed')}",
+        f"🚫 Abgebrochen: {count(jobs, 'cancelled')}",
+        "",
+        f"📨 Versand ausstehend: {count(deliveries, 'pending')}",
+        f"📦 Zugestellt: {count(deliveries, 'sent')}",
+        f"⚠️ Versand fehlgeschlagen: {count(deliveries, 'failed')}",
+        f"🔒 In Versand-Quarantäne: {count(deliveries, 'quarantined')}",
+    ])
+

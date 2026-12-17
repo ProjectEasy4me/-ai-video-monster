@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - codex/free-autonomous-validation
   pull_request:
     branches:
       - main
@@ -20,7 +21,7 @@ jobs:
   test:
     name: Compile and run simulations
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
@@ -31,17 +32,46 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Ensure FFmpeg integration-test tools are available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo timeout 300s apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq
+            set +e
+            sudo DEBIAN_FRONTEND=noninteractive timeout 900s apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install --fix-missing -y --no-install-recommends ffmpeg
+            install_status=$?
+            set -e
+            # apt/dpkg can finish installing the binaries but exceed timeout
+            # during package-trigger cleanup; trust verified tools, not its
+            # final status, while still failing if either executable is absent.
+            if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+              echo "FFmpeg installation failed (apt exit $install_status) and tools are unavailable." >&2
+              exit "$install_status"
+            fi
+            if [ "$install_status" -ne 0 ]; then
+              echo "apt returned $install_status after installing FFmpeg; verified binaries are present."
+            fi
+          fi
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
+
       - name: Compile Python modules
         run: |
           python -m py_compile bot.py
           python -m py_compile engines/*.py
-          python -m py_compile test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py
+          python -m py_compile test_audio_tracks.py test_processor.py test_worker.py test_delivery.py test_prompt_engine.py test_video_engine.py test_job_status.py test_database_jobs.py test_worker_cancellation.py test_delivery_cancellation.py test_delivery_recovery.py test_delivery_worker_lifecycle.py test_agnes_engine.py test_upload_validation.py test_telegram_download_recovery.py test_processor_cleanup.py test_agnes_download_safety.py test_file_cleanup.py test_user_messages.py test_runtime_health.py test_job_summary.py test_job_summary_format.py test_scene_analysis.py test_vision_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py test_whisper_cpp.py test_whisper_cpp_e2e.py test_whisper_cpp_limits.py test_render_claim_fencing.py test_delivery_cancellation_recovery.py test_ffmpeg_resources.py test_video_quality_e2e.py test_timeline_e2e.py test_audio_mix_e2e.py tools/benchmark_render.py test_benchmark_render.py test_worker_parallelism.py test_audio_mix_adversarial.py
+          python -m py_compile tests/test_visual_sample_timestamps.py tests/test_tiktok_numeric_validation.py tests/test_scene_segmentation_numeric_overflow.py
 
       - name: Run Agnes parameter validation tests
         run: python -m unittest -v test_agnes_engine.py
 
       - name: Run upload validation tests
         run: python -m unittest -v test_upload_validation.py
+
+      - name: Run Telegram download retry and atomic publication tests
+        run: python -m unittest -v test_telegram_download_recovery.py
 
       - name: Run processor cleanup tests
         run: python -m unittest -v test_processor_cleanup.py
@@ -55,6 +85,9 @@ jobs:
       - name: Run delivery cancellation tests
         run: python -m unittest -v test_delivery_cancellation.py
 
+      - name: Run ambiguous Telegram cancellation recovery tests
+        run: python -m unittest -v test_delivery_cancellation_recovery.py
+
       - name: Run stale delivery recovery tests
         run: python -m unittest -v test_delivery_recovery.py
 
@@ -67,11 +100,20 @@ jobs:
       - name: Run database job tests
         run: python -m unittest -v test_database_jobs.py
 
+      - name: Run render claim fencing and schema migration tests
+        run: python -m unittest -v test_render_claim_fencing.py
+
       - name: Run job status tests
         run: python -m unittest -v test_job_status.py
 
       - name: Run user message safety tests
-        run: python -m unittest -v test_user_messages.py
+        run: python -m unittest -v test_user_messages.py test_vision_analysis.py test_whisper_cpp.py test_whisper_cpp_limits.py
+
+      - name: Run runtime health tests
+        run: python -m unittest -v test_runtime_health.py
+
+      - name: Run job summary tests
+        run: python -m unittest -v test_job_summary.py test_job_summary_format.py
 
       - name: Run prompt engine tests
         run: python -m unittest -v test_prompt_engine.py
@@ -79,11 +121,56 @@ jobs:
       - name: Run video engine safety tests
         run: python -m unittest -v test_video_engine.py
 
+      - name: Run benchmark diagnostics and validation tests
+        run: python -m unittest -v test_benchmark_render.py
+
+      - name: Run real FFmpeg render quality and audio E2E tests
+        run: python -m unittest -v test_video_quality_e2e.py
+
+      - name: Run real multi-scene timeline and crossfade E2E tests
+        run: python -m unittest -v test_timeline_e2e.py
+
+      - name: Run real FFmpeg layered audio mix E2E tests
+        run: python -m unittest -v test_audio_mix_e2e.py
+
+      - name: Run audio layer caption parsing tests
+        run: python -m unittest -v test_audio_tracks.py
+
+      - name: Run adversarial real FFmpeg audio mixing tests
+        run: python -m unittest -v test_audio_mix_adversarial.py
+
+      - name: Run shared FFmpeg process admission tests
+        run: python -m unittest -v test_ffmpeg_resources.py
+
+      - name: Run vision analysis regression tests
+        run: python -m unittest -v test_vision_analysis.py
+
+      - name: Run whisper.cpp parser and resource tests
+        run: python -m unittest -v test_whisper_cpp.py test_whisper_cpp_limits.py
+
+      - name: Run local scene analysis tests
+        run: python -m unittest -v test_scene_analysis.py test_scene_analysis_command.py test_subtitle_engine.py test_speech_alignment.py
+
+      - name: Run scene parser and planning boundary regressions
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Run local vision analysis tests
+        run: python -m unittest -v test_vision_analysis.py
+
+      - name: Run whisper.cpp parser and synthetic-media E2E tests
+        run: python -m unittest -v test_whisper_cpp.py test_whisper_cpp_e2e.py
+
+      - name: Run whisper.cpp resource limit and cancellation tests
+        run: python -m unittest -v test_whisper_cpp_limits.py
+
       - name: Run processor simulation
         run: python test_processor.py
 
       - name: Run worker simulation
         run: python test_worker.py
+
+      - name: Run bounded worker parallelism tests
+        run: python -m unittest -v test_worker_parallelism.py
 
       - name: Run delivery simulation
         run: python test_delivery.py

@@ -1,22 +1,24 @@
-name: AI VIDEO MONSTER — Autonomous Developer
+name: AI VIDEO MONSTER — Free Autonomous Quality Guard
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 * * * *"
+    # GitHub scheduled workflows have a minimum practical cadence of hourly.
+    # Six-hour intervals preserve the free Actions allowance better.
+    - cron: "17 */6 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ai-video-monster-autonomous-dev
+  group: ai-video-monster-free-quality-guard
   cancel-in-progress: false
 
 jobs:
-  develop:
-    name: Autonomous improvement (AI when configured; keyless checks otherwise)
+  validate:
+    name: Free keyless validation (no paid API)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -25,104 +27,46 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Detect optional OpenAI secret
-        id: mode
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          if [ -n "$OPENAI_API_KEY" ]; then
-            echo "ai_enabled=true" >> "$GITHUB_OUTPUT"
-            echo "OpenAI key detected; AI proposal mode enabled."
-          else
-            echo "ai_enabled=false" >> "$GITHUB_OUTPUT"
-            echo "No OpenAI key. Running free keyless validation mode; no AI code changes will be generated."
-          fi
-
-      - name: Run autonomous Codex developer (optional)
-        if: steps.mode.outputs.ai_enabled == 'true'
-        uses: openai/codex-action@v1
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          prompt-file: .github/codex/AUTONOMOUS_TASK.md
-          permission-profile: ":workspace"
-          safety-strategy: drop-sudo
-          output-file: codex-summary.md
-
-      - name: Set up Python for keyless checks
-        if: steps.mode.outputs.ai_enabled == 'false'
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Compile and run unit tests without API key
-        if: steps.mode.outputs.ai_enabled == 'false'
-        run: |
-          python -m compileall -q .
-          python -m unittest discover -v
-          cat > codex-summary.md <<'EOF'
-          ## Keyless scheduled check
-          No OPENAI_API_KEY was configured. Python compilation and unittest discovery ran only.
-          No AI-generated code changes or pull request were produced.
-          EOF
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
 
-      - name: Export proposed changes
+      - name: Compile all Python files
+        run: python -m compileall -q .
+
+      - name: Discover and run unit tests
+        run: python -m unittest discover -v
+
+      - name: Run end-to-end simulations
+        run: |
+          python test_processor.py
+          python test_worker.py
+          python test_delivery.py
+
+      - name: Write honest run summary
         if: always()
         run: |
-          git add -N -- . 2>/dev/null || true
-          git diff --binary > proposed.patch
-          if [ ! -s proposed.patch ]; then
-            echo "No code changes proposed." > no-changes.txt
-          fi
+          {
+            echo "# AI VIDEO MONSTER — Free quality guard"
+            echo
+            echo "- Trigger: ${{ github.event_name }}"
+            echo "- Commit: ${{ github.sha }}"
+            echo "- Python: 3.11"
+            echo "- OpenAI API: not used"
+            echo "- Code edits/PRs: none; this workflow only validates and reports"
+            echo
+            echo "Compilation, discovered unit tests and three project simulations are run as separate steps above."
+          } > run-summary.md
 
-      - name: Upload proposed patch and summary
+      - name: Upload validation summary
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: autonomous-proposal
-          path: |
-            proposed.patch
-            codex-summary.md
-            no-changes.txt
-          if-no-files-found: ignore
+          name: free-quality-guard-summary
+          path: run-summary.md
+          if-no-files-found: error
           retention-days: 7
-
-  propose:
-    name: Open reviewable pull request
-    needs: develop
-    if: needs.develop.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Download proposed patch
-        uses: actions/download-artifact@v4
-        with:
-          name: autonomous-proposal
-          path: proposal
-
-      - name: Apply non-empty proposal
-        id: apply
-        run: |
-          if [ ! -s proposal/proposed.patch ] || ! grep -q '^diff --git ' proposal/proposed.patch; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git apply --check proposal/proposed.patch
-          git apply proposal/proposed.patch
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Create pull request
-        if: steps.apply.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: codex/autonomous-improvement
-          delete-branch: true
-          title: "AI VIDEO MONSTER: autonomous improvement"
-          body-path: proposal/codex-summary.md
-          commit-message: "Improve AI VIDEO MONSTER (autonomous proposal)"
-          add-paths: .

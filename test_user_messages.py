@@ -1,9 +1,25 @@
 import unittest
 
-from engines.user_messages import format_processing_failure
+from engines.user_messages import (
+    format_processing_failure,
+    format_text_to_video_availability,
+)
 
 
 class UserMessageTests(unittest.TestCase):
+    def test_text_to_video_requires_explicit_cost_opt_in(self):
+        message = format_text_to_video_availability("configured-key", "")
+        self.assertIn("Kostenschutz", message)
+        self.assertIn("Ein API-Schlüssel allein reicht nicht", message)
+
+    def test_text_to_video_missing_key_is_reported(self):
+        message = format_text_to_video_availability("", "true")
+        self.assertIn("nicht eingerichtet", message)
+
+    def test_text_to_video_opt_in_warns_about_provider_fees(self):
+        message = format_text_to_video_availability("configured-key", "TRUE")
+        self.assertIn("Anbietergebühren können anfallen", message)
+
     def test_processing_failure_does_not_expose_provider_error_text(self):
         secret = "provider-token-DO-NOT-SHOW"
         message = format_processing_failure(RuntimeError(secret))
