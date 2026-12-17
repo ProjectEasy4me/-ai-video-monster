@@ -2192,28 +2192,66 @@ class AgnesBionicNativeFallbackRegressionTests(unittest.TestCase):
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
 
+    def test_real_android_bionic_renameat2_noreplace_fallback(self):
+        import ctypes
+        import errno
+        import sys
+        from types import SimpleNamespace
+
+        android_api = getattr(sys, "getandroidapilevel", None)
+        if not callable(android_api):
+            self.skipTest("Not running on Android/Bionic")
+        if android_api() < 30:
+            self.skipTest("Bionic renameat2 is available from API level 30")
+        libc = ctypes.CDLL(None, use_errno=True)
+        native_renameat2 = getattr(libc, "renameat2", None)
+        if native_renameat2 is None:
+            self.skipTest("Bionic libc does not export renameat2")
+
+        def denied_linkat(*args):
+            ctypes.set_errno(errno.EPERM)
+            return -1
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"new-video")
+            destination.write_bytes(b"existing-video")
+            shim = SimpleNamespace(
+                linkat=denied_linkat, renameat2=native_renameat2
+            )
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=shim
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertEqual(destination.read_bytes(), b"existing-video")
+
     def test_real_android_bionic_linkat_fallback_is_no_replace(self):
         import sys
 
         if not callable(getattr(sys, "getandroidapilevel", None)):
             self.skipTest("Not running on Android/Bionic")
-        if callable(getattr(agnes_engine.os, "link", None)):
-            self.skipTest("This Android Python exposes os.link; Bionic fallback is not active")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / ".video.part"
             destination = root / "video.mp4"
             source.write_bytes(b"android-video")
-            agnes_engine._link_without_overwrite(source, destination)
-            self.assertEqual(destination.read_bytes(), b"android-video")
-            self.assertEqual(source.read_bytes(), b"android-video")
+            # Force the ctypes/Bionic path even on Android Python builds that
+            # also expose os.link; otherwise the native fallback stays untested.
+            with patch.object(agnes_engine.os, "link", None, create=True):
+                agnes_engine._link_without_overwrite(source, destination)
+                self.assertEqual(destination.read_bytes(), b"android-video")
+                self.assertEqual(source.read_bytes(), b"android-video")
 
-            other = root / ".other.part"
-            other.write_bytes(b"must-remain")
-            with self.assertRaises(FileExistsError):
-                agnes_engine._link_without_overwrite(other, destination)
-            self.assertEqual(destination.read_bytes(), b"android-video")
-            self.assertEqual(other.read_bytes(), b"must-remain")
+                other = root / ".other.part"
+                other.write_bytes(b"must-remain")
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(other, destination)
+                self.assertEqual(destination.read_bytes(), b"android-video")
+                self.assertEqual(other.read_bytes(), b"must-remain")
 
 
 if __name__ == "__main__":
