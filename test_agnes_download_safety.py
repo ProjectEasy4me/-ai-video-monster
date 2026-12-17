@@ -1893,7 +1893,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
                     pass
 
 
-    def test_new_destination_temp_unlink_failure_retries_without_false_download_failure(self):
+    def test_new_destination_temp_unlink_failure_leaves_recoverable_alias_without_false_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
             response = FakeResponse([b"complete-video"])
