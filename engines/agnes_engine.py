@@ -59,28 +59,30 @@ async def _to_thread_cancellation_safe(function, *args, **kwargs):
 def _link_without_overwrite(source: Path, destination: Path) -> None:
     """Atomically publish a same-filesystem file without replacing a racing target.
 
-    Android's Bionic-backed Python may omit os.link even though libc exposes
-    linkat. Keep the native os.link path where available and use linkat with
-    AT_FDCWD only as the Linux/Android compatibility fallback.
+    If the filesystem denies hard links, try the native RENAME_NOREPLACE
+    operation. This also covers Android builds where Python exposes os.link
+    but the underlying filesystem rejects it while Bionic exports renameat2.
     """
-    link = getattr(os, "link", None)
-    if callable(link):
-        link(source, destination)
-        return
+    fallback_errors = {errno.EPERM, errno.EACCES, errno.ENOSYS}
+    fallback_errors.update(
+        value for value in (getattr(errno, "EOPNOTSUPP", None), getattr(errno, "ENOTSUP", None))
+        if value is not None
+    )
+    libc = None
 
-    libc = ctypes.CDLL(None, use_errno=True)
+    def load_libc():
+        nonlocal libc
+        if libc is None:
+            libc = ctypes.CDLL(None, use_errno=True)
+        return libc
 
     def rename_without_overwrite(original_error: int) -> None:
-        # Android filesystems may deny hard links even when renameat2 is
-        # supported. RENAME_NOREPLACE (1) atomically publishes and consumes
-        # the source without replacing a destination created by another job.
-        renameat2 = getattr(libc, "renameat2", None)
+        # RENAME_NOREPLACE (1) publishes and consumes the source atomically
+        # without replacing a destination created by another process.
+        renameat2 = getattr(load_libc(), "renameat2", None)
         if renameat2 is None:
-            raise OSError(
-                original_error or errno.ENOSYS,
-                os.strerror(original_error or errno.ENOSYS),
-                str(destination),
-            )
+            error_number = original_error or errno.ENOSYS
+            raise OSError(error_number, os.strerror(error_number), str(destination))
         renameat2.argtypes = (
             ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
             ctypes.c_uint,
@@ -95,10 +97,20 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
             rename_error = ctypes.get_errno()
             if rename_error == errno.EINTR:
                 continue
-            raise OSError(
-                rename_error, os.strerror(rename_error), str(destination)
-            )
+            raise OSError(rename_error, os.strerror(rename_error), str(destination))
 
+    link = getattr(os, "link", None)
+    if callable(link):
+        try:
+            link(source, destination)
+            return
+        except OSError as exc:
+            if exc.errno not in fallback_errors:
+                raise
+            rename_without_overwrite(exc.errno)
+            return
+
+    libc = load_libc()
     linkat = getattr(libc, "linkat", None)
     if linkat is None:
         rename_without_overwrite(errno.ENOSYS)
@@ -116,7 +128,7 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
         # ctypes bypasses Python's PEP 475 syscall retry wrapper.
         if error_number == errno.EINTR:
             continue
-        if error_number in (errno.EPERM, errno.EACCES):
+        if error_number in fallback_errors:
             rename_without_overwrite(error_number)
             return
         raise OSError(error_number, os.strerror(error_number), str(destination))
