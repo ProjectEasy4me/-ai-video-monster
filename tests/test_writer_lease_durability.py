@@ -1,6 +1,8 @@
 """Independent durability and failure-injection tests for writer leases."""
 import errno
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -215,6 +217,45 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     with atomic_files.destination_writer_lease(destination):
                         raise primary
             self.assertIs(caught.exception, primary)
+            with atomic_files.destination_writer_lease(destination, blocking=False):
+                pass
+
+
+    def test_process_exit_releases_kernel_writer_lease_without_context_cleanup(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            repository_root = Path(__file__).resolve().parents[1]
+            child_script = (
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "from engines.atomic_files import destination_writer_lease\n"
+                "with destination_writer_lease(Path(sys.argv[1])):\n"
+                "    print('LEASE_HELD', flush=True)\n"
+                "    os._exit(23)\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-c", child_script, str(destination)],
+                cwd=repository_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(process.stdout.readline(), "LEASE_HELD\\n")
+                self.assertEqual(process.wait(timeout=10), 23)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+                if process.stdout is not None:
+                    process.stdout.close()
+                if process.stderr is not None:
+                    process.stderr.close()
+
+            lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+            self.assertTrue(lock_path.is_file())
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
 
