@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,65 @@ from engines.video_engine import (
     _validate_audio_video_start_sync, _stream_duration_seconds, _stream_start_seconds,
     _hardware_video_bitrate_mbps,
 )
+
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for loop termination E2E")
+    async def test_infinite_ffmpeg_audio_loop_timeout_and_cancellation_reap_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "short-loop-source.wav"
+            await _run([
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=48000:duration=0.25",
+                "-c:a", "pcm_s16le", str(source),
+            ])
+            loop_command = [
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-re", "-stream_loop", "-1", "-i", str(source),
+                "-f", "null", "-",
+            ]
+            real_spawn = asyncio.create_subprocess_exec
+            spawned = []
+
+            async def capture_process(*args, **kwargs):
+                process = await real_spawn(*args, **kwargs)
+                spawned.append(process)
+                return process
+
+            with patch(
+                "engines.video_engine.asyncio.create_subprocess_exec",
+                side_effect=capture_process,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Rendering-Zeitlimit"):
+                    await _run(loop_command, timeout=1.0)
+
+            self.assertEqual(len(spawned), 1)
+            timed_out = spawned.pop()
+            self.assertIsNotNone(timed_out.returncode, "timed-out loop process must be reaped")
+            await timed_out.wait()
+
+            started = asyncio.Event()
+
+            async def capture_cancelled_process(*args, **kwargs):
+                process = await real_spawn(*args, **kwargs)
+                spawned.append(process)
+                started.set()
+                return process
+
+            with patch(
+                "engines.video_engine.asyncio.create_subprocess_exec",
+                side_effect=capture_cancelled_process,
+            ):
+                task = asyncio.create_task(_run(loop_command, timeout=30))
+                await asyncio.wait_for(started.wait(), timeout=10)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
+            self.assertEqual(len(spawned), 1)
+            cancelled = spawned.pop()
+            self.assertIsNotNone(cancelled.returncode, "cancelled loop process must be reaped")
+            await cancelled.wait()
 
 
 class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
