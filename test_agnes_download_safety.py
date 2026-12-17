@@ -334,6 +334,154 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         self.assertEqual(connection._pinned_addresses, pinned)
         connection.close()
 
+    def test_pinned_connection_falls_back_only_to_another_validated_address(self):
+        class FakeSocket:
+            def __init__(self, fail):
+                self.fail = fail
+                self.closed = False
+                self.connected_to = None
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                self.connected_to = address
+                if self.fail:
+                    raise OSError("connection refused")
+
+            def close(self):
+                self.closed = True
+
+        first = FakeSocket(True)
+        second = FakeSocket(False)
+        sockets = iter((first, second))
+        context = type("TLSContext", (), {
+            "check_hostname": True,
+            "wrap_socket": lambda self, sock, server_hostname: ("tls", sock, server_hostname),
+        })()
+        pins = (
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, ("8.8.8.8", 443)),
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, ("1.1.1.1", 443)),
+        )
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pins, timeout=4, context=context
+        )
+        with patch.object(agnes_engine.socket, "socket", side_effect=lambda *args: next(sockets)):
+            connection.connect()
+        self.assertTrue(first.closed)
+        self.assertEqual(first.connected_to, ("8.8.8.8", 443))
+        self.assertEqual(second.connected_to, ("1.1.1.1", 443))
+        self.assertEqual(connection.sock[2], "cdn.example")
+
+    def test_pinned_connection_closes_socket_after_tls_handshake_failure(self):
+        class FakeSocket:
+            closed = False
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                self.connected_to = address
+
+            def close(self):
+                self.closed = True
+
+        class BrokenTLSContext:
+            check_hostname = True
+
+            def wrap_socket(self, raw_socket, server_hostname):
+                raise agnes_engine.ssl.SSLError("certificate verify failed")
+
+        raw_socket = FakeSocket()
+        pins = ((
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            ("8.8.8.8", 443),
+        ),)
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pins, timeout=4, context=BrokenTLSContext()
+        )
+        with patch.object(agnes_engine.socket, "socket", return_value=raw_socket):
+            with self.assertRaises(agnes_engine.ssl.SSLError):
+                connection.connect()
+        self.assertTrue(raw_socket.closed)
+
+    def test_pinned_connection_closes_each_failed_socket_and_raises_last_error(self):
+        class BrokenSocket:
+            def __init__(self, message):
+                self.message = message
+                self.closed = False
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                raise OSError(self.message)
+
+            def close(self):
+                self.closed = True
+
+        sockets = [BrokenSocket("first failure"), BrokenSocket("last failure")]
+        pins = tuple(
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, (ip, 443))
+            for ip in ("8.8.8.8", "1.1.1.1")
+        )
+        context = type("TLSContext", (), {"check_hostname": True})()
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pins, timeout=4, context=context
+        )
+        with patch.object(agnes_engine.socket, "socket", side_effect=sockets):
+            with self.assertRaisesRegex(OSError, "last failure"):
+                connection.connect()
+        self.assertTrue(all(sock.closed for sock in sockets))
+
+    def test_pinned_handler_resolves_each_redirect_host_independently(self):
+        first_pin = ((
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            ("8.8.8.8", 443),
+        ),)
+        second_pin = ((
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            ("1.1.1.1", 443),
+        ),)
+        handler = agnes_engine._PinnedHTTPSHandler()
+        requests = (
+            Request("https://cdn-one.example/start"),
+            Request("https://cdn-two.example/redirected"),
+        )
+        connections = []
+
+        def capture(factory, request, **kwargs):
+            connection = factory(
+                urlsplit(request.full_url).hostname,
+                timeout=5,
+                context=kwargs["context"],
+                check_hostname=kwargs["check_hostname"],
+            )
+            connections.append(connection)
+            return connection
+
+        with patch.object(
+            agnes_engine, "_resolve_public_https_addresses",
+            side_effect=(first_pin, second_pin),
+        ) as resolve, patch.object(handler, "do_open", side_effect=capture):
+            for request in requests:
+                handler.https_open(request)
+
+        self.assertEqual(
+            [call.args for call in resolve.call_args_list],
+            [("cdn-one.example", 443), ("cdn-two.example", 443)],
+        )
+        self.assertEqual(connections[0]._pinned_addresses, first_pin)
+        self.assertEqual(connections[1]._pinned_addresses, second_pin)
+        for connection in connections:
+            connection.close()
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
