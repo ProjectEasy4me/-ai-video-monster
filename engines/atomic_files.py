@@ -69,10 +69,11 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
 
 
 def capture_destination_identity(path: str | os.PathLike[str]) -> tuple[int, int, int, int] | None:
-    """Return a regular destination's (device, inode), or None if it is absent.
+    """Return a regular destination metadata fingerprint, or None if absent.
 
     lstat is intentional: a symlink is never treated as the file it points to.
-    The identity is a best-effort race detector, not a kernel compare-and-swap.
+    The fingerprint detects inode swaps and ordinary in-place writes, but is a
+    best-effort race detector, not a kernel compare-and-swap.
     """
     try:
         metadata = os.lstat(path)

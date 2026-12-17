@@ -1425,6 +1425,26 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b"new-video")
             self.assertEqual(destination.read_bytes(), b"other-job-video")
 
+    def test_durable_replace_rejects_in_place_destination_modification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            destination.write_bytes(b"old-video")
+            expected_identity = atomic_files.capture_destination_identity(destination)
+            source.write_bytes(b"new-video")
+            destination.write_bytes(b"other-job-wrote-in-place")
+            with patch.object(atomic_files.os, "replace") as replace:
+                with self.assertRaises(FileExistsError):
+                    atomic_files.durable_replace(
+                        source,
+                        destination,
+                        expected_destination_identity=expected_identity,
+                    )
+            replace.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertEqual(destination.read_bytes(), b"other-job-wrote-in-place")
+
     def test_durable_replace_rejects_destination_symlink_swap(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
