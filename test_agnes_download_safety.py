@@ -1916,6 +1916,76 @@ with atomic_files.destination_writer_lease(destination):
             self.assertEqual(destination.read_bytes(), b"published-before-crash")
             self.assertFalse(temporary.exists())
 
+    def test_process_crash_after_native_renameat2_publication_resyncs_destination(self):
+        import ctypes
+        import errno
+        import subprocess
+        import sys
+        import textwrap
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        if getattr(libc, "renameat2", None) is None:
+            self.skipTest("Host libc does not export renameat2")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            temporary = root / f".video.mp4.{'b' * 32}.part"
+            child = textwrap.dedent("""
+                import ctypes, errno, os, sys
+                from pathlib import Path
+                from types import SimpleNamespace
+                from unittest.mock import patch
+                from engines import agnes_engine
+                libc = ctypes.CDLL(None, use_errno=True)
+                native_renameat2 = libc.renameat2
+                def denied_linkat(*args):
+                    ctypes.set_errno(errno.EPERM)
+                    return -1
+                shim = SimpleNamespace(
+                    linkat=denied_linkat, renameat2=native_renameat2
+                )
+                source = Path(sys.argv[1])
+                destination = Path(sys.argv[2])
+                source.write_bytes(b"published-by-renameat2")
+                with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                    agnes_engine.ctypes, "CDLL", return_value=shim
+                ):
+                    agnes_engine._link_without_overwrite(source, destination)
+                    os._exit(92)
+            """)
+            process = subprocess.run(
+                [sys.executable, "-c", child, str(temporary), str(destination)],
+                cwd=Path(__file__).resolve().parent,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(process.returncode, 92, process.stderr)
+            self.assertTrue(destination.is_file())
+            self.assertFalse(temporary.exists())
+            self.assertEqual(destination.read_bytes(), b"published-by-renameat2")
+
+            syncs = []
+            real_sync = atomic_files._fsync_directory_fd
+
+            def recording_sync(fd, path):
+                syncs.append(path)
+                return real_sync(fd, path)
+
+            with patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=recording_sync
+            ):
+                self.assertEqual(
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=24 * 60 * 60
+                    ),
+                    (),
+                )
+
+            self.assertEqual(syncs, [root, root])
+            self.assertEqual(destination.read_bytes(), b"published-by-renameat2")
+
     def test_persistent_temp_unlink_and_directory_fsync_failures_leave_recoverable_orphan(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
