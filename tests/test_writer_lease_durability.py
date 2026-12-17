@@ -296,9 +296,14 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             destination = Path(directory) / "render.mp4"
             child = (
                 "import os, sys; "
-                "from engines import atomic_files; "
-                "lease = atomic_files.destination_writer_lease(sys.argv[1]); "
-                "lease.__enter__(); "
+                "from pathlib import Path; "
+                "from engines.atomic_files import destination_writer_lease; "
+                "path = Path(sys.argv[1]); "
+                "lease = destination_writer_lease(path); "
+                "directory_fd = lease.__enter__(); "
+                "lock = path.parent / f'.{path.name}.avm-writer.lock'; "
+                "metadata = lock.stat(); "
+                "print(f'{metadata.st_dev} {metadata.st_ino}', flush=True); "
                 "os._exit(73)"
             )
             result = subprocess.run(
@@ -308,19 +313,26 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 timeout=15,
             )
             self.assertEqual(result.returncode, 73)
+            device, inode = result.stdout.decode().strip().split()
             lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
             self.assertTrue(lock_path.is_file())
-            # The lock inode remains persistent, while the kernel releases
-            # the child's flock automatically when its process exits.
+            original_identity = (int(device), int(inode))
+            self.assertEqual(
+                (lock_path.stat().st_dev, lock_path.stat().st_ino), original_identity
+            )
+            # The same persistent lock inode remains after the kernel releases
+            # the child's flock automatically on process exit.
             with atomic_files.destination_writer_lease(destination, blocking=False):
-                pass
+                self.assertEqual(
+                    (lock_path.stat().st_dev, lock_path.stat().st_ino), original_identity
+                )
 
 
-    def test_sigkill_releases_lease_for_parallel_waiter_and_preserves_lock_inode(self):
-        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
-            self.skipTest("descriptor-relative no-follow directories unavailable")
-        if not hasattr(signal, "SIGKILL"):
-            self.skipTest("SIGKILL is unavailable on this platform")
+    def test_sigkill_releases_lease_for_multiple_waiters_and_preserves_lock_inode(self):
+        if os.name != "posix" or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("POSIX descriptor-relative no-follow directories unavailable")
+        if not hasattr(signal, "SIGKILL") or not hasattr(signal, "pause"):
+            self.skipTest("SIGKILL or signal.pause is unavailable on this platform")
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "render.mp4"
             repository_root = Path(__file__).resolve().parents[1]
@@ -351,34 +363,44 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True,
             )
-            waiter = None
+            waiters = []
             try:
                 self.assertEqual(holder.stdout.readline().strip(), "HELD")
                 lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
                 self.assertTrue(lock_path.is_file())
-                original_inode = lock_path.stat().st_ino
-                waiter = subprocess.Popen(
-                    [sys.executable, "-c", waiter_script, str(destination)],
-                    cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True,
-                )
-                self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
-                self.assertEqual(waiter.stdout.readline().strip(), "BLOCKED")
+                original_identity = (lock_path.stat().st_dev, lock_path.stat().st_ino)
+                for _ in range(3):
+                    waiter = subprocess.Popen(
+                        [sys.executable, "-c", waiter_script, str(destination)],
+                        cwd=repository_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    waiters.append(waiter)
+                    self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
+                    self.assertEqual(waiter.stdout.readline().strip(), "BLOCKED")
                 holder.send_signal(signal.SIGKILL)
                 self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
-                waiter_stdout, waiter_stderr = waiter.communicate(timeout=15)
-                self.assertEqual(waiter.returncode, 0, waiter_stderr)
-                self.assertEqual(waiter_stdout.strip(), "ACQUIRED")
-                self.assertEqual(lock_path.stat().st_ino, original_inode)
+                for waiter in waiters:
+                    waiter_stdout, waiter_stderr = waiter.communicate(timeout=20)
+                    self.assertEqual(waiter.returncode, 0, waiter_stderr)
+                    self.assertEqual(waiter_stdout.strip(), "ACQUIRED")
+                    self.assertEqual(
+                        (lock_path.stat().st_dev, lock_path.stat().st_ino),
+                        original_identity,
+                    )
                 with atomic_files.destination_writer_lease(destination, blocking=False):
-                    self.assertEqual(lock_path.stat().st_ino, original_inode)
+                    self.assertEqual(
+                        (lock_path.stat().st_dev, lock_path.stat().st_ino),
+                        original_identity,
+                    )
             finally:
                 if holder.poll() is None:
                     holder.kill()
                     holder.wait(timeout=5)
-                if waiter is not None and waiter.poll() is None:
-                    waiter.kill()
-                    waiter.wait(timeout=5)
+                for waiter in waiters:
+                    if waiter.poll() is None:
+                        waiter.kill()
+                        waiter.wait(timeout=5)
 
 
 if __name__ == "__main__":
