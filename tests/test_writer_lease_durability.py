@@ -60,6 +60,25 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             self.assertTrue(lock.exists())
             self.assertEqual(os.stat(lock).st_mode & 0o077, 0)
 
+    def test_directory_fsync_exception_prevents_writer_lease_acquisition(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            failure = OSError(errno.EIO, "simulated writer-lock directory fsync failure")
+            with patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=failure
+            ), patch.object(atomic_files.fcntl, "flock") as flock:
+                with self.assertRaises(OSError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        self.fail("lease must not be yielded without directory durability")
+            self.assertIs(caught.exception, failure)
+            flock.assert_not_called()
+            lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+            self.assertTrue(lock_path.is_file())
+            self.assertEqual(lock_path.stat().st_mode & 0o777, 0o600)
+
+
     def test_existing_lock_is_resynced_before_acquisition(self):
         if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
             self.skipTest("descriptor-relative no-follow directories unavailable")
