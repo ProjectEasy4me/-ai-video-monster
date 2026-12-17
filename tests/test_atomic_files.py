@@ -1609,8 +1609,8 @@ class DirectoryFsyncCompatibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             destination = root / "video.mp4"
-            first = self._candidate(root, destination)
-            second = self._candidate(root, destination)
+            first = root / f".{destination.name}.{'1' * 32}.part"
+            second = root / f".{destination.name}.{'2' * 32}.part"
             first.write_bytes(b"first-orphan")
             second.write_bytes(b"second-orphan")
             now = max(first.stat().st_mtime, second.stat().st_mtime) + 3600
