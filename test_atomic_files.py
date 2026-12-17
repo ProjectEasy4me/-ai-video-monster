@@ -1377,3 +1377,134 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
                         destination, blocking=False
                     ):
                         pass
+
+
+    def test_recovery_candidate_close_error_still_fsyncs_unlink_and_propagates(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            real_open, real_close = os.open, os.close
+            candidate_fd = {"value": None}
+            sync_calls = []
+            real_sync = atomic_files._fsync_directory_fd
+
+            def recording_open(path, flags, *args, **kwargs):
+                fd = real_open(path, flags, *args, **kwargs)
+                if path == candidate.name and kwargs.get("dir_fd") is not None:
+                    candidate_fd["value"] = fd
+                return fd
+
+            def close_candidate_then_fail(fd):
+                real_close(fd)
+                if fd == candidate_fd["value"]:
+                    raise OSError(errno.EIO, "candidate close failed")
+
+            def recording_sync(fd, path):
+                sync_calls.append(path)
+                return real_sync(fd, path)
+
+            with patch.object(atomic_files.os, "open", side_effect=recording_open), patch.object(
+                atomic_files.os, "close", side_effect=close_candidate_then_fail
+            ), patch.object(
+                atomic_files, "_fsync_directory_fd", side_effect=recording_sync
+            ):
+                with self.assertRaisesRegex(OSError, "candidate close failed"):
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+            self.assertFalse(candidate.exists())
+            self.assertEqual(len(sync_calls), 1)
+
+    def test_recovery_unlink_error_remains_primary_when_candidate_close_fails(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            real_open, real_close = os.open, os.close
+            candidate_fd = {"value": None}
+
+            def recording_open(path, flags, *args, **kwargs):
+                fd = real_open(path, flags, *args, **kwargs)
+                if path == candidate.name and kwargs.get("dir_fd") is not None:
+                    candidate_fd["value"] = fd
+                return fd
+
+            def close_candidate_then_fail(fd):
+                real_close(fd)
+                if fd == candidate_fd["value"]:
+                    raise OSError(errno.EIO, "secondary close failure")
+
+            with patch.object(atomic_files.os, "open", side_effect=recording_open), patch.object(
+                atomic_files.os, "close", side_effect=close_candidate_then_fail
+            ), patch.object(
+                atomic_files.os, "unlink",
+                side_effect=PermissionError(errno.EACCES, "primary unlink failure"),
+            ):
+                with self.assertRaises(PermissionError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0
+                    )
+            self.assertEqual(caught.exception.errno, errno.EACCES)
+            self.assertTrue(candidate.exists())
+
+    def test_file_fsync_error_is_not_masked_by_close_error(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.bin"
+            source.write_bytes(b"payload")
+            real_close = os.close
+
+            def close_then_fail(fd):
+                real_close(fd)
+                raise OSError(errno.EBADF, "secondary close failure")
+
+            with patch.object(atomic_files.os, "fsync", side_effect=OSError(errno.EIO, "primary fsync failure")), patch.object(
+                atomic_files.os, "close", side_effect=close_then_fail
+            ):
+                with self.assertRaisesRegex(OSError, "primary fsync failure") as caught:
+                    atomic_files.fsync_file(source)
+            self.assertEqual(caught.exception.errno, errno.EIO)
+
+    def test_directory_fsync_error_is_not_masked_by_close_error(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            real_close = os.close
+
+            def close_then_fail(fd):
+                real_close(fd)
+                raise OSError(errno.EBADF, "secondary close failure")
+
+            with patch.object(atomic_files.os, "fsync", side_effect=OSError(errno.EIO, "primary directory fsync failure")), patch.object(
+                atomic_files.os, "close", side_effect=close_then_fail
+            ):
+                with self.assertRaisesRegex(OSError, "primary directory fsync failure") as caught:
+                    atomic_files.fsync_directory(directory)
+            self.assertEqual(caught.exception.errno, errno.EIO)
+
+    def test_android_bionic_missing_dir_fd_unlink_fails_recovery_closed(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch.object(atomic_files, "_SUPPORTS_DIR_FD_UNLINK", False):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0
+                    )
+            self.assertEqual(caught.exception.errno, errno.ENOTSUP)
+
+    def test_android_bionic_missing_fd_listdir_fails_recovery_closed(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            with patch.object(atomic_files, "_SUPPORTS_FD_LISTDIR", False):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0
+                    )
+            self.assertEqual(caught.exception.errno, errno.ENOTSUP)
