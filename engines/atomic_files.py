@@ -68,8 +68,33 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
     return True
 
 
-def durable_replace(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> bool:
+def capture_destination_identity(path: str | os.PathLike[str]) -> tuple[int, int] | None:
+    """Return a regular destination's (device, inode), or None if it is absent.
+
+    lstat is intentional: a symlink is never treated as the file it points to.
+    The identity is a best-effort race detector, not a kernel compare-and-swap.
+    """
+    try:
+        metadata = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Existing publication destination must be a regular file")
+    return metadata.st_dev, metadata.st_ino
+
+
+def durable_replace(
+    source: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+    *,
+    expected_destination_identity: tuple[int, int] | None = None,
+) -> bool:
     """Atomically publish synced bytes; False means directory durability is unconfirmed.
+
+    When an expected destination identity is supplied, refuse to replace a
+    missing, symlinked, non-regular, or different inode. This catches changes
+    during a long download. It cannot eliminate the final lstat/os.replace
+    race: Python exposes no portable inode-conditional rename operation.
 
     Once os.replace succeeds, the destination is already published and the
     source no longer exists. A subsequent directory-fsync I/O error cannot
@@ -80,6 +105,23 @@ def durable_replace(source: str | os.PathLike[str], destination: str | os.PathLi
     if source_path.parent.resolve() != destination_path.parent.resolve():
         raise ValueError("Durable replacement requires a same-directory temporary file")
     fsync_file(source_path)
+    if expected_destination_identity is not None:
+        try:
+            current_metadata = os.lstat(destination_path)
+        except FileNotFoundError as exc:
+            raise FileExistsError(
+                errno.ENOENT, "Publication destination disappeared during download",
+                str(destination_path),
+            ) from exc
+        current_identity = (current_metadata.st_dev, current_metadata.st_ino)
+        if (
+            not stat.S_ISREG(current_metadata.st_mode)
+            or current_identity != expected_destination_identity
+        ):
+            raise FileExistsError(
+                errno.EEXIST, "Publication destination changed during download",
+                str(destination_path),
+            )
     os.replace(source_path, destination_path)
     try:
         return fsync_directory(destination_path.parent)

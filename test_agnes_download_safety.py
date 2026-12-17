@@ -1284,6 +1284,62 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
             finally:
                 agnes_engine.MAX_GENERATED_VIDEO_BYTES = old_limit
 
+    def test_existing_destination_replaced_during_download_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            destination.write_bytes(b"original-video")
+
+            class ExistingTargetRacingResponse(FakeResponse):
+                def read(self, size=-1):
+                    chunk = super().read(size)
+                    if not chunk and destination.read_bytes() == b"original-video":
+                        destination.write_bytes(b"other-job-video")
+                    return chunk
+
+            response = ExistingTargetRacingResponse([b"downloaded-video"])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(FileExistsError, "changed during download"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(destination.read_bytes(), b"other-job-video")
+            self.assertEqual(
+                sorted(path.name for path in root.iterdir()),
+                ["video.mp4"],
+            )
+
+    def test_existing_destination_replaced_with_symlink_during_download_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            target = root / "other-job.mp4"
+            destination.write_bytes(b"original-video")
+            target.write_bytes(b"other-job-video")
+
+            class ExistingTargetSymlinkRacingResponse(FakeResponse):
+                def read(self, size=-1):
+                    chunk = super().read(size)
+                    if not chunk and destination.exists() and not destination.is_symlink():
+                        destination.unlink()
+                        destination.symlink_to(target)
+                    return chunk
+
+            response = ExistingTargetSymlinkRacingResponse([b"downloaded-video"])
+            with patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaisesRegex(FileExistsError, "changed during download"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(target.read_bytes(), b"other-job-video")
+            self.assertEqual(
+                sorted(path.name for path in root.iterdir()),
+                ["other-job.mp4", "video.mp4"],
+            )
+
     def test_destination_symlink_created_during_download_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1347,6 +1403,51 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
 
 
 class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
+    def test_durable_replace_rejects_destination_inode_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            destination.write_bytes(b"old-video")
+            expected_identity = atomic_files.capture_destination_identity(destination)
+            source.write_bytes(b"new-video")
+            destination.unlink()
+            destination.write_bytes(b"other-job-video")
+            with patch.object(atomic_files.os, "replace") as replace:
+                with self.assertRaises(FileExistsError):
+                    atomic_files.durable_replace(
+                        source,
+                        destination,
+                        expected_destination_identity=expected_identity,
+                    )
+            replace.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertEqual(destination.read_bytes(), b"other-job-video")
+
+    def test_durable_replace_rejects_destination_symlink_swap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            target = root / "other-job.mp4"
+            destination.write_bytes(b"old-video")
+            target.write_bytes(b"other-job-video")
+            expected_identity = atomic_files.capture_destination_identity(destination)
+            source.write_bytes(b"new-video")
+            destination.unlink()
+            destination.symlink_to(target)
+            with patch.object(atomic_files.os, "replace") as replace:
+                with self.assertRaises(FileExistsError):
+                    atomic_files.durable_replace(
+                        source,
+                        destination,
+                        expected_destination_identity=expected_identity,
+                    )
+            replace.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(target.read_bytes(), b"other-job-video")
+
     def test_file_fsync_failure_prevents_atomic_replacement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

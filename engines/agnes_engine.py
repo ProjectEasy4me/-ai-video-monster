@@ -431,10 +431,10 @@ def _download(url: str, destination: Path):
         headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
     )
 
-    # Preserve the helper's established replace behavior for a destination
-    # that already exists when the download starts, while refusing to clobber
-    # a new destination created concurrently by another job.
-    destination_existed = destination.exists() or destination.is_symlink()
+    # Snapshot the existing regular file without following symlinks. The
+    # identity is rechecked immediately before replacement after the download.
+    destination_identity = atomic_files.capture_destination_identity(destination)
+    destination_existed = destination_identity is not None
     temporary = destination.with_name(
         f".{destination.name}.{uuid.uuid4().hex}.part"
     )
@@ -557,7 +557,11 @@ def _download(url: str, destination: Path):
 
         if destination_existed:
             # Flush file contents before replacement and the parent directory after it.
-            durable_replace(temporary, destination)
+            durable_replace(
+                temporary,
+                destination,
+                expected_destination_identity=destination_identity,
+            )
         else:
             # Preserve no-overwrite publication while persisting the new directory entry.
             fsync_file(temporary)
