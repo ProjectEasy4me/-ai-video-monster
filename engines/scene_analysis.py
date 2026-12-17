@@ -1495,18 +1495,36 @@ def _append_tiktok_audio_mix(
         label = f"layer{index}"
         delay_ms = int(round(layer["start_seconds"] * 1000))
         gain = 10 ** (layer["gain_db"] / 20.0)
-        chain = (
-            f"[{index}:a:0]asetpts=PTS-STARTPTS,"
-            f"atrim=start={layer['source_start_seconds']:.6f}:"
-            f"duration={layer['duration_seconds']:.6f},aresample=48000:async=1:first_pts=0,"
-            "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
-        )
+        if layer["loop"]:
+            # A looping demuxer can restart packet timestamps at every pass.
+            # Trim by decoded sample count, then rebuild a monotonic audio
+            # timeline before fades/mixing so atrim and the muxer cannot run
+            # forever on repeated PTS values.
+            source_start_sample = int(round(layer["source_start_seconds"] * 48000))
+            duration_samples = max(1, int(round(layer["duration_seconds"] * 48000)))
+            chain = (
+                f"[{index}:a:0]aresample=48000:async=1:first_pts=0,"
+                f"atrim=start_sample={source_start_sample}:"
+                f"end_sample={source_start_sample + duration_samples},"
+                "asetpts=NB_CONSUMED_SAMPLES/SR/TB,"
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+            )
+        else:
+            chain = (
+                f"[{index}:a:0]asetpts=PTS-STARTPTS,"
+                f"atrim=start={layer['source_start_seconds']:.6f}:"
+                f"duration={layer['duration_seconds']:.6f},aresample=48000:async=1:first_pts=0,"
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+            )
         if layer["normalize"]:
             chain += ",loudnorm=I=-18:TP=-2:LRA=11"
         if abs(gain - 1.0) > 1e-9:
             chain += f",volume={gain:.8f}"
         if delay_ms:
             chain += f",adelay={delay_ms}:all=1"
+        # adelay and looping demuxers may leave timestamps discontinuous.
+        # Derive PTS from the actual output sample count before time-based fades.
+        chain += ",asetpts=NB_CONSUMED_SAMPLES/SR/TB"
         if layer["fade_in_seconds"]:
             chain += (
                 f",afade=t=in:st={layer['start_seconds']:.6f}:"
@@ -1522,9 +1540,9 @@ def _append_tiktok_audio_mix(
                 f"d={layer['fade_out_seconds']:.6f}"
             )
         chain += (
-            ",asetpts=PTS-STARTPTS,apad,"
+            ",asetpts=NB_CONSUMED_SAMPLES/SR/TB,apad,"
             f"atrim=duration={timeline_duration:.6f},"
-            f"asetpts=PTS-STARTPTS[{label}]"
+            f"asetpts=NB_CONSUMED_SAMPLES/SR/TB[{label}]"
         )
         filters.append(chain)
         if layer["role"] == "music":
