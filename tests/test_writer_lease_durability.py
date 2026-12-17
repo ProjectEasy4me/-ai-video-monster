@@ -155,7 +155,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             self.assertIs(caught.exception, primary)
             self.assertEqual(len(calls), 2)
 
-    def test_close_failure_is_reported_when_no_primary_error_exists(self):
+    def test_close_failure_after_successful_body_is_logged_without_false_failure(self):
         if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
             self.skipTest("descriptor-relative no-follow directories unavailable")
         with tempfile.TemporaryDirectory() as directory:
@@ -169,14 +169,15 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 if len(calls) == 1:
                     raise OSError(errno.EIO, "simulated close failure")
 
-            with patch.object(atomic_files.os, "close", side_effect=close_then_fail):
-                with self.assertRaisesRegex(OSError, "simulated close failure"):
+            with self.assertLogs("engines.atomic_files", level="WARNING") as captured:
+                with patch.object(atomic_files.os, "close", side_effect=close_then_fail):
                     with atomic_files.destination_writer_lease(destination):
                         pass
             self.assertEqual(len(calls), 2)
+            self.assertTrue(any("operation completed" in line for line in captured.output))
 
 
-    def test_unlock_failure_is_reported_after_descriptor_close(self):
+    def test_unlock_failure_after_successful_body_is_logged_and_kernel_releases_lease(self):
         if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
             self.skipTest("descriptor-relative no-follow directories unavailable")
         with tempfile.TemporaryDirectory() as directory:
@@ -188,10 +189,11 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     raise OSError(errno.EIO, "simulated unlock failure")
                 return real_flock(fd, operation)
 
-            with patch.object(atomic_files.fcntl, "flock", side_effect=acquire_then_fail_unlock):
-                with self.assertRaisesRegex(OSError, "simulated unlock failure"):
+            with self.assertLogs("engines.atomic_files", level="WARNING") as captured:
+                with patch.object(atomic_files.fcntl, "flock", side_effect=acquire_then_fail_unlock):
                     with atomic_files.destination_writer_lease(destination):
                         pass
+            self.assertTrue(any("operation completed" in line for line in captured.output))
             with atomic_files.destination_writer_lease(destination, blocking=False):
                 pass
 
