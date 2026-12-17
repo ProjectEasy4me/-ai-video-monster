@@ -12,6 +12,7 @@ from engines.video_engine import (
 )
 
 
+class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for loop termination E2E")
     async def test_infinite_ffmpeg_audio_loop_timeout_and_cancellation_reap_process(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -71,7 +72,6 @@ from engines.video_engine import (
             await cancelled.wait()
 
 
-class VideoProcessContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_child_wait_after_pipe_eof_is_bounded_and_reaped(self):
         class EOFReader:
             async def read(self, _size):
