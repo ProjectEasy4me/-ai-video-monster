@@ -35,6 +35,50 @@ class DurablePublicationTests(unittest.TestCase):
             self.assertFalse(source.exists())
             self.assertEqual(events, ["fsync", "renameat", "fsync"])
 
+    def test_durable_replace_stays_on_pinned_directory_after_parent_swap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent = root / "publish"
+            displaced = root / "displaced"
+            parent.mkdir()
+            source, destination = parent / ".output.tmp", parent / "output.mp4"
+            source.write_bytes(b"published-on-pinned-inode")
+            events = []
+            real_rename = atomic_files._renameat_replace
+
+            def swap_parent_then_rename(directory_fd, source_name, destination_name):
+                os.replace(parent, displaced)
+                parent.mkdir()
+                (parent / "output.mp4").write_bytes(b"new-path-target")
+                events.append(os.fstat(directory_fd).st_ino)
+                return real_rename(directory_fd, source_name, destination_name)
+
+            with patch(
+                "engines.atomic_files._renameat_replace",
+                side_effect=swap_parent_then_rename,
+            ):
+                self.assertTrue(atomic_files.durable_replace_with_lease(source, destination))
+
+            self.assertEqual((displaced / "output.mp4").read_bytes(), b"published-on-pinned-inode")
+            self.assertEqual(destination.read_bytes(), b"new-path-target")
+            self.assertEqual(len(events), 1)
+
+    def test_durable_replace_fails_closed_when_libc_renameat_is_missing(self):
+        from types import SimpleNamespace
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".output.tmp", root / "output.mp4"
+            source.write_bytes(b"source")
+            destination.write_bytes(b"old")
+            with patch("engines.atomic_files.ctypes.CDLL", return_value=SimpleNamespace()):
+                with self.assertRaises(OSError) as caught:
+                    atomic_files.durable_replace(source, destination)
+            self.assertEqual(caught.exception.errno, errno.ENOSYS)
+            self.assertEqual(source.read_bytes(), b"source")
+            self.assertEqual(destination.read_bytes(), b"old")
+
     def test_durable_replace_with_lease_uses_shared_destination_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
