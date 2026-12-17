@@ -325,12 +325,12 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             destination = Path(directory) / "render.mp4"
             repository_root = Path(__file__).resolve().parents[1]
             holder_script = (
-                "import os, sys\n"
+                "import os, signal, sys\n"
                 "from pathlib import Path\n"
                 "from engines.atomic_files import destination_writer_lease\n"
                 "with destination_writer_lease(Path(sys.argv[1])):\n"
                 "    print('HELD', flush=True)\n"
-                "    while True: pass\n"
+                "    while True: signal.pause()\n"
             )
             waiter_script = (
                 "import sys\n"
