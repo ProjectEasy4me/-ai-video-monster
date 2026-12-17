@@ -2055,26 +2055,33 @@ with atomic_files.destination_writer_lease(destination):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
             response = FakeResponse([b"published-video"])
-            real_unlink = Path.unlink
+            real_unlink = os.unlink
             failures = {"unlink": 0}
+            real_sync = atomic_files._fsync_directory_fd
+            sync_calls = {"count": 0}
 
             def fail_temp_unlink(path, *args, **kwargs):
-                if path.name.startswith(".video.mp4.") and path.name.endswith(".part"):
+                if str(path).startswith(".video.mp4.") and str(path).endswith(".part"):
                     failures["unlink"] += 1
                     raise OSError("simulated persistent temp unlink failure")
                 return real_unlink(path, *args, **kwargs)
 
+            def fail_publication_sync(fd, path):
+                sync_calls["count"] += 1
+                if sync_calls["count"] == 1:
+                    return real_sync(fd, path)
+                raise OSError("simulated post-publication directory fsync failure")
+
             with patch.object(
                 agnes_engine, "_safe_urlopen", return_value=response
             ), patch.object(
-                agnes_engine, "fsync_directory",
-                side_effect=OSError("simulated post-publication directory fsync failure"),
-            ), patch.object(Path, "unlink", new=fail_temp_unlink):
+                atomic_files, "_fsync_directory_fd", side_effect=fail_publication_sync
+            ), patch.object(os, "unlink", side_effect=fail_temp_unlink):
                 agnes_engine._download(
                     "https://cdn.example/video.mp4", destination
                 )
 
-            self.assertGreaterEqual(failures["unlink"], 2)
+            self.assertEqual(failures["unlink"], 1)
             self.assertEqual(destination.read_bytes(), b"published-video")
             orphans = list(Path(directory).glob(".video.mp4.*.part"))
             self.assertEqual(len(orphans), 1)
