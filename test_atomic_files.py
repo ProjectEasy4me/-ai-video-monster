@@ -432,7 +432,7 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("Symlinks unavailable")
             found = atomic_files.find_publish_temporary_files(destination)
-            self.assertEqual(found, (candidate,))
+            self.assertEqual(found, ())
             self.assertTrue(candidate.is_symlink())
             self.assertEqual(target.read_bytes(), b"protected")
 
@@ -459,6 +459,152 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
             self.assertFalse(durable)
             self.assertEqual(destination.read_bytes(), b"new")
             self.assertEqual(source.read_bytes(), b"old")
+
+
+class ProcessCrashAndConcurrentExchangeTests(unittest.TestCase):
+    def _exchange_or_skip(self, source, destination):
+        try:
+            atomic_files.rename_exchange(source, destination)
+        except OSError as exc:
+            unsupported = {
+                __import__("errno").ENOSYS,
+                __import__("errno").EINVAL,
+                getattr(__import__("errno"), "EOPNOTSUPP", -1),
+                getattr(__import__("errno"), "ENOTSUP", -1),
+                __import__("errno").EPERM,
+            }
+            if exc.errno in unsupported:
+                self.skipTest(f"renameat2 exchange unavailable: {exc}")
+            raise
+
+    def test_real_process_crash_at_each_publication_boundary_is_recoverable(self):
+        import subprocess
+        import sys
+        import textwrap
+
+        child = textwrap.dedent("""
+            import os, sys
+            from pathlib import Path
+            from engines import atomic_files
+            root = Path(sys.argv[1])
+            source, destination = root / ".video.part", root / "video.mp4"
+            atomic_files.fsync_file(source)
+            atomic_files.fsync_file(destination)
+            if sys.argv[2] == "after_file_fsync":
+                os._exit(71)
+            atomic_files.rename_exchange(source, destination)
+            if sys.argv[2] == "after_exchange":
+                os._exit(72)
+            atomic_files.fsync_directory(root)
+            os._exit(73)
+        """)
+        for stage, expected_state, expected_exit in (
+            ("after_file_fsync", "not_exchanged", 71),
+            ("after_exchange", "exchanged", 72),
+            ("after_directory_fsync", "exchanged", 73),
+        ):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, destination = root / ".video.part", root / "video.mp4"
+                source.write_bytes(b"new-video")
+                destination.write_bytes(b"old-video")
+                source_id = atomic_files.capture_entry_identity(source)
+                destination_id = atomic_files.capture_entry_identity(destination)
+                process = subprocess.run(
+                    [sys.executable, "-c", child, str(root), stage],
+                    cwd=os.getcwd(),
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(process.returncode, expected_exit, process.stderr)
+                state = atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=destination_id,
+                )
+                self.assertEqual(state, expected_state)
+                self.assertTrue(source.is_file())
+                self.assertTrue(destination.is_file())
+                if expected_state == "exchanged":
+                    self.assertEqual(destination.read_bytes(), b"new-video")
+                    self.assertEqual(source.read_bytes(), b"old-video")
+                else:
+                    self.assertEqual(source.read_bytes(), b"new-video")
+                    self.assertEqual(destination.read_bytes(), b"old-video")
+
+    def test_two_parallel_exchanges_preserve_both_original_inodes(self):
+        import threading
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / ".video.part", root / "video.mp4"
+            source.write_bytes(b"new")
+            destination.write_bytes(b"old")
+            source_id = atomic_files.capture_entry_identity(source)
+            destination_id = atomic_files.capture_entry_identity(destination)
+            barrier = threading.Barrier(3)
+            errors = []
+
+            def exchange():
+                try:
+                    barrier.wait()
+                    atomic_files.rename_exchange(source, destination)
+                except OSError as exc:
+                    errors.append(exc)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=exchange) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            barrier.wait()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            if errors and isinstance(errors[0], OSError) and errors[0].errno in {
+                __import__("errno").ENOSYS,
+                __import__("errno").EINVAL,
+                getattr(__import__("errno"), "EOPNOTSUPP", -1),
+                getattr(__import__("errno"), "ENOTSUP", -1),
+                __import__("errno").EPERM,
+            }:
+                self.skipTest(f"renameat2 exchange unavailable: {errors[0]}")
+            self.assertEqual(errors, [])
+            self.assertEqual(
+                atomic_files.inspect_exchange_state(
+                    source, destination,
+                    expected_source_identity=source_id,
+                    expected_destination_identity=destination_id,
+                ),
+                "not_exchanged",
+            )
+            self.assertEqual(source.read_bytes(), b"new")
+            self.assertEqual(destination.read_bytes(), b"old")
+
+    def test_recovery_fingerprint_detects_reused_inode_with_changed_metadata(self):
+        from types import SimpleNamespace
+        mode = __import__("stat").S_IFREG | 0o600
+        original = SimpleNamespace(
+            st_dev=1, st_ino=42, st_mode=mode, st_mtime_ns=100, st_size=3
+        )
+        reused = SimpleNamespace(
+            st_dev=1, st_ino=42, st_mode=mode, st_mtime_ns=200, st_size=9
+        )
+        destination = SimpleNamespace(
+            st_dev=2, st_ino=99, st_mode=mode, st_mtime_ns=300, st_size=3
+        )
+        expected_source = (1, 42, mode, 100, 3)
+        expected_destination = (2, 99, mode, 300, 3)
+        with patch.object(
+            atomic_files.os, "lstat",
+            side_effect=[reused, destination],
+        ):
+            state = atomic_files.inspect_exchange_state(
+                Path("source"), Path("destination"),
+                expected_source_identity=expected_source,
+                expected_destination_identity=expected_destination,
+            )
+        self.assertEqual(state, "ambiguous")
 
 
 class InterruptedFsyncTests(unittest.TestCase):

@@ -204,7 +204,9 @@ def find_publish_temporary_files(
                 metadata = entry.stat(follow_symlinks=False)
             except FileNotFoundError:
                 continue
-            if stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+            # Symlinks are deliberately excluded: a recovery consumer must
+            # never mistake a link for an interrupted regular-file download.
+            if stat.S_ISREG(metadata.st_mode):
                 candidates.append(destination_path.parent / name)
     return tuple(sorted(candidates))
 
