@@ -630,6 +630,7 @@ def durable_replace_with_lease(
     destination: str | os.PathLike[str],
     *,
     expected_destination_identity: tuple[int, int, int, int] | None = None,
+    blocking: bool = True,
 ) -> bool:
     """Serialize a same-directory durable publication with all cooperative writers.
 
@@ -643,7 +644,7 @@ def durable_replace_with_lease(
     destination_path = parent / raw_destination.name
     if source_path.parent.resolve() != parent:
         raise ValueError("Leased durable replacement requires a same-directory temporary file")
-    with destination_writer_lease(destination_path):
+    with destination_writer_lease(destination_path, blocking=blocking):
         return durable_replace(
             source_path,
             destination_path,
