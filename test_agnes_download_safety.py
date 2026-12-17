@@ -2220,6 +2220,35 @@ class AgnesBionicNativeFallbackRegressionTests(unittest.TestCase):
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
 
+    def test_native_renameat2_noreplace_publishes_and_consumes_source(self):
+        import ctypes
+        import errno
+        from types import SimpleNamespace
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        native_renameat2 = getattr(libc, "renameat2", None)
+        if native_renameat2 is None:
+            self.skipTest("Host libc does not export renameat2")
+
+        def denied_linkat(*args):
+            ctypes.set_errno(errno.EPERM)
+            return -1
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"native-renameat2-video")
+            shim = SimpleNamespace(
+                linkat=denied_linkat, renameat2=native_renameat2
+            )
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=shim
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"native-renameat2-video")
+
     def test_native_renameat2_noreplace_preserves_existing_destination(self):
         import ctypes
         import errno
