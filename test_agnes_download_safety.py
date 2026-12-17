@@ -1909,7 +1909,9 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"published-video")
 
 
+class AgnesBionicNativeFallbackRegressionTests(unittest.TestCase):
     def test_linkat_fallback_retries_eintr_on_bionic_style_libc(self):
+
         import ctypes
         import errno
         import os
@@ -1994,6 +1996,103 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
             self.assertTrue(source.exists())
             self.assertFalse(destination.exists())
 
+
+
+    def test_renameat2_fallback_retries_eintr(self):
+        import ctypes
+        import errno
+        import os
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"retry-rename-video")
+            real_link = os.link
+            calls = {"count": 0}
+
+            def denied_linkat(*args):
+                ctypes.set_errno(errno.EPERM)
+                return -1
+
+            def fake_renameat2(old_dir, old_name, new_dir, new_name, flags):
+                calls["count"] += 1
+                self.assertEqual(flags, 1)
+                if calls["count"] == 1:
+                    ctypes.set_errno(errno.EINTR)
+                    return -1
+                real_link(os.fsdecode(old_name), os.fsdecode(new_name))
+                os.unlink(os.fsdecode(old_name))
+                return 0
+
+            libc = SimpleNamespace(linkat=denied_linkat, renameat2=fake_renameat2)
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=libc
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(calls["count"], 2)
+            self.assertEqual(destination.read_bytes(), b"retry-rename-video")
+            self.assertFalse(source.exists())
+
+    def test_renameat2_fallback_rejects_existing_destination_without_consuming_source(self):
+        import ctypes
+        import errno
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"new-video")
+            destination.write_bytes(b"existing-video")
+
+            def denied_linkat(*args):
+                ctypes.set_errno(errno.EPERM)
+                return -1
+
+            def no_replace_conflict(*args):
+                ctypes.set_errno(errno.EEXIST)
+                return -1
+
+            libc = SimpleNamespace(
+                linkat=denied_linkat, renameat2=no_replace_conflict
+            )
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=libc
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertEqual(destination.read_bytes(), b"existing-video")
+
+    def test_unexpected_linkat_io_error_does_not_attempt_renameat2(self):
+        import ctypes
+        import errno
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / ".video.part"
+            destination = Path(directory) / "video.mp4"
+            source.write_bytes(b"must-not-publish")
+            renameat2 = Mock()
+
+            def failed_linkat(*args):
+                ctypes.set_errno(errno.EIO)
+                return -1
+
+            libc = SimpleNamespace(linkat=failed_linkat, renameat2=renameat2)
+            with patch.object(agnes_engine.os, "link", None, create=True), patch.object(
+                agnes_engine.ctypes, "CDLL", return_value=libc
+            ):
+                with self.assertRaises(OSError) as caught:
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(caught.exception.errno, errno.EIO)
+            renameat2.assert_not_called()
+            self.assertTrue(source.exists())
+            self.assertFalse(destination.exists())
 
     def test_real_android_bionic_linkat_fallback_is_no_replace(self):
         import sys
