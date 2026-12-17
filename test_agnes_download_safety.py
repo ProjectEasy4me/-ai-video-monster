@@ -1,4 +1,6 @@
+import multiprocessing
 import tempfile
+import time
 import unittest
 import ssl
 from pathlib import Path
@@ -9,6 +11,26 @@ from urllib.request import Request
 from engines.errors import PermanentJobError
 
 from engines import agnes_engine, atomic_files
+
+
+
+def _run_parallel_agnes_download(destination, event_log):
+    # Exercise the production _download wrapper and its process lease while
+    # replacing only the network/body routine with a deterministic slow writer.
+    from engines import agnes_engine
+
+    def fake_download_body(url, output_path):
+        with open(event_log, "a", encoding="utf-8") as stream:
+            stream.write("start\\n")
+            stream.flush()
+        time.sleep(0.2)
+        with open(event_log, "a", encoding="utf-8") as stream:
+            stream.write("end\\n")
+            stream.flush()
+        return str(output_path)
+
+    agnes_engine._download_with_lease = fake_download_body
+    agnes_engine._download("https://cdn.example/video.mp4", Path(destination))
 
 
 class FakeResponse:
@@ -62,6 +84,36 @@ class DuplicateTransferEncodingHeaders(dict):
 
 
 class AgnesDownloadSafetyTests(unittest.TestCase):
+
+    def test_parallel_agnes_download_wrappers_in_separate_processes_are_serialized(self):
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("fork-based process isolation unavailable")
+        context = multiprocessing.get_context("fork")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "render.mp4"
+            event_log = root / "events.log"
+            processes = [
+                context.Process(
+                    target=_run_parallel_agnes_download,
+                    args=(str(destination), str(event_log)),
+                )
+                for _ in range(2)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(10)
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                    self.fail("parallel Agnes download process timed out")
+                self.assertEqual(process.exitcode, 0)
+            events = event_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(events.count("start"), 2)
+            self.assertEqual(events.count("end"), 2)
+            self.assertEqual(events, ["start", "end", "start", "end"])
 
     def test_permanent_api_error_is_not_retryable(self):
         error = HTTPError(
