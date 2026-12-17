@@ -286,7 +286,7 @@ class ASSTests(unittest.TestCase):
                 "engines.subtitle_engine.durable_replace",
                 side_effect=publish_then_swap,
             ):
-                with self.assertRaises(OSError):
+                with self.assertRaises(subtitle_engine.SubtitlePathDetachedError):
                     edit_subtitle_cue(
                         source, 1, "00:00:00.120", "00:00:00.450", "Hallo"
                     )
