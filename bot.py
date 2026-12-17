@@ -24,7 +24,7 @@ from telegram.ext import (
 )
 
 from engines import database
-from engines.atomic_files import durable_replace
+from engines.atomic_files import durable_replace_with_lease
 from engines.processor import process_video_job
 from engines.audio_tracks import parse_audio_layer_caption
 from engines.video_engine import probe_video
@@ -126,7 +126,7 @@ async def download_telegram_file(bot, file_id: str, target: str | Path) -> None:
                 raise ValueError("Telegram-Download ist keine reguläre Datei")
             # Retry from byte zero rather than appending to an uncertain partial
             # stream; publish only after the complete sibling is durable.
-            durable_replace(temporary, destination)
+            durable_replace_with_lease(temporary, destination)
             return
         except (NetworkError, ConnectionError, TimeoutError):
             try:
