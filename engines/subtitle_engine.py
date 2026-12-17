@@ -260,7 +260,17 @@ def _edit_subtitle_cue_locked(
         durable_replace(
             Path(temporary_name), Path(target.name), directory_fd=directory_fd
         )
-        _assert_pinned_directory_path(source.parent, directory_fd)
+        try:
+            _assert_pinned_directory_path(source.parent, directory_fd)
+        except OSError:
+            # SRT publication has already committed to the pinned directory.
+            # Continue source cleanup there and avoid reporting a false failure.
+            import logging
+            logging.getLogger(__name__).warning(
+                "SRT was published, but its parent pathname no longer resolves "
+                "to the pinned directory",
+                exc_info=True,
+            )
         if target.name != source.name:
             try:
                 os.unlink(source.name, dir_fd=directory_fd)
