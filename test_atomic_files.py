@@ -368,7 +368,7 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
             source, destination = root / ".publish.part", root / "video.mp4"
             source.write_bytes(b"new")
             destination.write_bytes(b"old")
-            with patch.object(atomic_files, "_fsync_directory_fd", return_value=False):
+            with patch.object(atomic_files, "fsync_directory", return_value=False):
                 durable = atomic_files.durable_exchange(source, destination)
             self.assertFalse(durable)
             self.assertEqual(destination.read_bytes(), b"new")
@@ -823,7 +823,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             candidate = self._candidate(root, destination)
             candidate.write_bytes(b"orphan")
             now = candidate.stat().st_mtime + 3600
-            with patch.object(atomic_files, "fsync_directory", return_value=False):
+            with patch.object(atomic_files, "_fsync_directory_fd", return_value=False):
                 with self.assertRaises(OSError) as caught:
                     atomic_files.recover_publish_temporary_files(
                         destination, min_age_seconds=0, now=now
