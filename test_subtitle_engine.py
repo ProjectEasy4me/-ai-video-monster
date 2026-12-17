@@ -233,7 +233,7 @@ class ASSTests(unittest.TestCase):
             parent.mkdir()
             source = parent / "words.vtt"
             source.write_text(
-                "WEBVTT\\n\\n00:00:00.100 --> 00:00:00.400\\nHello\\n",
+                "WEBVTT\n\n00:00:00.100 --> 00:00:00.400\nHello\n",
                 encoding="utf-8",
             )
             original_parse_srt = __import__(
