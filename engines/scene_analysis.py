@@ -14,7 +14,7 @@ from typing import Any
 
 from engines.video_engine import _terminate_subprocess, probe_video
 from engines.ffmpeg_resources import ffmpeg_process_slot
-from engines.atomic_files import durable_replace
+from engines.atomic_files import durable_replace_with_lease
 
 FFMPEG = "ffmpeg"
 MAX_ANALYSIS_DURATION = 600.0
@@ -1042,7 +1042,7 @@ async def render_tracking_timeline_preview(
                     or temporary_video.stat().st_size <= 0
                     or temporary_video.stat().st_size > MAX_TRACKING_TIMELINE_BYTES):
                 raise RuntimeError("Die Tracking-Zeitachse fehlt oder überschreitet 8 MiB.")
-            durable_replace(temporary_video, target)
+            durable_replace_with_lease(temporary_video, target)
         finally:
             try:
                 temporary_video.unlink(missing_ok=True)
@@ -1345,7 +1345,7 @@ async def render_subtitle_preview(
             or not temporary.read_bytes().startswith(bytes.fromhex("ffd8"))
         ):
             raise RuntimeError("FFmpeg hat kein gültiges JPEG innerhalb des Dateilimits erzeugt.")
-        durable_replace(temporary, output)
+        durable_replace_with_lease(temporary, output)
         return {
             "output_path": str(output),
             "size_bytes": output.stat().st_size,
@@ -1990,7 +1990,7 @@ async def export_tiktok_video(
         if temporary.stat().st_size > max_output_bytes:
             raise RuntimeError("Die TikTok-Ausgabe überschreitet das Dateilimit.")
 
-        durable_replace(temporary, output)
+        durable_replace_with_lease(temporary, output)
         if subtitle_ass is not None and subtitle_ass != subtitle_source:
             subtitle_ass.unlink(missing_ok=True)
         return {
