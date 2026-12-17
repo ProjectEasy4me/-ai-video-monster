@@ -2,6 +2,7 @@
 import errno
 import os
 import signal
+import select
 import subprocess
 import sys
 import tempfile
@@ -366,8 +367,18 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 text=True,
             )
             waiters = []
+
+            def read_line_with_timeout(process, timeout=10):
+                ready, _, _ = select.select([process.stdout], [], [], timeout)
+                self.assertTrue(
+                    ready,
+                    f"child did not produce its next handshake line within {timeout}s "
+                    f"(returncode={process.poll()})",
+                )
+                return process.stdout.readline().strip()
+
             try:
-                self.assertEqual(holder.stdout.readline().strip(), "HELD")
+                self.assertEqual(read_line_with_timeout(holder), "HELD")
                 lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
                 self.assertTrue(lock_path.is_file())
                 original_identity = (lock_path.stat().st_dev, lock_path.stat().st_ino)
@@ -378,8 +389,8 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                         text=True,
                     )
                     waiters.append(waiter)
-                    self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
-                    self.assertEqual(waiter.stdout.readline().strip(), "BLOCKED")
+                    self.assertEqual(read_line_with_timeout(waiter), "WAITING")
+                    self.assertEqual(read_line_with_timeout(waiter), "BLOCKED")
                 holder.send_signal(signal.SIGKILL)
                 self.assertEqual(holder.wait(timeout=10), -signal.SIGKILL)
                 for waiter in waiters:
