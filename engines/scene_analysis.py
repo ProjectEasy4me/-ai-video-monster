@@ -1375,7 +1375,7 @@ async def _prepare_tiktok_audio_layers(
     allowed_fields = {
         "path", "role", "start_seconds", "source_start_seconds",
         "duration_seconds", "gain_db", "normalize", "ducking",
-        "fade_in_seconds", "fade_out_seconds",
+        "fade_in_seconds", "fade_out_seconds", "loop",
     }
     for index, layer in enumerate(audio_layers):
         if not isinstance(layer, dict) or set(layer) - allowed_fields:
@@ -1390,6 +1390,9 @@ async def _prepare_tiktok_audio_layers(
         role = layer.get("role")
         if role not in ("music", "voice", "sfx"):
             raise ValueError(f"Audio-Layer {index + 1} hat eine ungültige Rolle.")
+        loop = layer.get("loop", False)
+        if type(loop) is not bool or (loop and role != "music"):
+            raise ValueError(f"Audio-Layer {index + 1}: loop ist nur für Musik boolesch erlaubt.")
 
         def finite_number(name: str, default: float | None = None) -> float:
             value = layer.get(name, default)
@@ -1438,13 +1441,14 @@ async def _prepare_tiktok_audio_layers(
 
         requested_duration = layer.get("duration_seconds")
         if requested_duration is None:
-            duration = min(source_duration - source_start, timeline_duration - timeline_start)
+            duration = (timeline_duration - timeline_start if loop else
+                        min(source_duration - source_start, timeline_duration - timeline_start))
         else:
             duration = finite_number("duration_seconds")
         if (
             duration <= 0
             or duration > timeline_duration - timeline_start + 0.001
-            or source_start + duration > source_duration + 0.05
+            or (not loop and source_start + duration > source_duration + 0.05)
             or fade_in > duration or fade_out > duration
             or fade_in + fade_out > duration
         ):
@@ -1461,6 +1465,7 @@ async def _prepare_tiktok_audio_layers(
             "ducking": ducking,
             "fade_in_seconds": fade_in,
             "fade_out_seconds": fade_out,
+            "loop": loop,
         })
     return prepared
 
@@ -1873,6 +1878,8 @@ async def export_tiktok_video(
         "-i", str(source_raw.resolve()),
     ]
     for layer in prepared_audio_layers:
+        if layer["loop"]:
+            command.extend(["-stream_loop", "-1"])
         command.extend(["-i", layer["path"]])
     command.extend([
         "-filter_complex", ";".join(filters),
