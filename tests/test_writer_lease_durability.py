@@ -6,6 +6,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -388,13 +389,23 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             waiters = []
 
             def read_line_with_timeout(process, timeout=10):
-                ready, _, _ = select.select([process.stdout], [], [], timeout)
-                self.assertTrue(
-                    ready,
-                    f"child did not produce its next handshake line within {timeout}s "
-                    f"(returncode={process.poll()})",
-                )
-                return process.stdout.readline().strip()
+                deadline = time.monotonic() + timeout
+                line = bytearray()
+                fd = process.stdout.fileno()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    ready, _, _ = select.select([fd], [], [], max(0.0, remaining))
+                    self.assertTrue(
+                        ready,
+                        f"child did not produce its next handshake line within {timeout}s "
+                        f"(returncode={process.poll()})",
+                    )
+                    chunk = os.read(fd, 1)
+                    if not chunk:
+                        return line.decode(errors="replace").strip()
+                    if chunk == b"\\n":
+                        return line.decode(errors="replace").strip()
+                    line.extend(chunk)
 
             try:
                 self.assertEqual(read_line_with_timeout(holder), "HELD")
