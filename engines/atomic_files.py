@@ -14,6 +14,8 @@ import sys
 import time
 from pathlib import Path
 
+from engines.errors import PermanentJobError
+
 logger = logging.getLogger(__name__)
 
 # Capture capability support at import time so test doubles replacing os
@@ -824,14 +826,19 @@ def durable_replace_with_lease(
         )
         try:
             _assert_pinned_directory_path(destination_path.parent, directory_fd)
-        except OSError:
-            # Publication is already committed to the pinned directory inode.
-            # Do not turn a post-commit path exchange into a false failure that
-            # callers may retry as though no output had been published.
+        except OSError as exc:
+            # Publication is already committed to the pinned directory inode,
+            # but the requested pathname now resolves elsewhere. Report a
+            # permanent, explicitly committed outcome so workers cannot retry
+            # the operation and overwrite/create a second artifact.
             logger.warning(
                 "File was published, but its parent pathname no longer resolves "
                 "to the pinned directory: %s",
                 destination_path,
                 exc_info=True,
             )
+            raise PermanentJobError(
+                "Datei wurde bereits veröffentlicht, aber das Ausgabeverzeichnis "
+                "wurde unmittelbar danach ausgetauscht; automatischer Neuversuch gesperrt."
+            ) from exc
         return result
