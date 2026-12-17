@@ -1294,6 +1294,7 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
                 def read(self, size=-1):
                     chunk = super().read(size)
                     if not chunk and destination.read_bytes() == b"original-video":
+                        destination.unlink()
                         destination.write_bytes(b"other-job-video")
                     return chunk
 
