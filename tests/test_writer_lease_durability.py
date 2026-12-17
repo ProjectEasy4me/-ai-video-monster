@@ -403,7 +403,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     chunk = os.read(fd, 1)
                     if not chunk:
                         return line.decode(errors="replace").strip()
-                    if chunk == b"\\n":
+                    if chunk == b"\n":
                         return line.decode(errors="replace").strip()
                     line.extend(chunk)
 
