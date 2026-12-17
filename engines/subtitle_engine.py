@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from engines.atomic_files import durable_replace, fsync_directory
+from engines.atomic_files import durable_replace, destination_writer_leases, fsync_directory
 
 MAX_SRT_BYTES = 1 * 1024 * 1024
 MAX_CUES = 500
@@ -181,6 +181,23 @@ def write_ass(
 
 
 def edit_subtitle_cue(
+    path: str | Path,
+    cue_number: int,
+    start_time: str,
+    end_time: str,
+    replacement_text: str,
+) -> Path:
+    """Edit a subtitle under ordered leases for both the source and SRT target."""
+    source = Path(path)
+    canonical_source = source.parent.resolve() / source.name
+    target = canonical_source.with_suffix(".srt")
+    with destination_writer_leases(canonical_source, target):
+        return _edit_subtitle_cue_locked(
+            canonical_source, cue_number, start_time, end_time, replacement_text
+        )
+
+
+def _edit_subtitle_cue_locked(
     path: str | Path,
     cue_number: int,
     start_time: str,
