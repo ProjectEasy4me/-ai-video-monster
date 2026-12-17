@@ -188,7 +188,8 @@ def inspect_exchange_state(
 
 def _writer_lease_path(destination: str | os.PathLike[str]) -> Path:
     destination_path = Path(destination)
-    return destination_path.with_name(f".{destination_path.name}.avm-writer.lock")
+    parent = destination_path.parent.resolve()
+    return parent / f".{destination_path.name}.avm-writer.lock"
 
 
 @contextlib.contextmanager
@@ -214,6 +215,12 @@ def destination_writer_lease(
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):
             raise OSError(errno.EINVAL, "Writer lease must be a regular file")
+        if metadata.st_nlink != 1:
+            raise OSError(errno.EMLINK, "Writer lease must not be hard-linked")
+        if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
+            raise OSError(errno.EPERM, "Writer lease is not owned by this process user")
+        if stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise OSError(errno.EPERM, "Writer lease permissions are too broad")
         operation = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
         try:
             fcntl.flock(descriptor, operation)
@@ -245,16 +252,19 @@ def recover_publish_temporary_files(
     fsynced once after any deletion. Non-cooperating writers can still race a
     pathname unlink; callers must keep this directory private to the bot.
     """
-    if (
-        not isinstance(min_age_seconds, (int, float))
-        or not math.isfinite(float(min_age_seconds))
-        or min_age_seconds < 0
-    ):
+    if isinstance(min_age_seconds, bool) or not isinstance(min_age_seconds, (int, float)):
+        raise ValueError("min_age_seconds must be a finite non-negative number")
+    try:
+        grace_period = float(min_age_seconds)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("min_age_seconds must be a finite non-negative number") from exc
+    if not math.isfinite(grace_period) or grace_period < 0:
         raise ValueError("min_age_seconds must be a finite non-negative number")
     current_time = time.time() if now is None else float(now)
     if not math.isfinite(current_time):
         raise ValueError("now must be a finite timestamp")
     destination_path = Path(destination)
+    destination_path = destination_path.parent.resolve() / destination_path.name
     removed: list[Path] = []
     try:
         lease = destination_writer_lease(destination_path, blocking=False)
@@ -309,6 +319,7 @@ def find_publish_temporary_files(
 ) -> tuple[Path, ...]:
     """List matching publish temporaries for recovery; never deletes candidates."""
     destination_path = Path(destination)
+    destination_path = destination_path.parent.resolve() / destination_path.name
     prefix = f".{destination_path.name}."
     candidates = []
     try:

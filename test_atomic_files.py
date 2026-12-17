@@ -622,7 +622,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
     def test_recovery_rejects_non_finite_age_or_clock_values(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "video.mp4"
-            for value in (float("nan"), float("inf"), float("-inf")):
+            for value in (float("nan"), float("inf"), float("-inf"), True, -1):
                 with self.subTest(value=value):
                     with self.assertRaisesRegex(ValueError, "finite"):
                         atomic_files.recover_publish_temporary_files(
@@ -632,6 +632,38 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                         atomic_files.recover_publish_temporary_files(
                             destination, min_age_seconds=0, now=value
                         )
+
+    def test_writer_lease_rejects_hardlinked_lock_file(self):
+        import errno
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            destination = root / "video.mp4"
+            lock_path = atomic_files._writer_lease_path(destination)
+            other_link = root / "other-lock-name"
+            lock_path.write_bytes(b"lease")
+            try:
+                os.link(lock_path, other_link)
+            except OSError as exc:
+                self.skipTest(f"Hard links unavailable: {exc}")
+            with self.assertRaises(OSError) as caught:
+                with atomic_files.destination_writer_lease(destination):
+                    self.fail("hardlinked lock was accepted")
+            self.assertEqual(caught.exception.errno, errno.EMLINK)
+
+    def test_writer_lease_path_is_stable_across_parent_symlink_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            alias = root / "alias"
+            try:
+                alias.symlink_to(root, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Directory symlinks unavailable")
+            direct = root / "video.mp4"
+            through_alias = alias / "video.mp4"
+            self.assertEqual(
+                atomic_files._writer_lease_path(direct),
+                atomic_files._writer_lease_path(through_alias),
+            )
 
     def test_writer_lease_excludes_second_process_descriptor(self):
         with tempfile.TemporaryDirectory() as directory:
