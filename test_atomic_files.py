@@ -368,7 +368,7 @@ class ExchangeRecoveryAndAndroidCompatibilityTests(unittest.TestCase):
             source, destination = root / ".publish.part", root / "video.mp4"
             source.write_bytes(b"new")
             destination.write_bytes(b"old")
-            with patch.object(atomic_files, "fsync_directory", return_value=False):
+            with patch.object(atomic_files, "_fsync_directory_fd", return_value=False):
                 durable = atomic_files.durable_exchange(source, destination)
             self.assertFalse(durable)
             self.assertEqual(destination.read_bytes(), b"new")
@@ -748,14 +748,15 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 raise PermissionError(errno.EACCES, "simulated unlink denial", path)
 
             with patch.object(atomic_files.os, "unlink", side_effect=unlink_then_fail), patch.object(
-                atomic_files, "fsync_directory", return_value=True
+                atomic_files, "_fsync_directory_fd", return_value=True
             ) as sync:
                 with self.assertRaises(PermissionError):
                     atomic_files.recover_publish_temporary_files(
                         destination, min_age_seconds=0, now=now
                     )
             self.assertEqual(calls["count"], 2)
-            sync.assert_called_once_with(root)
+            sync.assert_called_once()
+            self.assertEqual(sync.call_args.args[1], root)
             self.assertEqual(sum(path.exists() for path in (first, second)), 1)
 
     def test_recovery_does_not_misclassify_unlink_would_block_as_busy_lease(self):
@@ -787,7 +788,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             with patch.object(
                 atomic_files.os, "unlink",
                 side_effect=PermissionError(errno.EACCES, "unlink denied"),
-            ), patch.object(atomic_files, "fsync_directory") as sync:
+            ), patch.object(atomic_files, "_fsync_directory_fd") as sync:
                 with self.assertRaises(PermissionError):
                     atomic_files.recover_publish_temporary_files(
                         destination, min_age_seconds=0, now=now
@@ -804,7 +805,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             candidate.write_bytes(b"orphan")
             now = candidate.stat().st_mtime + 3600
             with patch.object(
-                atomic_files, "fsync_directory",
+                atomic_files, "_fsync_directory_fd",
                 side_effect=OSError(errno.EIO, "simulated directory fsync I/O error"),
             ):
                 with self.assertRaises(OSError) as caught:
@@ -833,6 +834,49 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
                 errno.EIO,
             })
             self.assertFalse(candidate.exists())
+
+    def test_recovery_fsyncs_pinned_directory_after_parent_path_is_replaced(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "downloads"
+            root.mkdir()
+            displaced = Path(directory) / "downloads-displaced"
+            destination = root / "video.mp4"
+            candidate = self._candidate(root, destination)
+            candidate.write_bytes(b"orphan")
+            now = candidate.stat().st_mtime + 3600
+            real_unlink = os.unlink
+            real_fstat = os.fstat
+            observed = {}
+
+            def unlink_then_swap_parent(path, *args, **kwargs):
+                result = real_unlink(path, *args, **kwargs)
+                if kwargs.get("dir_fd") is not None and not displaced.exists():
+                    root.rename(displaced)
+                    root.mkdir()
+                return result
+
+            def record_directory_fsync(descriptor):
+                metadata = real_fstat(descriptor)
+                observed["identity"] = (metadata.st_dev, metadata.st_ino)
+
+            try:
+                original_stat = root.stat()
+                expected_identity = (original_stat.st_dev, original_stat.st_ino)
+                with patch.object(
+                    atomic_files.os, "unlink", side_effect=unlink_then_swap_parent
+                ), patch.object(
+                    atomic_files, "_fsync_fd", side_effect=record_directory_fsync
+                ):
+                    removed = atomic_files.recover_publish_temporary_files(
+                        destination, min_age_seconds=0, now=now
+                    )
+                self.assertEqual(removed, (candidate,))
+                self.assertEqual(observed.get("identity"), expected_identity)
+                self.assertFalse((displaced / candidate.name).exists())
+                self.assertTrue(root.exists())
+            finally:
+                shutil.rmtree(Path(directory), ignore_errors=True)
 
     def test_recovery_process_crash_after_unlink_releases_lease_and_is_idempotent(self):
         import subprocess
@@ -910,7 +954,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             now = max(old_candidate.stat().st_mtime, young_candidate.stat().st_mtime) + 3600
             old = now - 7200
             os.utime(old_candidate, (old, old))
-            with patch.object(atomic_files, "fsync_directory", wraps=atomic_files.fsync_directory) as sync:
+            with patch.object(atomic_files, "_fsync_directory_fd", wraps=atomic_files._fsync_directory_fd) as sync:
                 removed = atomic_files.recover_publish_temporary_files(
                     destination, min_age_seconds=1800, now=now
                 )
@@ -918,7 +962,8 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             self.assertFalse(old_candidate.exists())
             self.assertTrue(young_candidate.exists())
             self.assertTrue(unrelated.exists())
-            sync.assert_called_once_with(root)
+            sync.assert_called_once()
+            self.assertEqual(sync.call_args.args[1], root)
 
     def test_recovery_does_not_follow_or_delete_symlink_candidates(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1048,7 +1093,7 @@ class DestinationWriterLeaseAndRecoveryTests(unittest.TestCase):
             candidate.write_bytes(b"orphan")
             now = candidate.stat().st_mtime + 3600
             with patch.object(
-                atomic_files, "fsync_directory",
+                atomic_files, "_fsync_directory_fd",
                 side_effect=OSError(errno.EIO, "simulated cleanup fsync failure"),
             ):
                 with self.assertRaises(OSError):

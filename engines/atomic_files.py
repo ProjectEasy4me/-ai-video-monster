@@ -50,28 +50,29 @@ def fsync_file(path: str | os.PathLike[str]) -> None:
         os.close(descriptor)
 
 
+def _fsync_directory_fd(descriptor: int, path: str | os.PathLike[str]) -> bool:
+    """Fsync an already-open directory, preserving its inode across path swaps."""
+    try:
+        _fsync_fd(descriptor)
+    except OSError as exc:
+        if exc.errno in _UNSUPPORTED_DIRECTORY_FSYNC_ERRNOS:
+            logger.warning(
+                "Directory fsync unsupported for %s; directory-entry durability is degraded",
+                path,
+            )
+            return False
+        raise
+    return True
+
+
 def fsync_directory(path: str | os.PathLike[str]) -> bool:
     """Persist directory-entry changes; False means the filesystem rejects directory fsync."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     descriptor = os.open(path, flags)
     try:
-        try:
-            _fsync_fd(descriptor)
-        except OSError as exc:
-            # Android's vold and some FUSE/filesystem implementations report
-            # unsupported directory synchronization with EINVAL, EROFS,
-            # EOPNOTSUPP or ENOTSUP. The rename has already happened, so report
-            # degraded durability rather than misreporting publication failure.
-            if exc.errno in _UNSUPPORTED_DIRECTORY_FSYNC_ERRNOS:
-                logger.warning(
-                    "Directory fsync unsupported for %s; publication is atomic but not fully crash-durable",
-                    path,
-                )
-                return False
-            raise
+        return _fsync_directory_fd(descriptor, path)
     finally:
         os.close(descriptor)
-    return True
 
 
 def _renameat2_exchange(parent_fd: int, source_name: bytes, destination_name: bytes) -> None:
@@ -344,7 +345,7 @@ def recover_publish_temporary_files(
                             os.close(descriptor)
                 if removed:
                     try:
-                        if not fsync_directory(parent):
+                        if not _fsync_directory_fd(directory_fd, parent):
                             raise OSError(
                                 getattr(errno, "ENOTSUP", errno.EIO),
                                 "Directory fsync is unsupported after orphan cleanup",
