@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
-from engines.atomic_files import durable_replace
+from engines.atomic_files import durable_replace_with_lease
 from typing import Iterable
 
 MAX_ALIGNMENT_VIDEO_BYTES = 512 * 1024 * 1024
@@ -489,7 +489,7 @@ def write_word_vtt(words: Iterable[RecognizedWord], destination: str | Path) -> 
             handle.write("\n".join(rows))
             handle.flush()
             os.fsync(handle.fileno())
-        durable_replace(temporary_name, target)
+        durable_replace_with_lease(temporary_name, target)
         temporary_name = None
     finally:
         if temporary_name is not None:
