@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import stat
+import sys
 import time
 from pathlib import Path
 
@@ -61,6 +62,18 @@ def _fsync_fd(descriptor: int) -> None:
                 raise
 
 
+def _close_fd_preserving_exception(descriptor: int) -> None:
+    """Close once; do not replace an active operation exception with close(2)."""
+    active_error = sys.exc_info()[0] is not None
+    try:
+        os.close(descriptor)
+    except OSError:
+        if active_error:
+            logger.warning("Descriptor close failed while another error was active", exc_info=True)
+            return
+        raise
+
+
 def fsync_file(path: str | os.PathLike[str]) -> None:
     """Flush a regular file's data and metadata without following symlinks."""
     flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -70,7 +83,7 @@ def fsync_file(path: str | os.PathLike[str]) -> None:
             raise ValueError("Publication source must be a regular file")
         _fsync_fd(descriptor)
     finally:
-        os.close(descriptor)
+        _close_fd_preserving_exception(descriptor)
 
 
 def _fsync_directory_fd(descriptor: int, path: str | os.PathLike[str]) -> bool:
@@ -95,7 +108,7 @@ def fsync_directory(path: str | os.PathLike[str]) -> bool:
     try:
         return _fsync_directory_fd(descriptor, path)
     finally:
-        os.close(descriptor)
+        _close_fd_preserving_exception(descriptor)
 
 
 def _renameat2_exchange(parent_fd: int, source_name: bytes, destination_name: bytes) -> None:
@@ -300,7 +313,8 @@ def destination_writer_lease(
         if acquired and descriptor is not None:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
-            except OSError:
+            except OSError as exc:
+                cleanup_error = exc
                 logger.warning("Could not explicitly unlock writer lease %s", lock_path, exc_info=True)
         for fd in (descriptor, directory_fd):
             if fd is None:
@@ -399,7 +413,18 @@ def recover_publish_temporary_files(
                     break
                 finally:
                     if descriptor is not None:
-                        os.close(descriptor)
+                        try:
+                            os.close(descriptor)
+                        except OSError as close_error:
+                            if failure is None:
+                                failure = close_error
+                            logger.warning(
+                                "Could not close recovery candidate descriptor %s",
+                                candidate,
+                                exc_info=True,
+                            )
+                if failure is not None:
+                    break
             if removed:
                 try:
                     if not _fsync_directory_fd(directory_fd, parent):
