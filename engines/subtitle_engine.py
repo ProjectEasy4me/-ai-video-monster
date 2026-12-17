@@ -6,7 +6,7 @@ import stat
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from engines.atomic_files import durable_replace, destination_writer_leases, _fsync_fd
+from engines.atomic_files import durable_replace, destination_writer_leases, _fsync_directory_fd
 
 MAX_SRT_BYTES = 1 * 1024 * 1024
 MAX_CUES = 500
@@ -261,7 +261,7 @@ def _edit_subtitle_cue_locked(
         )
         if target.name != source.name:
             os.unlink(source.name, dir_fd=directory_fd)
-            _fsync_fd(directory_fd)
+            _fsync_directory_fd(directory_fd, target.parent)
     except BaseException:
         try:
             os.unlink(temporary_name, dir_fd=directory_fd)
