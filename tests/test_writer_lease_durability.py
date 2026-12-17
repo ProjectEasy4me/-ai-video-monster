@@ -462,29 +462,29 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
             replacement.chmod(0o600)
             repository_root = Path(__file__).resolve().parents[1]
             holder_script = (
-                "import signal, sys\\n"
-                "from pathlib import Path\\n"
-                "from engines.atomic_files import destination_writer_lease\\n"
-                "with destination_writer_lease(Path(sys.argv[1])):\\n"
-                "    print('HELD', flush=True)\\n"
-                "    while True: signal.pause()\\n"
+                "import signal, sys\n"
+                "from pathlib import Path\n"
+                "from engines.atomic_files import destination_writer_lease\n"
+                "with destination_writer_lease(Path(sys.argv[1])):\n"
+                "    print('HELD', flush=True)\n"
+                "    while True: signal.pause()\n"
             )
             waiter_script = (
-                "import errno, sys\\n"
-                "from pathlib import Path\\n"
-                "import engines.atomic_files as atomic_files\\n"
-                "real_flock = atomic_files.fcntl.flock\\n"
-                "def announce_wait(fd, operation):\\n"
-                "    if operation & atomic_files.fcntl.LOCK_EX and not operation & atomic_files.fcntl.LOCK_NB:\\n"
-                "        print('WAITING', flush=True)\\n"
-                "    return real_flock(fd, operation)\\n"
-                "atomic_files.fcntl.flock = announce_wait\\n"
-                "try:\\n"
-                "    with atomic_files.destination_writer_lease(Path(sys.argv[1])):\\n"
-                "        print('UNEXPECTED_LEASE', flush=True)\\n"
-                "except OSError as error:\\n"
-                "    if error.errno != getattr(errno, 'ESTALE', errno.EIO): raise\\n"
-                "    print('STALE_REJECTED', flush=True)\\n"
+                "import errno, sys\n"
+                "from pathlib import Path\n"
+                "import engines.atomic_files as atomic_files\n"
+                "real_flock = atomic_files.fcntl.flock\n"
+                "def announce_wait(fd, operation):\n"
+                "    if operation & atomic_files.fcntl.LOCK_EX and not operation & atomic_files.fcntl.LOCK_NB:\n"
+                "        print('WAITING', flush=True)\n"
+                "    return real_flock(fd, operation)\n"
+                "atomic_files.fcntl.flock = announce_wait\n"
+                "try:\n"
+                "    with atomic_files.destination_writer_lease(Path(sys.argv[1])):\n"
+                "        print('UNEXPECTED_LEASE', flush=True)\n"
+                "except OSError as error:\n"
+                "    if error.errno != getattr(errno, 'ESTALE', errno.EIO): raise\n"
+                "    print('STALE_REJECTED', flush=True)\n"
             )
             holder = subprocess.Popen(
                 [sys.executable, "-c", holder_script, str(destination)],
@@ -507,7 +507,7 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                     chunk = os.read(fd, 1)
                     if not chunk:
                         return line.decode(errors="replace").strip()
-                    if chunk == b"\\n":
+                    if chunk == b"\n":
                         return line.decode(errors="replace").strip()
                     line.extend(chunk)
 
