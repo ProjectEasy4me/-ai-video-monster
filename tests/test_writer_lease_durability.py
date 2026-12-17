@@ -217,5 +217,36 @@ class WriterLeaseDurabilityTests(unittest.TestCase):
                 pass
 
 
+    def test_lock_path_swap_during_flock_fails_closed(self):
+        if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("descriptor-relative no-follow directories unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "render.mp4"
+            lock_path = Path(directory) / ".render.mp4.avm-writer.lock"
+            replacement = Path(directory) / "replacement.lock"
+            replacement.write_bytes(b"replacement-lock")
+            replacement.chmod(0o600)
+            real_flock = atomic_files.fcntl.flock
+            swapped = {"done": False}
+
+            def swap_lock_path_after_acquire(fd, operation):
+                result = real_flock(fd, operation)
+                if operation & atomic_files.fcntl.LOCK_EX and not swapped["done"]:
+                    os.replace(replacement, lock_path)
+                    swapped["done"] = True
+                return result
+
+            with patch.object(
+                atomic_files.fcntl, "flock", side_effect=swap_lock_path_after_acquire
+            ):
+                with self.assertRaises(OSError) as caught:
+                    with atomic_files.destination_writer_lease(destination):
+                        self.fail("a replaced lock pathname must never yield a lease")
+
+            self.assertEqual(caught.exception.errno, getattr(errno, "ESTALE", errno.EIO))
+            self.assertTrue(swapped["done"])
+            self.assertEqual(lock_path.read_bytes(), b"replacement-lock")
+
+
 if __name__ == "__main__":
     unittest.main()
