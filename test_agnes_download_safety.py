@@ -183,6 +183,29 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
             self.assertEqual(list(parent.iterdir()), [])
             self.assertFalse(any(item.name.endswith(".part") for item in displaced.iterdir()))
 
+    def test_temp_name_collision_does_not_unlink_preexisting_file(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            temporary = Path(directory) / f".{destination.name}.{'a' * 32}.part"
+            temporary.write_bytes(b"belongs-to-another-operation")
+            response = FakeResponse([b"new-video"], headers={"Content-Length": "8"})
+
+            with patch.object(
+                agnes_engine.uuid, "uuid4", return_value=SimpleNamespace(hex="a" * 32)
+            ), patch.object(agnes_engine, "_safe_urlopen", return_value=response):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+
+            self.assertTrue(response.closed)
+            self.assertFalse(destination.exists())
+            self.assertEqual(
+                temporary.read_bytes(), b"belongs-to-another-operation"
+            )
+
     def test_permanent_api_error_is_not_retryable(self):
         error = HTTPError(
             "https://api.example/v1/videos", 401, "unauthorized", None, None
