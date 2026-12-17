@@ -2072,6 +2072,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
                     )
 
                 self.assertTrue(response.closed)
+                self.assertEqual(sync_calls["count"], 3)
                 self.assertEqual(destination.read_bytes(), b"replacement-video")
                 self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
 
@@ -2104,6 +2105,7 @@ class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
                     )
 
                 self.assertTrue(response.closed)
+                self.assertEqual(sync_calls["count"], 3)
                 self.assertEqual(destination.read_bytes(), b"complete-video")
                 self.assertEqual(list(Path(directory).glob(".video.mp4.*.part")), [])
                 with atomic_files.destination_writer_lease(destination, blocking=False):
