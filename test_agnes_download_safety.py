@@ -239,6 +239,7 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         class FakeTLSContext:
             def __init__(self):
                 self.server_hostname = None
+                self.check_hostname = True
 
             def wrap_socket(self, raw_socket, server_hostname):
                 self.server_hostname = server_hostname
