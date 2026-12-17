@@ -590,65 +590,101 @@ def capture_destination_identity(path: str | os.PathLike[str]) -> tuple[int, int
     )
 
 
+
+def _renameat_replace(parent_fd: int, source_name: bytes, destination_name: bytes) -> None:
+    """Atomically replace one directory entry relative to a pinned directory FD."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    renameat = getattr(libc, "renameat", None)
+    if renameat is None:
+        raise OSError(errno.ENOSYS, "descriptor-relative renameat is unavailable")
+    renameat.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p)
+    renameat.restype = ctypes.c_int
+    while True:
+        result = renameat(parent_fd, source_name, parent_fd, destination_name)
+        if result == 0:
+            return
+        error = ctypes.get_errno()
+        if error == errno.EINTR:
+            continue
+        raise OSError(error, os.strerror(error), os.fsdecode(destination_name))
+
+
+def _entry_identity_at(directory_fd: int, name: bytes):
+    try:
+        metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Publication destination must be a regular file")
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        getattr(metadata, "st_ctime_ns", int(metadata.st_ctime * 1_000_000_000)),
+        metadata.st_size,
+    )
+
 def durable_replace(
     source: str | os.PathLike[str],
     destination: str | os.PathLike[str],
     *,
     expected_destination_identity: tuple[int, int, int, int] | None = None,
 ) -> bool:
-    """Atomically publish synced bytes; False means directory durability is unconfirmed.
+    """Publish using renameat relative to one pinned parent-directory FD.
 
-    When an expected destination identity is supplied, refuse to replace a
-    missing, symlinked, non-regular, or different inode. This catches changes
-    during a long download. It cannot eliminate the final lstat/os.replace
-    race: Python exposes no portable inode-conditional rename operation.
-
-    Once os.replace succeeds, the destination is already published and the
-    source no longer exists. A subsequent directory-fsync I/O error cannot
-    roll that publication back. Report degraded crash durability instead of
-    raising a false publication failure that would trigger an unsafe retry.
+    The directory descriptor anchors source lookup, destination checks, rename,
+    and directory fsync to the same directory inode even if its pathname is
+    concurrently exchanged. Requires libc renameat; unsupported platforms fail
+    closed. This is not an inode-conditional CAS against non-cooperating writers.
     """
     source_path, destination_path = Path(source), Path(destination)
-    if source_path.parent.resolve() != destination_path.parent.resolve():
+    source_parent = source_path.parent.resolve()
+    destination_parent = destination_path.parent.resolve()
+    if source_parent != destination_parent:
         raise ValueError("Durable replacement requires a same-directory temporary file")
-    fsync_file(source_path)
-    if expected_destination_identity is not None:
-        try:
-            current_metadata = os.lstat(destination_path)
-        except FileNotFoundError as exc:
-            raise FileExistsError(
-                errno.ENOENT, "Publication destination disappeared during download",
-                str(destination_path),
-            ) from exc
-        current_identity = (
-            current_metadata.st_dev,
-            current_metadata.st_ino,
-            getattr(
-                current_metadata,
-                "st_ctime_ns",
-                int(current_metadata.st_ctime * 1_000_000_000),
-            ),
-            current_metadata.st_size,
-        )
-        if (
-            not stat.S_ISREG(current_metadata.st_mode)
-            or current_identity != expected_destination_identity
-        ):
-            raise FileExistsError(
-                errno.EEXIST, "Publication destination changed during download",
-                str(destination_path),
-            )
-    os.replace(source_path, destination_path)
+    _require_writer_lease_capabilities()
+    parent_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory_fd = os.open(source_parent, parent_flags)
+    published = False
     try:
-        return fsync_directory(destination_path.parent)
+        source_name = os.fsencode(source_path.name)
+        destination_name = os.fsencode(destination_path.name)
+        source_flags = os.O_RDONLY | os.O_NOFOLLOW
+        source_fd = os.open(source_name, source_flags, dir_fd=directory_fd)
+        try:
+            if not stat.S_ISREG(os.fstat(source_fd).st_mode):
+                raise ValueError("Publication source must be a regular file")
+            _fsync_fd(source_fd)
+        finally:
+            _close_fd_preserving_exception(source_fd)
+
+        if expected_destination_identity is not None:
+            current_identity = _entry_identity_at(directory_fd, destination_name)
+            if current_identity is None:
+                raise FileExistsError(
+                    errno.ENOENT, "Publication destination disappeared during download",
+                    str(destination_path),
+                )
+            if current_identity != expected_destination_identity:
+                raise FileExistsError(
+                    errno.EEXIST, "Publication destination changed during download",
+                    str(destination_path),
+                )
+
+        _renameat_replace(directory_fd, source_name, destination_name)
+        published = True
+        return _fsync_directory_fd(directory_fd, destination_path)
     except OSError:
-        logger.warning(
-            "Datei wurde atomar veröffentlicht, aber Verzeichnis-fsync schlug fehl; "
-            "Crash-Dauerhaftigkeit ist nicht bestätigt: %s",
-            destination_path,
-            exc_info=True,
-        )
-        return False
+        if published:
+            logger.warning(
+                "File was published by descriptor-relative renameat, but directory "
+                "fsync failed; crash durability is unconfirmed: %s",
+                destination_path,
+                exc_info=True,
+            )
+            return False
+        raise
+    finally:
+        _close_fd_preserving_exception(directory_fd)
 
 
 def durable_replace_with_lease(
