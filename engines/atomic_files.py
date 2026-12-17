@@ -366,6 +366,20 @@ def recover_publish_temporary_files(
             lease_acquired = True
             parent = destination_path.parent.resolve()
             _require_writer_lease_capabilities(recovery=True)
+            # If publication completed via linkat/link(2) but the process died
+            # before unlinking the .part name, both entries reference the same
+            # inode. Such a published alias is safe to remove immediately,
+            # without waiting for the ordinary orphan grace period.
+            try:
+                published = os.stat(
+                    destination_path.name,
+                    dir_fd=directory_fd,
+                    follow_symlinks=False,
+                )
+            except FileNotFoundError:
+                published = None
+            if published is not None and not stat.S_ISREG(published.st_mode):
+                published = None
             prefix = f".{destination_path.name}."
             for name in os.listdir(directory_fd):
                 if not name.startswith(prefix) or not name.endswith(".part"):
@@ -390,7 +404,12 @@ def recover_publish_temporary_files(
                             opened.st_size,
                         )
                         age = current_time - opened.st_mtime
-                        if age >= grace_period:
+                        published_alias = (
+                            published is not None
+                            and (opened.st_dev, opened.st_ino)
+                            == (published.st_dev, published.st_ino)
+                        )
+                        if age >= grace_period or published_alias:
                             current = os.stat(
                                 name, dir_fd=directory_fd, follow_symlinks=False
                             )
@@ -401,6 +420,22 @@ def recover_publish_temporary_files(
                                 current.st_size,
                             )
                             if stat.S_ISREG(current.st_mode) and current_identity == identity:
+                                if published_alias and age < grace_period:
+                                    # Recheck the destination inode immediately
+                                    # before unlinking the young alias. A changed
+                                    # target must not cause the last valid copy
+                                    # to be discarded.
+                                    current_published = os.stat(
+                                        destination_path.name,
+                                        dir_fd=directory_fd,
+                                        follow_symlinks=False,
+                                    )
+                                    if (
+                                        not stat.S_ISREG(current_published.st_mode)
+                                        or (current_published.st_dev, current_published.st_ino)
+                                        != (opened.st_dev, opened.st_ino)
+                                    ):
+                                        continue
                                 os.unlink(name, dir_fd=directory_fd)
                                 removed.append(candidate)
                 except FileNotFoundError:
