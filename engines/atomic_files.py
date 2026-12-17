@@ -223,6 +223,76 @@ def inspect_exchange_state(
 
 
 
+
+def _assert_pinned_directory_path(path: str | os.PathLike[str], directory_fd: int) -> None:
+    """Fail if a directory pathname no longer names the directory held by fd."""
+    pinned = os.fstat(directory_fd)
+    current = os.stat(path, follow_symlinks=True)
+    if not stat.S_ISDIR(current.st_mode) or (
+        current.st_dev, current.st_ino
+    ) != (pinned.st_dev, pinned.st_ino):
+        raise OSError(
+            getattr(errno, "ESTALE", errno.EIO),
+            "Parent directory pathname no longer names the pinned directory",
+            os.fspath(path),
+        )
+
+
+def linkat_without_overwrite(
+    directory_fd: int, source_name: str | bytes, destination_name: str | bytes
+) -> None:
+    """Create a no-overwrite hardlink relative to one pinned directory FD.
+
+    If hard links are rejected by the filesystem, use renameat2 with
+    RENAME_NOREPLACE on the same descriptor. Missing native support fails closed.
+    """
+    source = os.fsencode(source_name)
+    destination = os.fsencode(destination_name)
+    for name in (source, destination):
+        if not name or name in (b".", b"..") or b"/" in name or b"\\x00" in name:
+            raise ValueError("Descriptor-relative publication requires plain file names")
+    fallback_errors = {errno.EPERM, errno.EACCES, errno.ENOSYS}
+    fallback_errors.update(
+        value for value in (getattr(errno, "EOPNOTSUPP", None), getattr(errno, "ENOTSUP", None))
+        if value is not None
+    )
+    libc = ctypes.CDLL(None, use_errno=True)
+    linkat = getattr(libc, "linkat", None)
+    if linkat is not None:
+        linkat.argtypes = (
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int
+        )
+        linkat.restype = ctypes.c_int
+        while True:
+            result = linkat(directory_fd, source, directory_fd, destination, 0)
+            if result == 0:
+                return
+            error_number = ctypes.get_errno()
+            if error_number == errno.EINTR:
+                continue
+            if error_number not in fallback_errors:
+                raise OSError(error_number, os.strerror(error_number), os.fsdecode(destination))
+            break
+    else:
+        error_number = errno.ENOSYS
+
+    renameat2 = getattr(libc, "renameat2", None)
+    if renameat2 is None:
+        raise OSError(error_number, os.strerror(error_number), os.fsdecode(destination))
+    renameat2.argtypes = (
+        ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint
+    )
+    renameat2.restype = ctypes.c_int
+    while True:
+        result = renameat2(directory_fd, source, directory_fd, destination, 1)
+        if result == 0:
+            return
+        rename_error = ctypes.get_errno()
+        if rename_error == errno.EINTR:
+            continue
+        raise OSError(rename_error, os.strerror(rename_error), os.fsdecode(destination))
+
+
 def _writer_lease_path(destination: str | os.PathLike[str]) -> Path:
     destination_path = Path(destination)
     parent = destination_path.parent.resolve()
@@ -301,6 +371,7 @@ def destination_writer_lease(
                 "Writer lease path changed while acquiring the lock",
                 str(lock_path),
             )
+        _assert_pinned_directory_path(parent, directory_fd)
         yield directory_fd
     finally:
         # Cleanup must not mask the operation's primary exception. In
