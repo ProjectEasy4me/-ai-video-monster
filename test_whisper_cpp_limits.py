@@ -75,8 +75,6 @@ class WhisperCppResourceLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(child.reaped)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class WhisperReaderFailurePrecedenceTests(unittest.IsolatedAsyncioTestCase):
@@ -98,3 +96,7 @@ class WhisperReaderFailurePrecedenceTests(unittest.IsolatedAsyncioTestCase):
                 deadline=asyncio.get_running_loop().time()+5, stage="output-cap")
         self.assertTrue(child.killed)
         self.assertTrue(child.reaped)
+
+
+if __name__ == "__main__":
+    unittest.main()

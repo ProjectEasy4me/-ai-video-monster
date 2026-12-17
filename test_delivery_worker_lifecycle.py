@@ -452,8 +452,6 @@ class DeliveryWorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(worker.running)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DeliveryHeartbeatLongUploadLeaseTests(unittest.IsolatedAsyncioTestCase):
@@ -837,3 +835,7 @@ class BoundedSubprocessOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stderr, b"e" * 64)
         self.assertTrue(out_overflow)
         self.assertTrue(err_overflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
