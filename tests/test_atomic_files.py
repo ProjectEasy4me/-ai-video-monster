@@ -16,24 +16,24 @@ class DurablePublicationTests(unittest.TestCase):
             source.write_bytes(b"complete")
             destination.write_bytes(b"old")
             events = []
-            real_fsync, real_replace = os.fsync, os.replace
+            real_fsync, real_rename = os.fsync, atomic_files._renameat_replace
 
             def recording_fsync(fd):
                 events.append("fsync")
                 return real_fsync(fd)
 
-            def recording_replace(src, dst):
-                events.append("replace")
-                return real_replace(src, dst)
+            def recording_rename(directory_fd, source_name, destination_name):
+                events.append("renameat")
+                return real_rename(directory_fd, source_name, destination_name)
 
             with patch("engines.atomic_files.os.fsync", side_effect=recording_fsync), patch(
-                "engines.atomic_files.os.replace", side_effect=recording_replace
+                "engines.atomic_files._renameat_replace", side_effect=recording_rename
             ):
                 atomic_files.durable_replace(source, destination)
 
             self.assertEqual(destination.read_bytes(), b"complete")
             self.assertFalse(source.exists())
-            self.assertEqual(events, ["fsync", "replace", "fsync"])
+            self.assertEqual(events, ["fsync", "renameat", "fsync"])
 
     def test_durable_replace_with_lease_uses_shared_destination_lock(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1414,7 +1414,7 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             replacement.write_bytes(b"racer")
             os.replace(replacement, destination)
 
-            with patch("engines.atomic_files.os.replace") as publish:
+            with patch("engines.atomic_files._renameat_replace") as publish:
                 with self.assertRaises(FileExistsError):
                     atomic_files.durable_replace(
                         source,
@@ -1434,7 +1434,7 @@ class PostReplaceDurabilityFailureTests(unittest.TestCase):
             source.write_bytes(b"new")
             destination.write_bytes(b"previous")
             with patch(
-                "engines.atomic_files.os.replace",
+                "engines.atomic_files._renameat_replace",
                 side_effect=OSError("simulated rename failure"),
             ):
                 with self.assertRaisesRegex(OSError, "rename failure"):
