@@ -294,7 +294,7 @@ async def receive_audio(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except ValueError as exc:
         await message.reply_text(
             f"❌ {exc}\nBeispiele: music start=0 gain=-6 fadein=0.5 fadeout=0.5 · "
-            "voice start=2.5 gain=-2 · sfx start=4.2 gain=-8"
+            "voice start=2.5 gain=-2 · sfx start=4.2 gain=-8 · music loop=true"
         )
         return
 
@@ -329,7 +329,8 @@ async def receive_audio(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"✅ Audio-Layer {len(layers)}/{MAX_STAGED_AUDIO_LAYERS} gespeichert: "
             f"{layer['role']} · Start {layer['start_seconds']:.2f}s · "
             f"Gain {layer['gain_db']:+.1f} dB · "
-            f"{'Ducking aktiv' if layer['ducking'] else 'ohne Ducking'}. "
+            f"{'Ducking aktiv' if layer['ducking'] else 'ohne Ducking'} · "
+            f"{'Wiederholung aktiv' if layer['loop'] else 'einmalig'}. "
             "Mit /analyze wird die Spur in den TikTok-Mix übernommen."
         )
     except asyncio.CancelledError:
