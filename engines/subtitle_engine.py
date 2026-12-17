@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import os
+import errno
 import stat
 import uuid
 from dataclasses import dataclass
@@ -265,18 +266,22 @@ def _edit_subtitle_cue_locked(
             logging.getLogger(__name__).warning(
                 "SRT was published, but directory fsync did not confirm crash durability"
             )
+        path_detached = False
         try:
             _assert_pinned_directory_path(source.parent, directory_fd)
         except OSError:
-            # SRT publication has already committed to the pinned directory.
-            # Continue source cleanup there and avoid reporting a false failure.
+            # SRT publication has already committed to the pinned directory,
+            # but the requested pathname now resolves elsewhere. Preserve the
+            # original VTT and report the detached result instead of returning
+            # a path that does not identify the published SRT.
+            path_detached = True
             import logging
             logging.getLogger(__name__).warning(
                 "SRT was published, but its parent pathname no longer resolves "
-                "to the pinned directory",
+                "to the pinned directory; source VTT is preserved",
                 exc_info=True,
             )
-        if target.name != source.name:
+        if target.name != source.name and not path_detached:
             try:
                 os.unlink(source.name, dir_fd=directory_fd)
             except FileNotFoundError:
@@ -304,6 +309,12 @@ def _edit_subtitle_cue_locked(
                         "SRT was published and VTT removed, but directory fsync failed",
                         exc_info=True,
                     )
+        if path_detached:
+            raise OSError(
+                getattr(errno, "ESTALE", errno.EIO),
+                "Subtitle parent pathname changed after SRT publication",
+                os.fspath(source.parent),
+            )
     except BaseException:
         try:
             os.unlink(temporary_name, dir_fd=directory_fd)
