@@ -483,6 +483,80 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         for connection in connections:
             connection.close()
 
+    def test_pinned_connection_supports_validated_ipv6_socket_addresses(self):
+        class FakeSocket:
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                self.connected_to = address
+
+            def close(self):
+                self.closed = True
+
+        raw_socket = FakeSocket()
+        context = type("TLSContext", (), {
+            "check_hostname": True,
+            "wrap_socket": lambda self, sock, server_hostname: ("tls", sock, server_hostname),
+        })()
+        sockaddr = ("2606:4700:4700::1111", 443, 0, 0)
+        pin = ((
+            agnes_engine.socket.AF_INET6,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            sockaddr,
+        ),)
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pin, timeout=3, context=context
+        )
+        with patch.object(agnes_engine.socket, "socket", return_value=raw_socket) as create:
+            connection.connect()
+        create.assert_called_once_with(
+            agnes_engine.socket.AF_INET6,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+        )
+        self.assertEqual(raw_socket.connected_to, sockaddr)
+        self.assertEqual(connection.sock[2], "cdn.example")
+
+    def test_socket_close_error_does_not_hide_connect_failure_or_block_fallback(self):
+        class FakeSocket:
+            def __init__(self, fail, close_fails=False):
+                self.fail = fail
+                self.close_fails = close_fails
+                self.closed = False
+
+            def settimeout(self, value):
+                self.timeout = value
+
+            def connect(self, address):
+                if self.fail:
+                    raise OSError("connect failed")
+
+            def close(self):
+                self.closed = True
+                if self.close_fails:
+                    raise OSError("close failed")
+
+        first = FakeSocket(True, close_fails=True)
+        second = FakeSocket(False)
+        sockets = iter((first, second))
+        context = type("TLSContext", (), {
+            "check_hostname": True,
+            "wrap_socket": lambda self, sock, server_hostname: ("tls", sock),
+        })()
+        pins = (
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, ("8.8.8.8", 443)),
+            (agnes_engine.socket.AF_INET, agnes_engine.socket.SOCK_STREAM, 6, ("1.1.1.1", 443)),
+        )
+        connection = agnes_engine._PinnedHTTPSConnection(
+            "cdn.example", 443, pins, timeout=3, context=context
+        )
+        with patch.object(agnes_engine.socket, "socket", side_effect=lambda *args: next(sockets)):
+            connection.connect()
+        self.assertTrue(first.closed)
+        self.assertIsNotNone(connection.sock)
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
