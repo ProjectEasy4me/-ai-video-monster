@@ -725,6 +725,9 @@ def durable_replace_with_lease(
     destination_path = parent / raw_destination.name
     if source_path.parent.resolve() != parent:
         raise ValueError("Leased durable replacement requires a same-directory temporary file")
+    # Canonicalize both names before passing the pinned directory descriptor;
+    # symlink aliases to the same parent must not fail the lexical FD check.
+    source_path = parent / source_path.name
     with destination_writer_lease(destination_path, blocking=blocking) as directory_fd:
         return durable_replace(
             source_path,
