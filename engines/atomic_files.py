@@ -759,7 +759,14 @@ def durable_replace(
 
         _renameat_replace(directory_fd, source_name, destination_name)
         published = True
-        return _fsync_directory_fd(directory_fd, destination_path)
+        durable = _fsync_directory_fd(directory_fd, destination_path)
+        if not durable:
+            logger.warning(
+                "File was published by descriptor-relative renameat, but directory "
+                "fsync is unsupported; crash durability is unconfirmed: %s",
+                destination_path,
+            )
+        return durable
     except OSError:
         if published:
             logger.warning(
