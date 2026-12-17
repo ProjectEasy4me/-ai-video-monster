@@ -8,7 +8,7 @@ from urllib.request import Request
 
 from engines.errors import PermanentJobError
 
-from engines import agnes_engine
+from engines import agnes_engine, atomic_files
 
 
 class FakeResponse:
@@ -1343,6 +1343,52 @@ class AgnesDownloadRaceAndLimitTests(unittest.TestCase):
                 [path.name for path in Path(directory).iterdir()],
                 ["video.mp4"],
             )
+
+
+
+class AgnesAtomicPublishDurabilityTests(unittest.TestCase):
+    def test_file_fsync_failure_prevents_atomic_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-video")
+            destination.write_bytes(b"old-video")
+            with patch.object(
+                atomic_files, "_fsync_fd", side_effect=OSError("disk flush failed")
+            ), patch.object(atomic_files.os, "replace") as replace:
+                with self.assertRaisesRegex(OSError, "disk flush failed"):
+                    atomic_files.durable_replace(source, destination)
+            replace.assert_not_called()
+            self.assertEqual(source.read_bytes(), b"new-video")
+            self.assertEqual(destination.read_bytes(), b"old-video")
+
+    def test_directory_fsync_io_failure_reports_degraded_durability_after_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-video")
+            with patch.object(
+                atomic_files, "fsync_directory",
+                side_effect=OSError("directory device I/O error"),
+            ):
+                durable = atomic_files.durable_replace(source, destination)
+            self.assertFalse(durable)
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"new-video")
+
+    def test_unsupported_directory_fsync_is_reported_without_undoing_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / ".video.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-video")
+            with patch.object(atomic_files, "fsync_directory", return_value=False):
+                durable = atomic_files.durable_replace(source, destination)
+            self.assertFalse(durable)
+            self.assertFalse(source.exists())
+            self.assertEqual(destination.read_bytes(), b"new-video")
 
 
 if __name__ == "__main__":
