@@ -6,6 +6,7 @@ import errno
 import json
 import ipaddress
 import math
+import stat
 import logging
 import os
 import time
@@ -20,7 +21,7 @@ import http.client
 
 from engines.errors import PermanentJobError
 import engines.atomic_files as atomic_files
-from engines.atomic_files import durable_replace, fsync_file, fsync_directory
+from engines.atomic_files import durable_replace
 
 logger = logging.getLogger(__name__)
 
@@ -444,13 +445,26 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
         headers={"User-Agent": "AI-VIDEO-MONSTER/1.0"},
     )
 
-    # Snapshot the existing regular file without following symlinks. The
-    # identity is rechecked immediately before replacement after the download.
-    destination_identity = atomic_files.capture_destination_identity(destination)
-    destination_existed = destination_identity is not None
-    temporary = destination.with_name(
-        f".{destination.name}.{uuid.uuid4().hex}.part"
+    if directory_fd is None:
+        raise OSError(errno.ENOTSUP, "Agnes download requires a pinned writer-lease directory")
+    atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
+
+    # Snapshot the destination relative to the pinned directory. No pathname
+    # lookup is allowed to redirect this transaction after lease acquisition.
+    try:
+        existing = os.stat(destination.name, dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        existing = None
+    if existing is not None and not stat.S_ISREG(existing.st_mode):
+        raise ValueError("Existing Agnes destination must be a regular file")
+    destination_identity = None if existing is None else (
+        existing.st_dev,
+        existing.st_ino,
+        getattr(existing, "st_ctime_ns", int(existing.st_ctime * 1_000_000_000)),
+        existing.st_size,
     )
+    destination_existed = existing is not None
+    temporary_name = f".{destination.name}.{uuid.uuid4().hex}.part"
 
     try:
         with _safe_urlopen(request, timeout=600) as response:
@@ -549,7 +563,14 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                     raise ValueError("Generiertes Video überschreitet 512 MB.")
 
             total = 0
-            with temporary.open("xb") as output:
+            temporary_fd = os.open(
+                temporary_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                | getattr(os, "O_CLOEXEC", 0),
+                0o600,
+                dir_fd=directory_fd,
+            )
+            with os.fdopen(temporary_fd, "wb") as output:
                 while True:
                     chunk = response.read(1024 * 1024)
                     if not chunk:
@@ -558,46 +579,49 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                     if total > MAX_GENERATED_VIDEO_BYTES:
                         raise ValueError("Generiertes Video überschreitet 512 MB.")
                     output.write(chunk)
+                output.flush()
+                atomic_files._fsync_fd(output.fileno())
 
-        if not temporary.is_file() or temporary.stat().st_size == 0:
+        temporary_stat = os.stat(
+            temporary_name, dir_fd=directory_fd, follow_symlinks=False
+        )
+        if not stat.S_ISREG(temporary_stat.st_mode) or temporary_stat.st_size == 0:
             raise RuntimeError("Agnes lieferte eine leere Videodatei.")
 
-        actual_size = temporary.stat().st_size
+        actual_size = temporary_stat.st_size
         if declared_size is not None and actual_size != declared_bytes:
             raise RuntimeError(
                 "Der Video-Download ist unvollständig: Content-Length stimmt nicht."
             )
 
+        # If the directory path was exchanged while the network request was
+        # active, do not publish into a detached directory and then return a
+        # pathname that now resolves elsewhere.
+        atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
         if destination_existed:
-            # Flush file contents before replacement and the parent directory after it.
             durable_replace(
-                temporary,
-                destination,
+                Path(temporary_name),
+                Path(destination.name),
                 expected_destination_identity=destination_identity,
                 directory_fd=directory_fd,
             )
         else:
-            # Preserve no-overwrite publication while persisting the new directory entry.
-            fsync_file(temporary)
-            _link_without_overwrite(temporary, destination)
+            atomic_files.linkat_without_overwrite(
+                directory_fd, temporary_name, destination.name
+            )
             try:
-                temporary.unlink(missing_ok=True)
+                os.unlink(temporary_name, dir_fd=directory_fd)
             except OSError:
-                # The destination is already atomically visible and complete.
-                # A stale .part hardlink is recoverable; do not report the
-                # completed download as failed merely because its alias remains.
+                # Destination is already visible. Keep any hardlink alias for
+                # descriptor-relative orphan recovery; do not retry publication.
                 logger.warning(
                     "Agnes-Video wurde veröffentlicht, aber die temporäre "
                     "Dateiverknüpfung konnte nicht entfernt werden: %s",
-                    temporary,
+                    temporary_name,
                     exc_info=True,
                 )
-                _remove_temporary_file(temporary)
-            # Publication is already visible after link/rename. A later
-            # directory-fsync I/O error cannot safely be reported as a failed
-            # download: callers might retry even though the destination exists.
             try:
-                if not fsync_directory(destination.parent):
+                if not atomic_files._fsync_directory_fd(directory_fd, destination.parent):
                     logger.warning(
                         "Agnes-Video wurde veröffentlicht, aber Directory-fsync "
                         "wird vom Dateisystem nicht unterstützt: %s",
@@ -610,9 +634,13 @@ def _download_with_lease(url: str, destination: Path, *, directory_fd: int | Non
                     destination,
                     exc_info=True,
                 )
+        atomic_files._assert_pinned_directory_path(destination.parent, directory_fd)
 
     except BaseException:
-        _remove_temporary_file(temporary)
+        try:
+            os.unlink(temporary_name, dir_fd=directory_fd)
+        except OSError:
+            pass
         raise
 
 
