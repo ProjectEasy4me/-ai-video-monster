@@ -557,6 +557,30 @@ class AgnesDownloadSafetyTests(unittest.TestCase):
         self.assertTrue(first.closed)
         self.assertIsNotNone(connection.sock)
 
+    def test_dns_resolution_rejects_address_family_mismatch(self):
+        records = [(
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_STREAM,
+            6,
+            "",
+            ("2606:4700:4700::1111", 443, 0, 0),
+        )]
+        with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records):
+            with self.assertRaisesRegex(ValueError, "ungültige IP-Adresse"):
+                agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+
+    def test_dns_resolution_rejects_non_tcp_socket_records(self):
+        records = [(
+            agnes_engine.socket.AF_INET,
+            agnes_engine.socket.SOCK_DGRAM,
+            17,
+            "",
+            ("8.8.8.8", 443),
+        )]
+        with patch.object(agnes_engine.socket, "getaddrinfo", return_value=records):
+            with self.assertRaisesRegex(ValueError, "ungültige IP-Adresse"):
+                agnes_engine._resolve_public_https_addresses("cdn.example", 443)
+
     def test_api_request_rejects_private_target_before_network_access(self):
         with patch.object(agnes_engine, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "nicht öffentliche IP"):
