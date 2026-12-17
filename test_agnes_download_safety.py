@@ -1179,5 +1179,82 @@ class AgnesAtomicLinkFallbackTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).glob("*.part")), [])
 
 
+
+class AgnesNetworkBoundaryRegressionTests(unittest.TestCase):
+    def test_dns_temporary_failure_stops_before_socket_connection(self):
+        handler = agnes_engine._PinnedHTTPSHandler()
+        request = Request("https://cdn.example/video.mp4")
+        dns_error = agnes_engine.socket.gaierror(
+            getattr(agnes_engine.socket, "EAI_AGAIN", -3),
+            "temporary DNS failure",
+        )
+        with patch.object(
+            agnes_engine.socket, "getaddrinfo", side_effect=dns_error
+        ), patch.object(handler, "do_open") as open_connection:
+            with self.assertRaises(agnes_engine.socket.gaierror):
+                handler.https_open(request)
+        open_connection.assert_not_called()
+
+    def test_redirect_handler_rejects_https_to_http_downgrade(self):
+        handler = agnes_engine._SafeRedirectHandler()
+        request = Request("https://cdn.example/start")
+        with self.assertRaisesRegex(ValueError, "sichere öffentliche HTTPS-Adresse"):
+            handler.redirect_request(
+                request, None, 302, "Found", {},
+                "http://cdn.example/video.mp4",
+            )
+
+    def test_interrupted_stream_preserves_previous_video_and_removes_partial_file(self):
+        class InterruptedResponse(FakeResponse):
+            def __init__(self):
+                super().__init__([b"first-chunk"])
+                self.read_count = 0
+
+            def read(self, size=-1):
+                self.read_count += 1
+                if self.read_count == 1:
+                    return super().read(size)
+                raise ConnectionResetError("connection reset during body")
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            destination.write_bytes(b"previous-complete-video")
+            response = InterruptedResponse()
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaises(ConnectionResetError):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(
+                destination.read_bytes(), b"previous-complete-video"
+            )
+            self.assertEqual(
+                [path.name for path in Path(directory).iterdir()],
+                ["video.mp4"],
+            )
+
+    def test_rejects_downgraded_final_response_url_before_reading_body(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "video.mp4"
+            response = FakeResponse(
+                [b"must-not-be-read"],
+                final_url="http://cdn.example/video.mp4",
+            )
+            with patch.object(
+                agnes_engine, "_safe_urlopen", return_value=response
+            ):
+                with self.assertRaisesRegex(ValueError, "sichere öffentliche HTTPS-Adresse"):
+                    agnes_engine._download(
+                        "https://cdn.example/video.mp4", destination
+                    )
+            self.assertTrue(response.closed)
+            self.assertEqual(response.chunks, [b"must-not-be-read"])
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()
