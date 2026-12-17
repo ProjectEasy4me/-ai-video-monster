@@ -436,7 +436,7 @@ def _validate_public_https_url(url: str, description: str) -> None:
         raise ValueError(f"Agnes lieferte eine nicht öffentliche IP-Adresse ({description}).")
 
 
-def _download_with_lease(url: str, destination: Path):
+def _download_with_lease(url: str, destination: Path, *, directory_fd: int | None = None):
     _validate_public_https_url(url, "Video-URL")
 
     request = Request(
@@ -574,6 +574,7 @@ def _download_with_lease(url: str, destination: Path):
                 temporary,
                 destination,
                 expected_destination_identity=destination_identity,
+                directory_fd=directory_fd,
             )
         else:
             # Preserve no-overwrite publication while persisting the new directory entry.
@@ -623,8 +624,8 @@ def _download(url: str, destination: Path):
     # takes the same cooperative lease as writers, then releases it before this
     # download acquires the lease for its entire lifetime.
     atomic_files.recover_publish_temporary_files(destination)
-    with atomic_files.destination_writer_lease(destination):
-        return _download_with_lease(url, destination)
+    with atomic_files.destination_writer_lease(destination) as directory_fd:
+        return _download_with_lease(url, destination, directory_fd=directory_fd)
 
 
 async def generate_video(
