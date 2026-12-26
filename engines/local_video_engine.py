@@ -36,8 +36,8 @@ def _res(aspect, size):
     return short, int(short*16/9)
 
 def _scene_count(seconds):
-    # 1 Bild pro 12s, max 6 (Zeitbudget: ~120s pro Bild bei 512x512)
-        import os
+    """1 Bild pro 12s, max 6 – konfigurierbar via SD_SCENE_SEC/SD_SCENE_MAX."""
+    import os
     scene_sec = int(os.environ.get("SD_SCENE_SEC", "12"))
     scene_max = int(os.environ.get("SD_SCENE_MAX", "6"))
     return min(max(1, int(seconds // scene_sec)), scene_max)
