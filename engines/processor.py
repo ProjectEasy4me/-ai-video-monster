@@ -205,10 +205,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
     # Text-zu-Video über Agnes
     if not raw_input_path:
-        if not os.getenv("AGNES_API_KEY"):
-            raise PermanentJobError(
-                "Text-zu-Video ist nicht eingerichtet: AGNES_API_KEY fehlt."
-            )
+        # Stage 2e: lokale Video-Pipeline braucht keinen API-Key mehr.
 
         from engines.agnes_engine import generate_video
 
@@ -287,13 +284,7 @@ async def process_video_job(job: dict[str, Any]) -> str:
 
         # Kein versehentlicher API-Verbrauch: externe Generierung bleibt
         # standardmäßig gesperrt, bis der Betreiber sie ausdrücklich freigibt.
-        if not is_paid_generation_allowed(os.getenv("AGNES_ALLOW_PAID")):
-            raise PermanentJobError(
-                "Text-zu-Video ist aus Kostenschutz standardmäßig deaktiviert. "
-                "Eine externe Agnes-Generierung wird erst nach ausdrücklicher "
-                "Freigabe über AGNES_ALLOW_PAID=true gestartet. "
-                "Lokale Videobearbeitung bleibt verfügbar."
-            )
+        # Stage 2e: Paid-API deaktiviert, lokale Pipeline kostenlos -> Check entfernt.
 
         logger.info(
             "Job %s: Starte Agnes-Text-zu-Video im Format %s",
