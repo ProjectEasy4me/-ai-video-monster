@@ -1,0 +1,428 @@
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import time
+import uuid
+import logging
+from pathlib import Path
+from contextlib import contextmanager
+from typing import Optional, Any
+
+logger = logging.getLogger(__name__)
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+DB_PATH = DATA_DIR / "monster.sqlite3"
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_PROMPT_LENGTH = 4000
+MAX_OPEN_JOBS_PER_USER = 10
+
+JOB_STATUSES = (
+    "queued",
+    "processing",
+    "completed",
+    "failed",
+    "cancelled",
+)
+
+
+class DatabaseError(Exception):
+    pass
+
+
+class JobNotFoundError(DatabaseError):
+    pass
+
+
+class WorkerOwnershipError(DatabaseError):
+    pass
+
+
+def _connect() -> sqlite3.Connection:
+    connection = sqlite3.connect(
+        DB_PATH,
+        timeout=30,
+        isolation_level=None,
+    )
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 30000")
+    return connection
+
+
+@contextmanager
+def transaction():
+    connection = _connect()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def initialize() -> None:
+    with transaction() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                prompt TEXT NOT NULL,
+                input_path TEXT NOT NULL,
+                output_path TEXT,
+                worker_id TEXT,
+                heartbeat_at REAL,
+                priority INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                max_attempts INTEGER NOT NULL DEFAULT 3,
+                error TEXT,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                started_at REAL,
+                finished_at REAL,
+                CHECK(status IN (
+                    'queued',
+                    'processing',
+                    'completed',
+                    'failed',
+                    'cancelled'
+                ))
+            )
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_jobs_status_created
+            ON jobs(status, created_at)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_jobs_user_status
+            ON jobs(user_id, status)
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS schema_version (
+                version INTEGER NOT NULL
+            )
+        """)
+
+        version = db.execute(
+            "SELECT version FROM schema_version LIMIT 1"
+        ).fetchone()
+
+        if version is None:
+            db.execute(
+                "INSERT INTO schema_version(version) VALUES (?)",
+                (1,),
+            )
+
+
+def create_job(
+    user_id: int,
+    prompt: str,
+    input_path: str,
+    priority: int = 0,
+    max_attempts: int = 3,
+) -> str:
+    prompt = prompt.strip()
+    input_file = Path(input_path).resolve()
+
+    if not prompt:
+        raise ValueError("Prompt darf nicht leer sein")
+
+    if len(prompt) > MAX_PROMPT_LENGTH:
+        raise ValueError("Prompt darf maximal 4000 Zeichen haben")
+
+    if not input_file.is_file():
+        raise FileNotFoundError(str(input_file))
+
+    if max_attempts < 1:
+        raise ValueError("max_attempts muss mindestens 1 sein")
+
+    job_id = uuid.uuid4().hex
+    now = time.time()
+
+    with transaction() as db:
+        count = db.execute("""
+            SELECT COUNT(*) AS total
+            FROM jobs
+            WHERE user_id = ?
+            AND status IN ('queued', 'processing')
+        """, (user_id,)).fetchone()["total"]
+
+        if count >= MAX_OPEN_JOBS_PER_USER:
+            raise DatabaseError(
+                "Maximal 10 offene Jobs pro Benutzer erlaubt"
+            )
+
+        db.execute("""
+            INSERT INTO jobs (
+                id, user_id, status, prompt, input_path,
+                priority, max_attempts, created_at, updated_at
+            )
+            VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?)
+        """, (
+            job_id,
+            user_id,
+            prompt,
+            str(input_file),
+            priority,
+            max_attempts,
+            now,
+            now,
+        ))
+
+    return job_id
+
+
+def get_job(job_id: str) -> Optional[dict]:
+    with _connect() as db:
+        row = db.execute(
+            "SELECT * FROM jobs WHERE id = ?",
+            (job_id,),
+        ).fetchone()
+
+        return dict(row) if row else None
+
+
+def claim_next_job(worker_id: str) -> Optional[dict]:
+    if not worker_id.strip():
+        raise ValueError("worker_id darf nicht leer sein")
+
+    now = time.time()
+
+    with transaction() as db:
+        row = db.execute("""
+            SELECT id
+            FROM jobs
+            WHERE status = 'queued'
+            ORDER BY priority DESC, created_at ASC
+            LIMIT 1
+        """).fetchone()
+
+        if row is None:
+            return None
+
+        job_id = row["id"]
+
+        result = db.execute("""
+            UPDATE jobs
+            SET status = 'processing',
+                worker_id = ?,
+                heartbeat_at = ?,
+                started_at = ?,
+                updated_at = ?,
+                attempts = attempts + 1,
+                error = NULL
+            WHERE id = ?
+            AND status = 'queued'
+        """, (
+            worker_id,
+            now,
+            now,
+            now,
+            job_id,
+        ))
+
+        if result.rowcount != 1:
+            return None
+
+        claimed = db.execute(
+            "SELECT * FROM jobs WHERE id = ?",
+            (job_id,),
+        ).fetchone()
+
+        return dict(claimed)
+
+
+def heartbeat_job(job_id: str, worker_id: str) -> None:
+    now = time.time()
+
+    with transaction() as db:
+        result = db.execute("""
+            UPDATE jobs
+            SET heartbeat_at = ?,
+                updated_at = ?
+            WHERE id = ?
+            AND worker_id = ?
+            AND status = 'processing'
+        """, (now, now, job_id, worker_id))
+
+        if result.rowcount != 1:
+            raise WorkerOwnershipError(
+                "Worker besitzt diesen Job nicht mehr"
+            )
+
+
+def update_job(
+    job_id: str,
+    worker_id: str,
+    output_path: Optional[str] = None,
+    error: Optional[str] = None,
+) -> None:
+    now = time.time()
+
+    if output_path is not None:
+        output_file = Path(output_path).resolve()
+
+        if not output_file.is_file():
+            raise FileNotFoundError(str(output_file))
+
+        with transaction() as db:
+            result = db.execute("""
+                UPDATE jobs
+                SET status = 'completed',
+                    output_path = ?,
+                    worker_id = NULL,
+                    heartbeat_at = NULL,
+                    updated_at = ?,
+                    finished_at = ?
+                WHERE id = ?
+                AND worker_id = ?
+                AND status = 'processing'
+            """, (
+                str(output_file),
+                now,
+                now,
+                job_id,
+                worker_id,
+            ))
+
+            if result.rowcount != 1:
+                raise WorkerOwnershipError(
+                    "Worker besitzt diesen Job nicht mehr"
+                )
+
+    elif error is not None:
+        with transaction() as db:
+            row = db.execute("""
+                SELECT attempts, max_attempts
+                FROM jobs
+                WHERE id = ?
+                AND worker_id = ?
+                AND status = 'processing'
+            """, (job_id, worker_id)).fetchone()
+
+            if row is None:
+                raise WorkerOwnershipError(
+                    "Worker besitzt diesen Job nicht mehr"
+                )
+
+            retry = row["attempts"] < row["max_attempts"]
+
+            db.execute("""
+                UPDATE jobs
+                SET status = ?,
+                    error = ?,
+                    worker_id = NULL,
+                    heartbeat_at = NULL,
+                    updated_at = ?,
+                    finished_at = ?
+                WHERE id = ?
+                AND worker_id = ?
+                AND status = 'processing'
+            """, (
+                "queued" if retry else "failed",
+                error[:4000],
+                now,
+                None if retry else now,
+                job_id,
+                worker_id,
+            ))
+    else:
+        raise ValueError("output_path oder error erforderlich")
+
+
+def cancel_job(job_id: str, user_id: int) -> bool:
+    now = time.time()
+
+    with transaction() as db:
+        result = db.execute("""
+            UPDATE jobs
+            SET status = 'cancelled',
+                worker_id = NULL,
+                heartbeat_at = NULL,
+                updated_at = ?,
+                finished_at = ?
+            WHERE id = ?
+            AND user_id = ?
+            AND status IN ('queued', 'processing')
+        """, (now, now, job_id, user_id))
+
+        return result.rowcount == 1
+
+
+def recover_stale_jobs(timeout_seconds: int = 120) -> int:
+    if timeout_seconds < 1:
+        raise ValueError("Timeout muss positiv sein")
+
+    cutoff = time.time() - timeout_seconds
+    now = time.time()
+
+    with transaction() as db:
+        db.execute("""
+            UPDATE jobs
+            SET status = CASE
+                    WHEN attempts < max_attempts THEN 'queued'
+                    ELSE 'failed'
+                END,
+                worker_id = NULL,
+                heartbeat_at = NULL,
+                updated_at = ?,
+                finished_at = CASE
+                    WHEN attempts < max_attempts THEN NULL
+                    ELSE ?
+                END,
+                error = 'Worker-Heartbeat abgelaufen'
+            WHERE status = 'processing'
+            AND heartbeat_at < ?
+        """, (now, now, cutoff))
+
+        return db.execute(
+            "SELECT changes()"
+        ).fetchone()[0]
+
+
+def list_jobs(
+    user_id: Optional[int] = None,
+    status: Optional[str] = None,
+    limit: int = 50,
+) -> list[dict]:
+    if not 1 <= limit <= 500:
+        raise ValueError("limit muss zwischen 1 und 500 liegen")
+
+    if status is not None and status not in JOB_STATUSES:
+        raise ValueError("Ungültiger Jobstatus")
+
+    query = "SELECT * FROM jobs WHERE 1=1"
+    params: list[Any] = []
+
+    if user_id is not None:
+        query += " AND user_id = ?"
+        params.append(user_id)
+
+    if status is not None:
+        query += " AND status = ?"
+        params.append(status)
+
+    query += " ORDER BY created_at DESC LIMIT ?"
+    params.append(limit)
+
+    with _connect() as db:
+        rows = db.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+
+if __name__ == "__main__":
+    initialize()
+    print(f"DATABASE OK: {DB_PATH}")
+0
+

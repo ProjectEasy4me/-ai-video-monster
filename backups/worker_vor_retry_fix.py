@@ -1,0 +1,200 @@
+
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import signal
+import socket
+import time
+import uuid
+
+from typing import Optional, Callable, Awaitable, Any
+
+from engines import database
+
+logger = logging.getLogger(__name__)
+
+HEARTBEAT_INTERVAL = 20
+STALE_TIMEOUT = 90
+IDLE_INTERVAL = 3
+
+Processor = Callable[[dict], Awaitable[str]]
+
+
+class Worker:
+    def __init__(
+        self,
+        processor: Processor,
+        worker_id: Optional[str] = None,
+    ):
+        self.processor = processor
+        self.worker_id = (
+            worker_id
+            or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        )
+        self.running = False
+        self.current_job: Optional[str] = None
+        self._stop_event = asyncio.Event()
+        self._active_task: Optional[asyncio.Task] = None
+
+    async def start(self) -> None:
+        if self.running:
+            logger.warning("Worker läuft bereits: %s", self.worker_id)
+            return
+
+        database.initialize()
+        self.running = True
+        self._stop_event.clear()
+
+        logger.info("Worker gestartet: %s", self.worker_id)
+
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    database.recover_stale_jobs(STALE_TIMEOUT)
+                    job = database.claim_next_job(self.worker_id)
+
+                    if job is None:
+                        await self._sleep(IDLE_INTERVAL)
+                        continue
+
+                    self.current_job = job["id"]
+                    self._active_task = asyncio.create_task(
+                        self._process_job(job)
+                    )
+
+                    await self._active_task
+
+                except asyncio.CancelledError:
+                    raise
+
+                except Exception:
+                    logger.exception("Worker-Hauptschleife fehlgeschlagen")
+                    await self._sleep(IDLE_INTERVAL)
+
+                finally:
+                    self._active_task = None
+                    self.current_job = None
+
+        finally:
+            self.running = False
+            logger.info("Worker beendet: %s", self.worker_id)
+
+    async def _process_job(self, job: dict) -> None:
+        job_id = job["id"]
+
+        heartbeat_task = asyncio.create_task(
+            self._heartbeat_loop(job_id)
+        )
+
+        try:
+            logger.info("Job gestartet: %s", job_id)
+
+            output_path = await self.processor(job)
+
+            if not output_path:
+                raise RuntimeError(
+                    "Processor hat keinen Ausgabepfad zurückgegeben"
+                )
+
+            database.update_job(
+                job_id=job_id,
+                worker_id=self.worker_id,
+                output_path=output_path,
+            )
+
+            input_path = job.get("input_path")
+            if input_path:
+                try:
+                    Path(input_path).unlink(missing_ok=True)
+                except OSError:
+                    logger.warning(
+                        "Eingabedatei konnte nicht gelöscht werden: %s",
+                        input_path,
+                    )
+
+            logger.info("Job abgeschlossen: %s", job_id)
+
+        except asyncio.CancelledError:
+            logger.warning("Job abgebrochen: %s", job_id)
+            raise
+
+        except Exception as exc:
+            logger.exception("Job fehlgeschlagen: %s", job_id)
+
+            try:
+                database.update_job(
+                    job_id=job_id,
+                    worker_id=self.worker_id,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            except database.WorkerOwnershipError:
+                logger.warning(
+                    "Job-Zuständigkeit verloren: %s",
+                    job_id,
+                )
+
+        finally:
+            heartbeat_task.cancel()
+
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+
+    async def _heartbeat_loop(self, job_id: str) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_INTERVAL)
+
+            try:
+                database.heartbeat_job(
+                    job_id,
+                    self.worker_id,
+                )
+            except database.WorkerOwnershipError:
+                logger.error(
+                    "Heartbeat abgelehnt, Job gehört nicht mehr "
+                    "diesem Worker: %s",
+                    job_id,
+                )
+                return
+            except Exception:
+                logger.exception(
+                    "Heartbeat fehlgeschlagen: %s",
+                    job_id,
+                )
+
+    async def _sleep(self, seconds: int) -> None:
+        try:
+            await asyncio.wait_for(
+                self._stop_event.wait(),
+                timeout=seconds,
+            )
+        except asyncio.TimeoutError:
+            pass
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    async def run_forever(self) -> None:
+        await self.start()
+
+
+def create_worker(processor: Processor) -> Worker:
+    return Worker(processor=processor)
+
+
+async def example_processor(job: dict) -> str:
+    """
+    Nur ein Test-Processor.
+    Führt keine KI-Videoverarbeitung aus.
+    """
+    await asyncio.sleep(2)
+
+    raise NotImplementedError(
+        "Noch keine Video-Engine angeschlossen"
+    )
+0
+

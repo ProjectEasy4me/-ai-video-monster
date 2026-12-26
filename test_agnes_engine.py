@@ -207,7 +207,9 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
         import os
         from types import SimpleNamespace
 
-        real_link = os.link
+        real_link = getattr(os, "link", None)
+        if real_link is None:
+            self.skipTest("os.link ist auf Android/Bionic nicht verfügbar; No-Replace wird separat über renameat2 getestet")
 
         class FakeLinkat:
             argtypes = None
@@ -228,7 +230,7 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             root = Path(directory)
             source, destination = root / "download.part", root / "video.mp4"
             source.write_bytes(b"new-video")
-            with patch("engines.agnes_engine.os.link", None), patch(
+            with patch("engines.agnes_engine.os.link", None, create=True), patch(
                 "engines.agnes_engine.ctypes.CDLL", return_value=libc
             ):
                 agnes_engine._link_without_overwrite(source, destination)
@@ -242,6 +244,93 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), b"new-video")
             self.assertEqual(linkat.asserted, (-100, -100, 0))
 
+    def test_missing_linkat_uses_renameat2_without_overwriting(self):
+        import ctypes
+        import errno
+        import os
+        from types import SimpleNamespace
+
+        class FakeRenameat2:
+            argtypes = None
+            restype = None
+
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, source_dir, source, destination_dir, destination, flags):
+                self.calls.append((source_dir, destination_dir, flags))
+                source_path = Path(os.fsdecode(source))
+                destination_path = Path(os.fsdecode(destination))
+
+                if os.path.lexists(destination_path):
+                    ctypes.set_errno(errno.EEXIST)
+                    return -1
+
+                os.rename(source_path, destination_path)
+                return 0
+
+        renameat2 = FakeRenameat2()
+        libc = SimpleNamespace(renameat2=renameat2)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "download.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-video")
+
+            with patch("engines.agnes_engine.os.link", None, create=True), patch(
+                "engines.agnes_engine.ctypes.CDLL", return_value=libc
+            ):
+                agnes_engine._link_without_overwrite(source, destination)
+
+                self.assertEqual(destination.read_bytes(), b"new-video")
+                self.assertFalse(source.exists())
+
+                source.write_bytes(b"second-video")
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(destination.read_bytes(), b"new-video")
+            self.assertEqual(
+                renameat2.calls,
+                [(-100, -100, 1), (-100, -100, 1)],
+            )
+
+    def test_missing_linkat_renameat2_rejects_racing_destination(self):
+        import ctypes
+        import errno
+        import os
+        from types import SimpleNamespace
+
+        class FakeRenameat2:
+            argtypes = None
+            restype = None
+
+            def __call__(self, source_dir, source, destination_dir, destination, flags):
+                self.asserted = (source_dir, destination_dir, flags)
+                ctypes.set_errno(errno.EEXIST)
+                return -1
+
+        renameat2 = FakeRenameat2()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "download.part"
+            destination = root / "video.mp4"
+            source.write_bytes(b"new-video")
+            destination.write_bytes(b"existing-video")
+
+            with patch("engines.agnes_engine.os.link", None, create=True), patch(
+                "engines.agnes_engine.ctypes.CDLL",
+                return_value=SimpleNamespace(renameat2=renameat2),
+            ):
+                with self.assertRaises(FileExistsError):
+                    agnes_engine._link_without_overwrite(source, destination)
+
+            self.assertEqual(destination.read_bytes(), b"existing-video")
+            self.assertTrue(source.exists())
+            self.assertEqual(renameat2.asserted, (-100, -100, 1))
+
     def test_missing_bionic_linkat_fallback_fails_with_enosys(self):
         import errno
         from types import SimpleNamespace
@@ -249,7 +338,7 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             root = Path(directory)
             source, destination = root / "source", root / "destination"
             source.write_bytes(b"data")
-            with patch("engines.agnes_engine.os.link", None), patch(
+            with patch("engines.agnes_engine.os.link", None, create=True), patch(
                 "engines.agnes_engine.ctypes.CDLL", return_value=SimpleNamespace()
             ):
                 with self.assertRaises(OSError) as caught:
@@ -264,7 +353,9 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
         import os
         from types import SimpleNamespace
 
-        real_link = os.link
+        real_link = getattr(os, "link", None)
+        if real_link is None:
+            self.skipTest("os.link ist auf Android/Bionic nicht verfügbar; No-Replace wird separat über renameat2 getestet")
         calls = {"count": 0}
         class LinkAt:
             argtypes = None
@@ -281,7 +372,7 @@ class AgnesAndroidLinkatFallbackTests(unittest.TestCase):
             source = Path(directory) / "download.part"
             destination = Path(directory) / "video.mp4"
             source.write_bytes(b"after-interrupted-linkat")
-            with patch("engines.agnes_engine.os.link", None), patch(
+            with patch("engines.agnes_engine.os.link", None, create=True), patch(
                 "engines.agnes_engine.ctypes.CDLL",
                 return_value=SimpleNamespace(linkat=LinkAt()),
             ):

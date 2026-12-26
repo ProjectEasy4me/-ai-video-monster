@@ -1,0 +1,274 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import uuid
+from pathlib import Path
+
+from dotenv import load_dotenv
+from telegram import Update
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    ContextTypes,
+    filters,
+)
+
+from engines import database
+from engines.processor import process_video_job
+from engines.errors import PermanentJobError
+from engines.worker import create_worker
+
+load_dotenv()
+
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+
+if not TOKEN:
+    raise RuntimeError("TELEGRAM_BOT_TOKEN fehlt in der .env-Datei!")
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
+
+logger = logging.getLogger(__name__)
+
+VIDEO_DIR = Path("videos")
+VIDEO_DIR.mkdir(exist_ok=True)
+
+MAX_VIDEO_SIZE = 19 * 1024 * 1024
+MAX_PROMPT_LENGTH = 4000
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🔥 AI VIDEO MONSTER\n\n"
+        "1. Schicke mir ein Video.\n"
+        "2. Beschreibe deinen gewünschten Edit.\n\n"
+        "Dein Auftrag wird automatisch in die Warteschlange gelegt."
+    )
+
+
+async def receive_video(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    message = update.message
+    video = message.video or message.document
+
+    if video.file_size and video.file_size > MAX_VIDEO_SIZE:
+        await message.reply_text(
+            "❌ Video zu groß. Maximum: 19 MB."
+        )
+        return
+
+    old_path = context.user_data.get("video_path")
+
+    video_path = VIDEO_DIR / f"{uuid.uuid4().hex}.mp4"
+
+    try:
+        telegram_file = await context.bot.get_file(video.file_id)
+
+        await telegram_file.download_to_drive(
+            custom_path=str(video_path)
+        )
+
+        context.user_data["video_path"] = str(video_path)
+        if old_path and old_path != str(video_path):
+            try:
+                Path(old_path).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Altes Video konnte nicht gelöscht werden")
+
+        await message.reply_text(
+            "✅ Video empfangen!\n\n"
+            "Schreibe jetzt deinen Bearbeitungs-Prompt."
+        )
+
+    except Exception:
+        logger.exception("Video-Download fehlgeschlagen")
+        video_path.unlink(missing_ok=True)
+
+        await message.reply_text(
+            "❌ Video konnte nicht heruntergeladen werden."
+        )
+
+
+async def receive_prompt(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    message = update.message
+    video_path = context.user_data.get("video_path")
+
+    if not video_path or not Path(video_path).is_file():
+        await message.reply_text(
+            "Bitte schicke zuerst ein Video."
+        )
+        return
+
+    prompt = (message.text or "").strip()
+
+    if not prompt:
+        await message.reply_text("Bitte schreibe einen Prompt.")
+        return
+
+    if len(prompt) > MAX_PROMPT_LENGTH:
+        await message.reply_text(
+            "❌ Dein Prompt darf maximal 4000 Zeichen haben."
+        )
+        return
+
+    try:
+        job_id = database.create_job(
+            user_id=message.from_user.id,
+            prompt=prompt,
+            input_path=video_path,
+        )
+
+        context.user_data.pop("video_path", None)
+
+        await message.reply_text(
+            "🔥 Auftrag erfolgreich gespeichert!\n\n"
+            f"Auftragsnummer: {job_id[:12]}\n"
+            "Status: Warteschlange\n\n"
+            "Du erhältst dein Video automatisch hier im Chat."
+        )
+
+    except Exception as exc:
+        logger.exception("Job konnte nicht erstellt werden")
+
+        await message.reply_text(
+            f"❌ Auftrag konnte nicht gespeichert werden:\n{exc}"
+        )
+
+
+async def cancel(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    old_path = context.user_data.pop("video_path", None)
+    context.user_data.pop("prompt", None)
+
+    if old_path:
+        Path(old_path).unlink(missing_ok=True)
+
+    await update.message.reply_text(
+        "Vorgang abgebrochen. Du kannst ein neues Video senden."
+    )
+
+
+async def process_and_send(app: Application, job: dict) -> str:
+    output_path = None
+
+    async def notify_failure(exc):
+        attempts = job.get("attempts", 1)
+        max_attempts = job.get("max_attempts", 3)
+
+        if attempts >= max_attempts or isinstance(exc, PermanentJobError):
+            try:
+                await app.bot.send_message(
+                    chat_id=job["user_id"],
+                    text=(
+                        "❌ Dein Video konnte leider nicht verarbeitet "
+                        "oder zugestellt werden.\n"
+                        f"Fehler: {type(exc).__name__}"
+                    ),
+                )
+            except Exception:
+                logger.exception("Fehlernachricht konnte nicht gesendet werden")
+
+    try:
+        output_path = await process_video_job(job)
+
+        if not output_path or not Path(output_path).is_file():
+            raise RuntimeError("Ausgabedatei fehlt")
+
+        with open(output_path, "rb") as video_file:
+            await app.bot.send_video(
+                chat_id=job["user_id"],
+                video=video_file,
+                caption="🔥 Dein Video ist fertig!",
+                supports_streaming=True,
+            )
+
+        # Die Eingabedatei wird erst vom Worker nach erfolgreicher
+        # Datenbankspeicherung gelöscht.
+        return output_path
+
+    except Exception as exc:
+        logger.exception("Verarbeitung oder Versand fehlgeschlagen: %s", job["id"])
+
+        # Unvollständige oder nicht zugestellte Ausgabe entfernen.
+        if output_path:
+            Path(output_path).unlink(missing_ok=True)
+
+        await notify_failure(exc)
+        raise
+
+
+async def post_init(app: Application):
+    database.initialize()
+
+    worker = create_worker(
+        processor=lambda job: process_and_send(app, job)
+    )
+
+    app.bot_data["worker"] = worker
+    app.bot_data["worker_task"] = asyncio.create_task(
+        worker.start()
+    )
+
+    logger.info("AI VIDEO MONSTER Worker gestartet")
+
+
+async def post_shutdown(app: Application):
+    worker = app.bot_data.get("worker")
+    task = app.bot_data.get("worker_task")
+
+    if worker:
+        worker.stop()
+
+    if task:
+        try:
+            await asyncio.wait_for(task, timeout=15)
+        except asyncio.TimeoutError:
+            logger.warning("Worker wird beim Herunterfahren gestoppt")
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def main():
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("cancel", cancel))
+
+    app.add_handler(
+        MessageHandler(
+            filters.VIDEO | filters.Document.VIDEO,
+            receive_video,
+        )
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            receive_prompt,
+        )
+    )
+
+    print("🔥 AI VIDEO MONSTER läuft!")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()

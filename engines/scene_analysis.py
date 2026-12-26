@@ -12,7 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from engines.video_engine import _terminate_subprocess, probe_video
+from engines.video_engine import (_terminate_subprocess, _stream_duration_seconds, probe_video)
 from engines.ffmpeg_resources import ffmpeg_process_slot
 from engines.atomic_files import durable_replace
 
@@ -1426,14 +1426,22 @@ async def _prepare_tiktok_audio_layers(
         audio = [stream for stream in streams if stream.get("codec_type") == "audio"]
         if len(audio) != 1:
             raise ValueError(f"Audio-Layer {index + 1} muss genau eine Audiospur enthalten.")
-        raw_duration = audio[0].get("duration") or metadata.get("format", {}).get("duration")
-        if isinstance(raw_duration, bool):
-            raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.")
-        try:
-            source_duration = float(raw_duration)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.") from exc
-        if not math.isfinite(source_duration) or source_duration <= source_start:
+        # Prefer exact stream ticks/time_base. A longer container duration
+        # must not make a truncated audio stream appear long enough.
+        source_duration = _stream_duration_seconds(audio[0])
+        if source_duration is None:
+            raw_duration = metadata.get("format", {}).get("duration")
+            if isinstance(raw_duration, bool):
+                raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.")
+            try:
+                source_duration = float(raw_duration)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(
+                    f"Audio-Layer {index + 1} hat keine gültige Laufzeit."
+                ) from exc
+            if not math.isfinite(source_duration) or source_duration <= 0:
+                raise ValueError(f"Audio-Layer {index + 1} hat keine gültige Laufzeit.")
+        if source_duration <= source_start:
             raise ValueError(f"Audio-Layer {index + 1} beginnt hinter dem Quellende.")
 
         requested_duration = layer.get("duration_seconds")
@@ -1932,7 +1940,7 @@ async def export_tiktok_video(
             raise RuntimeError("Die TikTok-Ausgabe hat keine gültige Laufzeit.") from exc
         # A percentage allowance grows into whole seconds on long exports and can
         # silently accept audible A/V drift. Keep one bounded packet/frame tolerance.
-        duration_tolerance = 0.25
+        duration_tolerance = 0.10
         if (
             not math.isfinite(rendered_duration)
             or abs(rendered_duration - expected_output_duration) > duration_tolerance

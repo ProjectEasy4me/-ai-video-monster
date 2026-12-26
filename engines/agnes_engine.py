@@ -57,9 +57,8 @@ async def _to_thread_cancellation_safe(function, *args, **kwargs):
 def _link_without_overwrite(source: Path, destination: Path) -> None:
     """Atomically publish a same-filesystem file without replacing a racing target.
 
-    Android's Bionic-backed Python may omit os.link even though libc exposes
-    linkat. Keep the native os.link path where available and use linkat with
-    AT_FDCWD only as the Linux/Android compatibility fallback.
+    Android may omit os.link or restrict hardlinks. Prefer linkat, then use
+    renameat2 with RENAME_NOREPLACE as the atomic no-overwrite fallback.
     """
     link = getattr(os, "link", None)
     if callable(link):
@@ -67,23 +66,63 @@ def _link_without_overwrite(source: Path, destination: Path) -> None:
         return
 
     libc = ctypes.CDLL(None, use_errno=True)
+
+    def rename_without_overwrite(original_error: int) -> None:
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is None:
+            error_number = original_error or errno.ENOSYS
+            raise OSError(
+                error_number, os.strerror(error_number), str(destination)
+            )
+
+        renameat2.argtypes = (
+            ctypes.c_int, ctypes.c_char_p,
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_uint,
+        )
+        renameat2.restype = ctypes.c_int
+
+        while True:
+            result = renameat2(
+                -100, os.fsencode(source),
+                -100, os.fsencode(destination), 1,
+            )
+            if result == 0:
+                return
+            error_number = ctypes.get_errno()
+            if error_number == errno.EINTR:
+                continue
+            raise OSError(
+                error_number, os.strerror(error_number), str(destination)
+            )
+
     linkat = getattr(libc, "linkat", None)
     if linkat is None:
-        raise OSError(errno.ENOSYS, "atomic no-replace link is unavailable", str(destination))
+        rename_without_overwrite(errno.ENOSYS)
+        return
+
     linkat.argtypes = (
-        ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int
+        ctypes.c_int, ctypes.c_char_p,
+        ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
     )
     linkat.restype = ctypes.c_int
-    # Linux/Android AT_FDCWD. Both paths are in the same directory.
+
     while True:
-        result = linkat(-100, os.fsencode(source), -100, os.fsencode(destination), 0)
+        result = linkat(
+            -100, os.fsencode(source),
+            -100, os.fsencode(destination), 0,
+        )
         if result == 0:
             return
+
         error_number = ctypes.get_errno()
-        # ctypes bypasses Python's PEP 475 syscall retry wrapper.
         if error_number == errno.EINTR:
             continue
-        raise OSError(error_number, os.strerror(error_number), str(destination))
+        if error_number in (errno.EPERM, errno.EACCES):
+            rename_without_overwrite(error_number)
+            return
+        raise OSError(
+            error_number, os.strerror(error_number), str(destination)
+        )
 
 
 def _remove_temporary_file(path: Path) -> None:
@@ -406,7 +445,7 @@ def _download(url: str, destination: Path):
             # Preserve no-overwrite publication while persisting the new directory entry.
             fsync_file(temporary)
             _link_without_overwrite(temporary, destination)
-            temporary.unlink()
+            temporary.unlink(missing_ok=True)
             fsync_directory(destination.parent)
 
     except BaseException:
@@ -423,207 +462,27 @@ async def generate_video(
     size: str = "720P",
     timeout: int = 1200,
 ) -> str:
-    key = os.getenv("AGNES_API_KEY")
-
-    if not isinstance(key, str) or not key.strip():
-        raise RuntimeError("AGNES_API_KEY fehlt oder ist ungültig.")
-    key = key.strip()
-
-    if not isinstance(prompt, str):
-        raise ValueError("Der Videoprompt muss eine Zeichenkette sein.")
-
-    if not prompt.strip():
-        raise ValueError("Der Videoprompt ist leer.")
-
-    if len(prompt.strip()) > 4000:
-        raise ValueError("Der Videoprompt darf maximal 4000 Zeichen haben.")
-
-    if aspect_ratio not in ("9:16", "16:9", "1:1"):
-        raise ValueError("Nicht unterstütztes Seitenverhältnis.")
-
-    if size not in ("720P", "1080P"):
-        raise ValueError("Nicht unterstützte Videoauflösung.")
-
-    if type(timeout) is not int or timeout < 1:
-        raise ValueError("Das Zeitlimit muss eine positive ganze Zahl sein.")
-
-    if type(seconds) is not int:
-        raise ValueError("Die Videodauer muss eine ganze Zahl sein.")
-
-    _validate_public_https_url(API_BASE, "AGNES_API_BASE")
-    parsed_api_base = urlsplit(API_BASE)
-    if parsed_api_base.query or parsed_api_base.fragment:
-        raise ValueError("AGNES_API_BASE darf keine Query oder Fragment enthalten.")
-
-    if model not in (
-        "agnes-video-2.5-flash",
-        "agnes-video-2.5",
-    ):
-        raise ValueError("Nicht unterstütztes Agnes-Videomodell.")
-
-    if not 4 <= seconds <= 12:
-        raise ValueError("Videodauer muss zwischen 4 und 12 Sekunden liegen.")
-
-    if model.endswith("-flash") and size != "720P":
-        raise ValueError("Das Flash-Modell unterstützt hier nur 720P.")
-
-    # Do not silently overwrite an existing artifact or follow a caller-supplied
-    # symlink. Each generation must own a fresh, predictable output file.
-    requested_destination = Path(output_path)
-    if requested_destination.is_symlink():
-        raise ValueError("Symlink-Ausgabepfade sind nicht erlaubt.")
-    destination = requested_destination.resolve()
-    if destination.exists():
-        raise FileExistsError("Die Agnes-Ausgabedatei existiert bereits.")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-
-    payload = {
-        "model": model,
-        "prompt": prompt.strip(),
-        "mode": "text",
-        "seconds": str(seconds),
-        "size": size,
-        "aspect_ratio": aspect_ratio,
-        "n": 1,
-    }
-
-    create_url = f"{API_BASE}/v1/videos"
-
-    logger.info("Agnes-Videoauftrag wird erstellt: %s", model)
-
-    # The caller's timeout covers submission as well as status polling. Bound
-    # the potentially blocking creation request by the same overall deadline.
-    started = time.monotonic()
-    try:
-        created = await _to_thread_cancellation_safe(
-            _request,
-            "POST",
-            create_url,
-            key,
-            payload,
-            min(90.0, float(timeout)),
-        )
-    except Exception as exc:
-        # A transport error can happen after the provider accepted the POST.
-        # Without a returned video_id we cannot safely resume or deduplicate it.
-        raise PermanentJobError(
-            "Agnes-Auftrag konnte nicht eindeutig bestätigt werden; "
-            "aus Kostenschutz erfolgt kein automatischer Neuversuch."
-        ) from exc
-
-    if not isinstance(created, dict):
-        raise PermanentJobError(
-            "Agnes hat die Auftragserstellung nicht eindeutig bestätigt; "
-            "aus Kostenschutz erfolgt kein automatischer Neuversuch."
-        )
-
-    video_id = created.get("video_id")
-    if not isinstance(video_id, str) or not video_id.strip():
-        raise PermanentJobError(
-            "Agnes hat keine Auftrags-ID zurückgegeben; "
-            "ein sicherer automatischer Neuversuch ist nicht möglich."
-        )
-    video_id = video_id.strip()
-
-    poll_url = (
-        f"{API_BASE}/agnesapi?"
-        + urlencode({
-            "video_id": video_id,
-            "model_name": model,
-        })
+    """Delegiert an den lokalen Backend (kostenlos). Signatur bleibt identisch."""
+    from engines.local_video_engine import generate_video as local_generate
+    return await local_generate(
+        prompt=prompt,
+        output_path=output_path,
+        model=model,
+        seconds=seconds,
+        aspect_ratio=aspect_ratio,
+        size=size,
+        timeout=timeout,
     )
 
-    poll_delay = 8.0
 
-    try:
-        while True:
-            remaining = timeout - (time.monotonic() - started)
-            if remaining <= 0:
-                break
-            await asyncio.sleep(min(poll_delay, remaining))
-            poll_delay = 8.0
-            remaining = timeout - (time.monotonic() - started)
-            if remaining <= 0:
-                break
-    
-            # Keep each network poll bounded by the remaining overall generation time.
-            request_timeout = min(90.0, remaining)
-            try:
-                result = await _to_thread_cancellation_safe(
-                    _request,
-                    "GET",
-                    poll_url,
-                    key,
-                    None,
-                    request_timeout,
-                )
-            except HTTPError as exc:
-                # Temporary polling failures must not restart the whole generation
-                # job (which could submit a second billable video request).
-                if exc.code not in (408, 429) and not 500 <= exc.code <= 599:
-                    raise
-                poll_delay = _retry_after_seconds(exc)
-                logger.warning(
-                    "Agnes-Statusabfrage vorübergehend fehlgeschlagen (HTTP %s); "
-                    "der bestehende Auftrag wird in %.1f Sekunden erneut abgefragt.",
-                    exc.code,
-                    poll_delay,
-                )
-                continue
-            except (URLError, TimeoutError, ConnectionError) as exc:
-                if not _is_transient_poll_network_error(exc):
-                    raise
-                poll_delay = 8.0
-                logger.warning(
-                    "Agnes-Statusabfrage hatte einen vorübergehenden Netzwerkfehler; "
-                    "derselbe Auftrag wird erneut abgefragt (%s).",
-                    type(exc).__name__,
-                )
-                continue
-    
-            if not isinstance(result, dict):
-                raise RuntimeError("Agnes lieferte eine ungültige Statusantwort für den Videoauftrag.")
-    
-            raw_status = result.get("status")
-            if not isinstance(raw_status, str) or not raw_status.strip():
-                raise RuntimeError("Agnes lieferte keinen gültigen Auftragsstatus.")
-            status = raw_status.strip().lower()
-            logger.info("Agnes-Video %s: %s", video_id, status)
-    
-            if status == "completed":
-                video_url = result.get("url")
-                if not isinstance(video_url, str) or not video_url.strip():
-                    video_url = result.get("video_url")
-    
-                if not isinstance(video_url, str) or not video_url.strip():
-                    raise RuntimeError("Agnes meldet completed, aber keine gültige Video-URL.")
-                video_url = video_url.strip()
-    
-                await _to_thread_cancellation_safe(
-                    _download,
-                    video_url,
-                    destination,
-                )
-    
-                logger.info("Agnes-Video gespeichert: %s", destination)
-                return str(destination)
-    
-            if status in ("failed", "error", "cancelled"):
-                # Provider error bodies are untrusted and may contain credentials,
-                # URLs, prompt fragments or internal infrastructure details. Keep
-                # them out of persisted job errors and worker logs.
-                raise PermanentJobError(
-                    f"Agnes-Videogenerierung fehlgeschlagen (Status: {status}); "
-                    "automatischer Neuversuch gesperrt."
-                )
-    
-        raise TimeoutError("Agnes-Videogenerierung hat das Zeitlimit überschritten.")
-    except PermanentJobError:
-        raise
-    except Exception as exc:
-        # Once the provider has accepted a job, any terminal polling/download
-        # failure must not make Worker resubmit a second billable generation.
-        raise PermanentJobError(
-            "Agnes-Auftrag wurde angenommen, konnte aber nicht sicher "
-            "abgeschlossen werden; automatischer Neuversuch gesperrt."
-        ) from exc
+
+
+# === STAGE 1.5: Bezahlte Agnes-API deaktiviert ===
+async def _request(method, url, key, payload, timeout):
+    raise RuntimeError(
+        "Bezahlte Agnes-API ist deaktiviert (Stage 1.5). "
+        "Text-zu-Video laeuft lokal ueber engines/local_video_engine."
+    )
+
+def _download(url, destination, max_bytes=None):
+    raise RuntimeError("Bezahlte Agnes-Downloads sind deaktiviert (Stage 1.5).")

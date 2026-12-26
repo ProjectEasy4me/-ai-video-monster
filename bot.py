@@ -1293,10 +1293,10 @@ def main():
     app.add_handler(CommandHandler("capabilities", capabilities))
     app.add_handler(CommandHandler("analyze", analyze_video))
     app.add_handler(CommandHandler("subtitles", configure_subtitles))
-    app.add_handler(CommandHandler("subtitle-align", subtitle_align_command))
-    app.add_handler(CommandHandler("subtitle-preview", subtitle_preview_command))
-    app.add_handler(CommandHandler("subtitle-edit", subtitle_edit_command))
-    app.add_handler(CommandHandler("audio-clear", clear_audio_layers))
+    app.add_handler(CommandHandler("subtitle_align", subtitle_align_command))
+    app.add_handler(CommandHandler("subtitle_preview", subtitle_preview_command))
+    app.add_handler(CommandHandler("subtitle_edit", subtitle_edit_command))
+    app.add_handler(CommandHandler("audio_clear", clear_audio_layers))
     app.add_handler(MessageHandler(
         filters.Document.FileExtension("srt") | filters.Document.FileExtension("vtt"),
         receive_subtitles,

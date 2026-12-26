@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import json
+
 from engines.video_engine import (
     render_video, probe_video, _run, _build_command,
     _validate_audio_video_start_sync, _stream_duration_seconds, _stream_start_seconds,
@@ -2498,8 +2500,8 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=180",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=180",
-                "-vf", "settb=1/120,setpts=N*4+floor(N/2)",
-                "-fps_mode", "vfr",
+                "-vf", r"settb=1/120,setpts=N*4+mod(N\,2)",
+                "-fps_mode", "vfr", "-enc_time_base:v", "1/120",
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -2508,8 +2510,43 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             self.assertEqual(create.returncode, 0, create_error.decode(errors="replace")[-2000:])
             probe = await probe_video(source)
             source_video = next(item for item in probe["streams"] if item.get("codec_type") == "video")
-            self.assertNotEqual(source_video.get("avg_frame_rate"), source_video.get("r_frame_rate"),
-                                "synthetic source must exercise variable frame timing")
+            frame_probe = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "frame=best_effort_timestamp",
+                "-of", "json", str(source),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            frame_out, frame_err = await asyncio.wait_for(
+                frame_probe.communicate(), timeout=60
+            )
+            self.assertEqual(
+                frame_probe.returncode, 0,
+                frame_err.decode(errors="replace")[-2000:],
+            )
+            frame_data = json.loads(frame_out.decode())
+            timestamps = [
+                int(frame["best_effort_timestamp"])
+                for frame in frame_data.get("frames", [])
+                if frame.get("best_effort_timestamp") is not None
+            ]
+            timestamp_deltas = [
+                current - previous
+                for previous, current in zip(timestamps, timestamps[1:])
+            ]
+            self.assertGreaterEqual(
+                len(timestamps), 5000,
+                "synthetic VFR source must contain enough decoded frames",
+            )
+            self.assertTrue(
+                all(delta > 0 for delta in timestamp_deltas),
+                "VFR timestamps must be strictly increasing",
+            )
+            frame_deltas = set(timestamp_deltas)
+            self.assertGreaterEqual(
+                len(frame_deltas), 2,
+                "synthetic source must contain genuinely variable frame intervals",
+            )
             result = await render_video(
                 source, output, width=360, height=640, fps=30, crf=23,
                 encoder_preference="software", expected_audio=True,
@@ -2522,7 +2559,7 @@ class RealMediaRotationAndMultiAudioIntegrationTests(unittest.IsolatedAsyncioTes
             self.assertEqual(audio.get("sample_rate"), "48000")
             self.assertGreaterEqual(float(video["duration"]), 179.7)
             self.assertGreaterEqual(float(audio["duration"]), 179.7)
-            self.assertLessEqual(abs(float(video["duration"]) - float(audio["duration"])), 0.25)
+            self.assertLessEqual(abs(float(video["duration"]) - float(audio["duration"])), 0.1)
 
 
 class VideoEncoderResourceBoundTests(unittest.TestCase):

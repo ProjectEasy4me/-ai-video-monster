@@ -435,7 +435,19 @@ def wal_checkpoint(mode: str = "PASSIVE") -> dict[str, int]:
     busy, log_frames, checkpointed_frames = row
     values = (busy, log_frames, checkpointed_frames)
     if any(type(value) is not int or value < 0 for value in values):
-        raise DatabaseError("SQLite lieferte ungültige WAL-Checkpoint-Zähler")
+        try:
+            with _connect() as diagnostic_connection:
+                journal_mode = diagnostic_connection.execute(
+                    "PRAGMA journal_mode"
+                ).fetchone()
+        except Exception as diagnostic_error:
+            journal_mode = ("diagnostic-error", repr(diagnostic_error))
+        raise DatabaseError(
+            "SQLite lieferte ungültige WAL-Checkpoint-Zähler "
+            f"(values={tuple(row)!r}, "
+            f"types={tuple(type(value).__name__ for value in row)!r}, "
+            f"journal_mode={tuple(journal_mode) if journal_mode is not None else None!r})"
+        )
     return {
         "busy": busy,
         "log_frames": log_frames,

@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def _matches(prompt: str, patterns: tuple[str, ...]) -> bool:
+    return any(re.search(pattern, prompt, re.IGNORECASE) for pattern in patterns)
+
+
+def parse_prompt(prompt: str) -> dict[str, Any]:
+    """
+    Übersetzt deutsche und englische Bearbeitungswünsche
+    in eine sichere Liste fest definierter Video-/Audioeffekte.
+
+    Der Prompt wird niemals direkt an eine Shell oder FFmpeg übergeben.
+    """
+    text = " ".join(str(prompt or "").strip().lower().split())
+
+    result: dict[str, Any] = {
+        "status": "empty",
+        "video_filters": [],
+        "audio_filters": [],
+        "speed": 1.0,
+        "remove_audio": False,
+        "recognized": [],
+        "unsupported": [],
+    }
+
+    if not text:
+        return result
+
+    video_filters: list[str] = []
+    audio_filters: list[str] = []
+    recognized: list[str] = []
+    unsupported: list[str] = []
+
+    def add_video(name: str, ffmpeg_filter: str) -> None:
+        if ffmpeg_filter not in video_filters:
+            video_filters.append(ffmpeg_filter)
+        if name not in recognized:
+            recognized.append(name)
+
+    def add_audio(name: str, ffmpeg_filter: str) -> None:
+        if ffmpeg_filter not in audio_filters:
+            audio_filters.append(ffmpeg_filter)
+        if name not in recognized:
+            recognized.append(name)
+
+    # Schwarz-Weiß
+    if _matches(text, (
+        r"\bschwarz[\s-]?weiß\b",
+        r"\bschwarz[\s-]?weiss\b",
+        r"\bmonochrom\b",
+        r"\bblack and white\b",
+        r"\bgrayscale\b",
+        r"\bs/w\b",
+    )):
+        add_video("Schwarz-Weiß", "hue=s=0")
+
+    # Helligkeit
+    if _matches(text, (
+        r"\bheller\b",
+        r"\bmehr helligkeit\b",
+        r"\bbrighten\b",
+        r"\bbrighter\b",
+    )):
+        add_video("Heller", "eq=brightness=0.08")
+
+    elif _matches(text, (
+        r"\bdunkler\b",
+        r"\bweniger helligkeit\b",
+        r"\bdarken\b",
+        r"\bdarker\b",
+    )):
+        add_video("Dunkler", "eq=brightness=-0.08")
+
+    # Kontrast
+    if _matches(text, (
+        r"\bweniger kontrast\b",
+        r"\bkontrast reduzieren\b",
+        r"\blower contrast\b",
+    )):
+        add_video("Weniger Kontrast", "eq=contrast=0.85")
+
+    elif _matches(text, (
+        r"\bkontrast\b",
+        r"\bmehr kontrast\b",
+        r"\bstarker kontrast\b",
+        r"\bhigh contrast\b",
+    )):
+        add_video("Mehr Kontrast", "eq=contrast=1.20")
+
+    # Farbsättigung
+    if _matches(text, (
+        r"\bmehr farben\b",
+        r"\bkräftigere farben\b",
+        r"\bsaettigung erhöhen\b",
+        r"\bsättigung erhöhen\b",
+        r"\bmehr sättigung\b",
+        r"\bmore saturation\b",
+        r"\bvibrant colors\b",
+    )):
+        add_video("Mehr Farbsättigung", "eq=saturation=1.25")
+
+    elif _matches(text, (
+        r"\bweniger sättigung\b",
+        r"\bfarben reduzieren\b",
+        r"\bless saturation\b",
+    )):
+        add_video("Weniger Farbsättigung", "eq=saturation=0.75")
+
+    # Spiegeln
+    if _matches(text, (
+        r"\bspiegeln\b",
+        r"\bhorizontal spiegeln\b",
+        r"\bmirror\b",
+        r"\bflip horizontally\b",
+    )):
+        add_video("Horizontal spiegeln", "hflip")
+
+    # Schärfen
+    if _matches(text, (
+        r"\bschärfer\b",
+        r"\bschaerfer\b",
+        r"\bschärfen\b",
+        r"\bsharpen\b",
+    )):
+        add_video("Schärfen", "unsharp=5:5:0.8:3:3:0")
+
+    # Weichzeichnen
+    if _matches(text, (
+        r"\bweichzeichnen\b",
+        r"\bunscharf\b",
+        r"\bblur\b",
+        r"\bsoft focus\b",
+    )):
+        add_video("Weichzeichnen", "gblur=sigma=2")
+
+    # Vignette
+    if _matches(text, (
+        r"\bvignette\b",
+        r"\bdunkle ecken\b",
+    )):
+        add_video("Vignette", "vignette")
+
+    # Cinematic-Look: eine einfache lokale Farbkorrektur,
+    # keine echte KI-Filmgestaltung.
+    if _matches(text, (
+        r"\bcinematic\b",
+        r"\bkinolook\b",
+        r"\bfilm look\b",
+    )):
+        add_video("Cinematic-Farblook", "eq=contrast=1.15:saturation=1.12")
+
+    # Geschwindigkeit
+    speed = 1.0
+
+    if _matches(text, (
+        r"\bschneller\b",
+        r"\bbeschleunigen\b",
+        r"\bspeed up\b",
+        r"\bfaster\b",
+    )):
+        speed = 1.25
+        recognized.append("1,25-fache Geschwindigkeit")
+
+    elif _matches(text, (
+        r"\blangsamer\b",
+        r"\bverlangsamen\b",
+        r"\bslow motion\b",
+        r"\bslow down\b",
+        r"\bslower\b",
+    )):
+        speed = 0.8
+        recognized.append("0,8-fache Geschwindigkeit")
+
+    # Audio
+    remove_audio = _matches(text, (
+        r"\bstumm\b",
+        r"\bohne ton\b",
+        r"\bton entfernen\b",
+        r"\bton ausschalten\b",
+        r"\bmute\b",
+        r"\bno audio\b",
+    ))
+
+    if remove_audio:
+        recognized.append("Ton entfernen")
+
+    elif _matches(text, (
+        r"\bton lauter\b",
+        r"\blauter machen\b",
+        r"\bvolume up\b",
+        r"\blouder audio\b",
+    )):
+        add_audio("Ton lauter", "volume=1.5")
+
+    elif _matches(text, (
+        r"\bton leiser\b",
+        r"\bleiser machen\b",
+        r"\bvolume down\b",
+        r"\bquieter audio\b",
+    )):
+        add_audio("Ton leiser", "volume=0.7")
+
+    # Funktionen, die echte KI oder weitere Module benötigen.
+    unsupported_rules = (
+        (r"\baggressiver\s+look\b|\bsportlicher\s+look\b|\bwidebody\b|\bfahrzeug.?styling\b", "Fahrzeug-Look per KI verändern"),
+        (r"\bhintergrund\b|\bbackground\b", "Hintergrund entfernen oder ersetzen"),
+        (r"\blippen.?sync\b|\blip sync\b|\blippensynchron\b", "Lippensynchronisation"),
+        (r"\bstimme klonen\b|\bvoice cloning\b", "Stimmenklonen"),
+        (r"\bneues video generieren\b|\bvideo generieren\b|\btext to video\b", "KI-Videogenerierung"),
+        (r"\bbild zu video\b|\bimage to video\b", "Bild-zu-Video-Generierung"),
+        (r"\bauto umlackieren\b|\bwagen umlackieren\b|\bfahrzeugfarbe ändern\b", "Fahrzeugfarbe per KI ändern"),
+        (r"\bauto umbauen\b|\bfelgen ändern\b|\bbodykit\b|\bspoiler hinzufügen\b", "Fahrzeugumbau per KI"),
+        (r"\bobjekt entfernen\b|\bperson entfernen\b|\bgegenstand entfernen\b", "Objektentfernung"),
+        (r"\bgesicht ändern\b|\bface swap\b|\bgesicht ersetzen\b", "Gesichtsveränderung"),
+        (r"\bneue szene\b|\bweitere szene\b|\bscene generation\b", "Neue KI-Szenen erzeugen"),
+    )
+
+    for pattern, feature in unsupported_rules:
+        if _matches(text, (pattern,)):
+            if feature not in unsupported:
+                unsupported.append(feature)
+
+    result["video_filters"] = video_filters
+    result["audio_filters"] = audio_filters
+    result["speed"] = speed
+    result["remove_audio"] = remove_audio
+    result["recognized"] = recognized
+    result["unsupported"] = unsupported
+
+    if recognized and unsupported:
+        result["status"] = "partial"
+    elif recognized:
+        result["status"] = "ready"
+    elif unsupported:
+        result["status"] = "unsupported"
+    else:
+        result["status"] = "unrecognized"
+
+    return result

@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+FFMPEG = "ffmpeg"
+FFPROBE = "ffprobe"
+
+ALLOWED_VIDEO = (
+    "eq=", "hue=", "hflip", "unsharp=",
+    "gblur=", "vignette"
+)
+
+ALLOWED_AUDIO = ("volume=",)
+
+
+async def _run(command: list[str], timeout: int = 1800) -> str:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(), timeout=timeout
+        )
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.wait()
+        raise RuntimeError("Rendering-Zeitlimit überschritten")
+
+    if process.returncode != 0:
+        raise RuntimeError(
+            stderr.decode("utf-8", errors="replace")[-4000:]
+        )
+
+    return stdout.decode("utf-8", errors="replace")
+
+
+async def probe_video(path: str | Path) -> dict[str, Any]:
+    source = Path(path).resolve()
+
+    if not source.is_file():
+        raise FileNotFoundError(str(source))
+
+    result = await _run([
+        FFPROBE, "-v", "error",
+        "-show_entries",
+        "format=duration,size,format_name:"
+        "stream=codec_type,codec_name,width,height",
+        "-of", "json", str(source),
+    ], timeout=60)
+
+    return json.loads(result)
+
+
+async def render_video(
+    input_path: str | Path,
+    output_path: str | Path,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    crf: int = 19,
+    video_filters: list[str] | None = None,
+    audio_filters: list[str] | None = None,
+    speed: float = 1.0,
+    remove_audio: bool = False,
+) -> dict[str, Any]:
+
+    source = Path(input_path).resolve()
+    output = Path(output_path).resolve()
+
+    if not source.is_file():
+        raise FileNotFoundError(str(source))
+
+    if source == output:
+        raise ValueError("Ein- und Ausgabe dürfen nicht identisch sein")
+
+    if width < 256 or height < 256 or width % 2 or height % 2:
+        raise ValueError("Ungültige Videoauflösung")
+
+    if not 1 <= fps <= 60 or not 16 <= crf <= 30:
+        raise ValueError("Ungültige FPS- oder CRF-Einstellung")
+
+    if not 0.5 <= speed <= 2.0:
+        raise ValueError("Geschwindigkeit außerhalb des Limits")
+
+    vf = list(video_filters or [])
+    af = list(audio_filters or [])
+
+    if any(not f.startswith(ALLOWED_VIDEO) for f in vf):
+        raise ValueError("Nicht erlaubter Videoeffekt")
+
+    if any(not f.startswith(ALLOWED_AUDIO) for f in af):
+        raise ValueError("Nicht erlaubter Audioeffekt")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary = output.with_name(
+        output.stem + ".processing" + output.suffix
+    )
+    temporary.unlink(missing_ok=True)
+
+    filters = [
+        f"scale={width}:{height}:"
+        "force_original_aspect_ratio=increase",
+        f"crop={width}:{height}",
+        "setsar=1",
+    ]
+
+    filters.extend(vf)
+
+    if speed != 1.0:
+        filters.append(f"setpts=PTS/{speed}")
+
+    filters.extend([f"fps={fps}", "format=yuv420p"])
+
+    command = [
+        FFMPEG, "-hide_banner", "-loglevel", "error",
+        "-y", "-i", str(source),
+        "-map", "0:v:0",
+        "-vf", ",".join(filters),
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", str(crf),
+        "-profile:v", "high",
+        "-pix_fmt", "yuv420p",
+        "-fps_mode", "cfr",
+    ]
+
+    if remove_audio:
+        command.append("-an")
+    else:
+        command.extend(["-map", "0:a?"])
+
+        if speed != 1.0:
+            af.insert(0, f"atempo={speed}")
+
+        if af:
+            command.extend(["-af", ",".join(af)])
+
+        command.extend([
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ar", "48000",
+        ])
+
+    command.extend([
+        "-map_metadata", "0",
+        "-movflags", "+faststart",
+        str(temporary),
+    ])
+
+    try:
+        await _run(command)
+
+        if not temporary.is_file() or temporary.stat().st_size < 1024:
+            raise RuntimeError("Ungültige Ausgabedatei")
+
+        metadata = await probe_video(temporary)
+
+        if not any(
+            s.get("codec_type") == "video"
+            for s in metadata.get("streams", [])
+        ):
+            raise RuntimeError("Videostream fehlt")
+
+        os.replace(temporary, output)
+
+        return {
+            "success": True,
+            "output_path": str(output),
+            "size_bytes": output.stat().st_size,
+            "metadata": metadata,
+        }
+
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+async def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("EINGABE AUSGABE erforderlich")
+
+    result = await render_video(sys.argv[1], sys.argv[2])
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

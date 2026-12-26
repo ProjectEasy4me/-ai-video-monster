@@ -7,8 +7,9 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from engines.scene_analysis import export_tiktok_video
+from engines.scene_analysis import _prepare_tiktok_audio_layers, export_tiktok_video
 from engines.video_engine import probe_video
 
 
@@ -269,6 +270,33 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                         )
                     self.assertFalse(output.exists())
 
+    async def test_audio_layer_uses_exact_stream_duration_not_longer_container_duration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            track = root / "short-track.wav"
+            track.write_bytes(b"metadata-only-test")
+            metadata = {
+                "format": {"duration": "10"},
+                "streams": [{
+                    "codec_type": "audio",
+                    "duration_ts": 192000,
+                    "time_base": "1/48000",
+                }],
+            }
+            layer = {
+                "path": str(track),
+                "role": "music",
+                "start_seconds": 0.0,
+                "source_start_seconds": 3.0,
+                "duration_seconds": 2.0,
+            }
+            with patch(
+                "engines.scene_analysis.probe_video",
+                return_value=metadata,
+            ):
+                with self.assertRaisesRegex(ValueError, "ungültige Laufzeit"):
+                    await _prepare_tiktok_audio_layers([layer], 8.0)
+
     async def test_long_export_rejects_audio_tail_drift_hidden_by_percentage_tolerance(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -296,7 +324,7 @@ class AudioMixE2ETests(unittest.IsolatedAsyncioTestCase):
                 "streams": [
                     {"codec_type": "video", "width": 720, "height": 1280,
                      "avg_frame_rate": "30/1", "duration": "60"},
-                    {"codec_type": "audio", "sample_rate": "48000", "duration": "58.5"},
+                    {"codec_type": "audio", "sample_rate": "48000", "duration": "59.85"},
                 ],
             }
 
