@@ -16,6 +16,7 @@ def is_available() -> bool:
 async def generate_image(prompt, output_path, width=512, height=512,
                          seed=42, steps=2, cfg_scale=1.0,
                          sampler="euler_a", timeout=None):
+    log_path = Path.home() / "tmp" / "sd_debug.log"
     out = Path(output_path)
     # Termux: /tmp ist nicht beschreibbar -> auf ~/tmp umleiten
     if str(out).startswith("/tmp/"):
@@ -24,7 +25,15 @@ async def generate_image(prompt, output_path, width=512, height=512,
     if out.exists():
         try: out.unlink()
         except Exception: pass
-    if not is_available():
+    
+    avail = is_available()
+    with open(log_path, "a") as f:
+        f.write(f"[sd_turbo] prompt={prompt!r}, out={out}, is_available={avail}\n")
+        f.write(f"[sd_turbo] SD_CLI={SD_CLI!r}, SD_MODEL={SD_MODEL!r}\n")
+        f.write(f"[sd_turbo] shutil.which(SD_CLI)={shutil.which(SD_CLI)!r}\n")
+        f.write(f"[sd_turbo] Path(SD_MODEL).exists()={Path(SD_MODEL).is_file()}\n")
+
+    if not avail:
         return False
     args = [
         SD_CLI, "-m", SD_MODEL,
@@ -45,16 +54,27 @@ async def generate_image(prompt, output_path, width=512, height=512,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            await asyncio.wait_for(
+            stdout, stderr = await asyncio.wait_for(
                 proc.communicate(),
                 timeout=timeout or SD_TIMEOUT,
             )
+            with open(log_path, "a") as f:
+                f.write(f"[sd_turbo] proc finished with rc={proc.returncode}\n")
+                if proc.returncode != 0:
+                    f.write(f"[sd_turbo] stderr={stderr.decode(errors='ignore')[-500:]}\n")
         except asyncio.TimeoutError:
+            with open(log_path, "a") as f:
+                f.write("[sd_turbo] TIMEOUT\n")
             try: proc.kill()
             except Exception: pass
             return False
         if proc.returncode != 0:
             return False
-        return out.is_file() and out.stat().st_size > 50_000
-    except Exception:
+        res = out.is_file() and out.stat().st_size > 50_000
+        with open(log_path, "a") as f:
+            f.write(f"[sd_turbo] result={res}, size={out.stat().st_size if out.exists() else 0}\n")
+        return res
+    except Exception as exc:
+        with open(log_path, "a") as f:
+            f.write(f"[sd_turbo] EXCEPTION: {exc!r}\n")
         return False

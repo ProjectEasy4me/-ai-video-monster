@@ -52,12 +52,27 @@ async def _ff(args):
         raise RuntimeError(f"ffmpeg rc={proc.returncode}: {err.decode(errors='ignore')[-2000:]}")
 
 async def _try_sd(prompt, img_out, w, h, seed):
+    log_path = Path.home() / "tmp" / "sd_debug.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        from engines.backends.sd_turbo import generate_image
+        import shutil
+        from engines.backends.sd_turbo import generate_image, is_available, SD_CLI, SD_MODEL
+        avail = is_available()
+        with open(log_path, "a") as f:
+            f.write(f"[_try_sd] prompt={prompt!r}, img_out={img_out}, w={w}, h={h}, seed={seed}\n")
+            f.write(f"[_try_sd] is_available()={avail}, SD_CLI={SD_CLI!r}, which={shutil.which(SD_CLI)!r}, SD_MODEL={SD_MODEL!r}, model_exists={Path(SD_MODEL).is_file()}\n")
+            f.write(f"[_try_sd] PATH={os.environ.get('PATH')!r}\n")
         if not generate_image:
+            with open(log_path, "a") as f:
+                f.write("[_try_sd] generate_image is falsy\n")
             return False
-        return await generate_image(prompt, img_out, width=w, height=h, seed=seed)
-    except Exception:
+        res = await generate_image(prompt, img_out, width=w, height=h, seed=seed)
+        with open(log_path, "a") as f:
+            f.write(f"[_try_sd] generate_image result={res}\n")
+        return res
+    except Exception as exc:
+        with open(log_path, "a") as f:
+            f.write(f"[_try_sd] EXCEPTION: {exc!r}\n")
         return False
 
 async def _color_scene(text, dur, out, w, h, font):
@@ -87,6 +102,7 @@ async def _kenburns(img_path, dur, out, w, h):
     ])
 
 async def _scene(text, dur, out, w, h, font, seed=42, use_sd=True):
+    log_path = Path.home() / "tmp" / "sd_debug.log"
     if use_sd:
         img = out.with_suffix(".png")
         # SD-Turbo auf 512 begrenzen (Termux-RAM/Zeit), Ken-Burns skaliert hoch
@@ -94,10 +110,19 @@ async def _scene(text, dur, out, w, h, font, seed=42, use_sd=True):
         ok = await _try_sd(text, img, sd_w, sd_h, seed)
         if ok:
             try:
+                with open(log_path, "a") as f:
+                    f.write(f"[_scene] SD OK. Calling _kenburns(img={img}, dur={dur}, out={out}, w={w}, h={h})\n")
+                    f.write(f"[_scene] img exists: {img.exists()}\n")
                 await _kenburns(img, dur, out, w, h)
+                with open(log_path, "a") as f:
+                    f.write(f"[_scene] _kenburns OK. out exists: {out.exists()}\n")
                 return
-            except Exception:
+            except Exception as exc:
+                with open(log_path, "a") as f:
+                    f.write(f"[_scene] _kenburns FAILED: {exc!r}\n")
                 pass
+    with open(log_path, "a") as f:
+        f.write(f"[_scene] Falling back to _color_scene\n")
     await _color_scene(text, dur, out, w, h, font)
 
 async def _compose(files, out):
