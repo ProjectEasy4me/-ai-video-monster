@@ -8,7 +8,7 @@ SD_MODEL = os.environ.get(
     "SD_MODEL",
     os.path.expanduser("~/models/sd/sd-turbo.safetensors"),
 )
-SD_TIMEOUT = int(os.environ.get("SD_TIMEOUT", "180"))
+SD_TIMEOUT = int(os.environ.get("SD_TIMEOUT", "600"))
 
 def is_available() -> bool:
     return bool(shutil.which(SD_CLI)) and Path(SD_MODEL).is_file()

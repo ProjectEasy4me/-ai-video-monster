@@ -90,7 +90,7 @@ async def _scene(text, dur, out, w, h, font, seed=42, use_sd=True):
     if use_sd:
         img = out.with_suffix(".png")
         # SD-Turbo auf 512 begrenzen (Termux-RAM/Zeit), Ken-Burns skaliert hoch
-        sd_w, sd_h = (512, 704) if h > w else (704, 512) if w > h else (512, 512)
+        sd_w, sd_h = (512, 512)  # fest 512x512
         ok = await _try_sd(text, img, sd_w, sd_h, seed)
         if ok:
             try:
