@@ -170,11 +170,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Mit /health prüfst du den Systemstatus und freien Speicher.\n"
         "Mit /analyze erhältst du Szenen-Vorschauen und einen TikTok-Schnittplan.\n"
         "Zusätzliche Musik, Voice-over und SFX: Audio senden, Caption z. B. „music start=0 gain=-6 fadein=0.5 fadeout=0.5“ oder „voice start=2.5“.\n"
-        "Mit /audio-clear entfernst du alle vorgemerkten Audio-Layer.\n"
+        "Mit /audio_clear entfernst du alle vorgemerkten Audio-Layer.\n"
         "Sende .srt- oder .vtt-Dateien für bis zu fünf Sprachfassungen; der Bot zeigt eine Textvorschau und rendert je Sprache ein Video.\n"
         "Mit /subtitles bold center word-pop de karaoke aktivierst du wortweise Karaoke-Hervorhebung.\n"
-        "Mit /subtitle-align de nutzt du ein bereits lokal installiertes Whisper-Modell für echte Wortzeitmarken.\n"
-        "Mit /subtitle-preview 1.5 siehst du eine visuelle FFmpeg-Vorschau; /subtitle-edit korrigiert einzelne Cues.\n"
+        "Mit /subtitle_align de nutzt du ein bereits lokal installiertes Whisper-Modell für echte Wortzeitmarken.\n"
+        "Mit /subtitle_preview 1.5 siehst du eine visuelle FFmpeg-Vorschau; /subtitle_edit korrigiert einzelne Cues.\n"
         "Mit /capabilities siehst du alle verfügbaren Funktionen.\n"
         "Mit /cancel verwirfst du ein noch nicht abgesendetes Video.\n"
         "Mit /canceljob AUFTRAGSNUMMER brichst du einen wartenden Auftrag ab.\n"
@@ -572,7 +572,7 @@ async def capabilities(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Objekte/Fahrzeuge umbauen oder Personen verfolgen\n"
         "• Hintergrund per KI austauschen oder entfernen\n"
         "• Musik, Soundeffekte und KI-Sprecher erzeugen\n"
-        "• Automatische KI-Übersetzung (lokale Worterkennung ist optional über /subtitle-align verfügbar)\n"
+        "• Automatische KI-Übersetzung (lokale Worterkennung ist optional über /subtitle_align verfügbar)\n"
         "• KI-Video verlängern, Szenen generieren oder Lip-Sync\n"
         "• KI-Upscaling, Stabilisierung und Zwischenbilder\n\n"
         + format_text_to_video_availability(
@@ -595,10 +595,10 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
     message = update.effective_message
     source = context.user_data.get("video_path")
     if not source or not Path(source).is_file():
-        await message.reply_text("Sende zuerst ein Video und starte danach /subtitle-align.")
+        await message.reply_text("Sende zuerst ein Video und starte danach /subtitle_align.")
         return
     if len(context.args) > 2:
-        await message.reply_text("Nutzung: /subtitle-align [de|en|fr|...] [faster|cpp]")
+        await message.reply_text("Nutzung: /subtitle_align [de|en|fr|...] [faster|cpp]")
         return
     language = context.args[0].lower() if context.args else None
     backend = context.args[1].lower() if len(context.args) > 1 else os.getenv("MONSTER_WHISPER_BACKEND", "faster").lower()
@@ -660,7 +660,7 @@ async def subtitle_align_command(update: Update, context: ContextTypes.DEFAULT_T
             f"✅ {len(aligned_words)} echte Wortzeitmarken · Sprache {selected_language} · "
             f"{alignment_note} · Backend {result.backend}\n\n{preview_text}\n\n"
             "Die Wortzeiten stammen aus der lokalen Audioanalyse. Du kannst einzelne Wörter "
-            "mit /subtitle-edit korrigieren oder /subtitle-preview aufrufen."
+            "mit /subtitle_edit korrigieren oder /subtitle_preview aufrufen."
         )
         with tempfile.TemporaryDirectory(prefix="subtitle-preview-", dir=VIDEO_DIR) as directory:
             preview = await render_subtitle_preview(
@@ -686,7 +686,7 @@ async def subtitle_preview_command(update: Update, context: ContextTypes.DEFAULT
     """Render a visual preview from the selected staged language track."""
     message = update.effective_message
     if len(context.args) > 1:
-        await message.reply_text("Nutzung: /subtitle-preview [Sekunde]")
+        await message.reply_text("Nutzung: /subtitle_preview [Sekunde]")
         return
     try:
         timestamp = float(context.args[0].replace(",", ".")) if context.args else 1.0
@@ -722,7 +722,7 @@ async def subtitle_edit_command(update: Update, context: ContextTypes.DEFAULT_TY
     message = update.effective_message
     if len(context.args) < 5:
         await message.reply_text(
-            "Nutzung: /subtitle-edit SPRACHE NUMMER HH:MM:SS.mmm HH:MM:SS.mmm Neuer Untertiteltext"
+            "Nutzung: /subtitle_edit SPRACHE NUMMER HH:MM:SS.mmm HH:MM:SS.mmm Neuer Untertiteltext"
         )
         return
     language = context.args[0].lower()
@@ -745,7 +745,7 @@ async def subtitle_edit_command(update: Update, context: ContextTypes.DEFAULT_TY
         context.user_data["subtitle_options"] = options
         await message.reply_text(
             f"✅ Untertitel {cue_number} in {language} wurde sicher gespeichert. "
-            "Die Datei wurde atomar aktualisiert. Starte /subtitle-preview zur Kontrolle."
+            "Die Datei wurde atomar aktualisiert. Starte /subtitle_preview zur Kontrolle."
         )
     except SubtitlePathDetachedError as exc:
         await message.reply_text(
@@ -1304,9 +1304,9 @@ def main():
     app.add_handler(CommandHandler("analyze", analyze_video))
     app.add_handler(CommandHandler("subtitles", configure_subtitles))
     app.add_handler(CommandHandler("subtitle_align", subtitle_align_command))
-    app.add_handler(CommandHandler("subtitle-preview", subtitle_preview_command))
-    app.add_handler(CommandHandler("subtitle-edit", subtitle_edit_command))
-    app.add_handler(CommandHandler("audio-clear", clear_audio_layers))
+    app.add_handler(CommandHandler("subtitle_preview", subtitle_preview_command))
+    app.add_handler(CommandHandler("subtitle_edit", subtitle_edit_command))
+    app.add_handler(CommandHandler("audio_clear", clear_audio_layers))
     app.add_handler(MessageHandler(
         filters.Document.FileExtension("srt") | filters.Document.FileExtension("vtt"),
         receive_subtitles,
