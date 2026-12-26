@@ -16,3 +16,4 @@ backups/
 incoming.patch
 sync_from_github.py
 videos/output/
+*.bak.*
