@@ -887,3 +887,26 @@ async def generate_video(
             "Agnes-Auftrag wurde angenommen, konnte aber nicht sicher "
             "abgeschlossen werden; automatischer Neuversuch gesperrt."
         ) from exc
+
+
+# === Stage 2e: Delegation an lokale Pipeline (überschreibt Cloud-Version oben) ===
+async def generate_video(
+    prompt: str,
+    output_path: str | Path,
+    model: str = "agnes-video-2.5-flash",
+    seconds: int = 5,
+    aspect_ratio: str = "9:16",
+    size: str = "720P",
+    timeout: int = 1200,
+) -> str:
+    """Delegiert an das lokale Backend (kostenlos)."""
+    from engines.local_video_engine import generate_video as local_generate
+    return await local_generate(
+        prompt=prompt,
+        output_path=output_path,
+        model=model,
+        seconds=seconds,
+        aspect_ratio=aspect_ratio,
+        size=size,
+        timeout=timeout,
+    )
